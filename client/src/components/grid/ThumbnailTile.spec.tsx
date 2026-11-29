@@ -567,6 +567,30 @@ describe("ThumbnailTile", () => {
     });
   });
 
+  it("shows the file glyph, not an <img>, for a file the server has no type for", () => {
+    // A sidecar (.xmp) or a raw format the server can't decode comes back with
+    // mimeType null. It used to be assumed a photo and render a tile that
+    // could only 415.
+    render(
+      <ThumbnailTile
+        photo={createPhoto({
+          path: "a/IMG_1.xmp",
+          name: "IMG_1.xmp",
+          metadata: { mimeType: null },
+        })}
+      />,
+    );
+    triggerIntersection(true);
+    expect(screen.queryByRole("img", { name: "IMG_1.xmp" })).not.toBeInTheDocument();
+    expect(screen.getByText("IMG_1.xmp")).toBeInTheDocument();
+  });
+
+  it("still renders a photo whose metadata has no mimeType field at all", () => {
+    render(<ThumbnailTile photo={createPhoto({ metadata: {} })} />);
+    triggerIntersection(true);
+    expect(screen.getByRole("img", { name: "1.jpg" })).toBeInTheDocument();
+  });
+
   it("fades image in when it finishes loading", () => {
     const photo = createPhoto();
     render(<ThumbnailTile photo={photo} />);

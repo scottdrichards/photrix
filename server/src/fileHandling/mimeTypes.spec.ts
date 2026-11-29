@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { mimeTypeForFilename } from "./mimeTypes.ts";
+import { isSidecarOrJunkFile, mimeTypeForFilename } from "./mimeTypes.ts";
 
 describe("mimeTypeForFilename", () => {
   it("returns mime type for common image extension", () => {
@@ -17,4 +17,27 @@ describe("mimeTypeForFilename", () => {
   it("returns null for unknown extension", () => {
     expect(mimeTypeForFilename("README.unknownext")).toBeNull();
   });
+});
+
+describe("Canon raw types", () => {
+  it("recognizes .CR2 as well as .CR3", () => {
+    expect(mimeTypeForFilename("/trip/IMG_0001.CR2")).toBe("image/x-canon-cr2");
+    expect(mimeTypeForFilename("IMG_0001.cr3")).toBe("image/x-canon-cr3");
+  });
+});
+
+describe("isSidecarOrJunkFile", () => {
+  it.each(["IMG_1.xmp", "IMG_1.CR2.xmp", "IMG_1.XMP", "IMG_1.pp3", "IMG_1.THM", "GH010001.LRV", ".DS_Store"])(
+    "treats %s as a sidecar",
+    (name) => {
+      expect(isSidecarOrJunkFile(`/trip/${name}`)).toBe(true);
+    },
+  );
+
+  it.each(["IMG_1.CR2", "IMG_1.jpg", "clip.mov", "xmp.jpg", "notes.txt", ".hidden"])(
+    "does not treat %s as a sidecar",
+    (name) => {
+      expect(isSidecarOrJunkFile(`/trip/${name}`)).toBe(false);
+    },
+  );
 });

@@ -67,6 +67,7 @@ const QUALITIES: QualityDef[] = [
 const NON_WEB_SAFE_MIME_TYPES = new Set([
   "image/heic",
   "image/heif",
+  "image/x-canon-cr2",
   "image/x-canon-cr3",
 ]);
 

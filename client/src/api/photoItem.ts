@@ -104,8 +104,9 @@ export const createPhotoItem = (item: ApiPhotoItem): PhotoItem => {
   // Instant, I/O-cheap grid tile served from the JPEG's embedded EXIF thumbnail
   // (header-only read). The grid paints this first, then upgrades to the sharper
   // 320 `thumbnailUrl` lazily. Photos only; video keeps its generated thumbnail.
+  // Not for a file the server has no type for: it would only answer 415.
   const microThumbnailUrl =
-    mediaType === "photo"
+    mediaType === "photo" && item.mimeType !== null
       ? buildFileUrl(relativePath, { representation: "micro" })
       : undefined;
   const previewUrl =

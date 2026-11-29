@@ -65,3 +65,12 @@ describe("file URL building with special characters", () => {
     }
   });
 });
+
+describe("createPhotoItem for a file of unknown type", () => {
+  it("asks for no micro thumbnail when the server reports mimeType null", () => {
+    const sidecar = createPhotoItem({ folder: "/a/", fileName: "IMG_1.xmp", mimeType: null });
+    expect(sidecar.microThumbnailUrl).toBeUndefined();
+    const photo = createPhotoItem({ folder: "/a/", fileName: "IMG_1.jpg", mimeType: "image/jpeg" });
+    expect(photo.microThumbnailUrl).toContain("representation=micro");
+  });
+});

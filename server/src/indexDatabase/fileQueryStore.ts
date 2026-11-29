@@ -1,4 +1,5 @@
 import type { AsyncSqlite } from "../common/asyncSqlite.ts";
+import { NOT_SIDECAR_OR_JUNK_SQL } from "../fileHandling/mimeTypes.ts";
 import { queryCacheKey, type WriteInvalidatedCache } from "../common/writeInvalidatedCache.ts";
 import type { FileRecord } from "./fileRecord.type.ts";
 import { tables } from "./tables.ts";
@@ -136,7 +137,14 @@ export class FileQueryStore {
                     COALESCE(best.sharpnessScore, 0) DESC, best.folder, best.fileName
            LIMIT 1))`
       : "(momentClusterId IS NULL OR momentClusterRepresentative = 1)";
-    const effectiveWhere = [scopedWhere, collapseMomentClusters ? collapseWhere : ""]
+    // Sidecars (.xmp, .thm, ...) and .DS_Store stay indexed but are never
+    // listed: they are not photos and only render as broken tiles. fileName is
+    // in idx_files_sort_date_v2, so the default ordering still walks the index.
+    const effectiveWhere = [
+      scopedWhere,
+      NOT_SIDECAR_OR_JUNK_SQL,
+      collapseMomentClusters ? collapseWhere : "",
+    ]
       .filter(Boolean)
       .join(" AND ");
     const effectiveParams = [...withParams, ...whereParams, ...scopeParams];

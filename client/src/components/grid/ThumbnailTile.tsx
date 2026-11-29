@@ -97,10 +97,14 @@ const hasMetadataDimensions = (photo: PhotoItem): boolean => {
   return Boolean(width && height);
 };
 
+// `mimeType: null` is the server saying it doesn't know the type (a sidecar, a
+// raw format it can't decode yet), so the tile shows the generic file glyph
+// instead of an <img> that can only 415. Only an absent field (metadata not
+// requested, or a fallback item) is still assumed to be a photo.
 const isDisplayableImage = (photo: PhotoItem): boolean => {
   const mimeType = photo.metadata?.mimeType;
-  if (!mimeType) {
-    return true; // Assume displayable if no mime type info
+  if (mimeType === undefined) {
+    return true;
   }
   return typeof mimeType === "string" && mimeType.toLowerCase().startsWith("image/");
 };

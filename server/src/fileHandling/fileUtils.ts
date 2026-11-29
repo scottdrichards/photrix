@@ -413,25 +413,46 @@ const mapRawExifToMetadata = (rawData: Record<string, unknown>) =>
     return { ...acc, ...Object.fromEntries(fields) };
   }, {} as Partial<ExifMetadata>);
 
+// exifr reads the first 64 KB of a file and parses tags from that chunk. In a
+// TIFF-based raw (Canon .CR2) IFD0 points at an XMP packet (tag 0x02BC) that can
+// sit past it; with `xmp: true` exifr then gives up on the whole file and
+// returns only `{ errors: [...] }` (no date, camera or size). Retrying with a
+// bigger first chunk reads the packet. Only files that hit this pay the extra read.
+const RETRY_FIRST_CHUNK_BYTES = 1024 * 1024;
+
+const isChunkOverrun = (rawData: unknown): boolean => {
+  if (!rawData || typeof rawData !== "object") return false;
+  const { errors, ...fields } = rawData as { errors?: unknown };
+  return (
+    Array.isArray(errors) &&
+    Object.keys(fields).length === 0 &&
+    errors.some((error) => String(error).includes("outside of chunk"))
+  );
+};
+
 const parseRawExifData = async (
   fullPath: string,
 ): Promise<{ rawData: Record<string, unknown>; quicktimeBrand: boolean }> => {
   try {
-    const rawData: unknown = await exifr.parse(fullPath, {
-      translateValues: false,
-      xmp: true,
-      // Some tools (older Windows Photo Gallery/Picasa-style taggers, some
-      // IPTC-only workflows) write freeform tags/keywords to the IPTC IIM
-      // "Keywords" (2:25) field rather than XMP dc:subject. exifr's `iptc`
-      // segment parser defaults to `false` and was never enabled here, so
-      // the "Keywords" alias in the `tags` field mapping below was dead —
-      // it could never match anything. XMP dc:subject/hierarchicalSubject
-      // (the common case) worked without this.
-      iptc: true,
-      ifd0: {},
-      exif: {},
-      gps: {},
-    });
+    const parse = (firstChunkSize?: number): Promise<unknown> =>
+      exifr.parse(fullPath, {
+        ...(firstChunkSize ? { firstChunkSize } : {}),
+        translateValues: false,
+        xmp: true,
+        // Some tools (older Windows Photo Gallery/Picasa-style taggers, some
+        // IPTC-only workflows) write freeform tags/keywords to the IPTC IIM
+        // "Keywords" (2:25) field rather than XMP dc:subject. exifr's `iptc`
+        // segment parser defaults to `false` and was never enabled here, so
+        // the "Keywords" alias in the `tags` field mapping below was dead —
+        // it could never match anything. XMP dc:subject/hierarchicalSubject
+        // (the common case) worked without this.
+        iptc: true,
+        ifd0: {},
+        exif: {},
+        gps: {},
+      });
+    let rawData = await parse();
+    if (isChunkOverrun(rawData)) rawData = await parse(RETRY_FIRST_CHUNK_BYTES);
     return {
       rawData:
         rawData && typeof rawData === "object"
