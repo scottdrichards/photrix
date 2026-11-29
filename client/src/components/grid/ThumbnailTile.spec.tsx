@@ -604,6 +604,150 @@ describe("ThumbnailTile", () => {
     expect(image).toHaveStyle({ opacity: "1" });
   });
 
+  describe("progressive micro -> sharp layers", () => {
+    const MICRO = "http://localhost/a/1.micro";
+    const SHARP = "http://localhost/a/1.jpg";
+    let now = 0;
+    let reducedMotion = false;
+    const originalMatchMedia = window.matchMedia;
+    const originalDecode = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      "decode",
+    );
+
+    beforeEach(() => {
+      now = 0;
+      reducedMotion = false;
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+      });
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      window.matchMedia = ((query: string) => ({
+        matches: reducedMotion && query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        writable: true,
+        value: () => Promise.resolve(),
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      window.matchMedia = originalMatchMedia;
+      if (originalDecode) {
+        Object.defineProperty(HTMLImageElement.prototype, "decode", originalDecode);
+      } else {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
+    });
+
+    const images = () => screen.queryAllByRole("img", { name: "1.jpg" });
+    const micro = () => images().find((img) => img.getAttribute("src") === MICRO);
+    const sharp = () => images().find((img) => img.getAttribute("src") === SHARP);
+
+    /** Render a micro-backed tile in the close band, with the micro painted (slowly). */
+    const renderWithVisibleMicro = () => {
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      // Let the close-band dwell elapse so the sharp 320 is requested.
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(sharp()).toBeDefined();
+    };
+
+    /** Flush decode() and the frame after it. */
+    const settle = async () => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    };
+
+    it("fades the micro, the first image the tile shows", () => {
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      expect(micro()!.style.opacity).toBe("1");
+      expect(micro()!.style.transition).toContain("opacity");
+    });
+
+    it("swaps the sharp image in over a visible micro without its own fade", () => {
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      expect(sharp()!.style.opacity).toBe("1");
+      expect(sharp()!.style.transition).toBe("none");
+    });
+
+    it("unmounts the micro once the sharp image has decoded, leaving one <img>", async () => {
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      // Still layered until decode + a frame: no gap under the sharp image.
+      expect(micro()).toBeDefined();
+      await settle();
+      expect(micro()).toBeUndefined();
+      expect(images()).toHaveLength(1);
+      expect(sharp()!.style.opacity).toBe("1");
+      expect(sharp()!.style.position).toBe("");
+    });
+
+    it("keeps the micro when the sharp image fails to load", async () => {
+      renderWithVisibleMicro();
+      fireEvent.error(sharp()!);
+      await settle();
+      expect(micro()).toBeDefined();
+      expect(micro()!.style.opacity).toBe("1");
+    });
+
+    it("keeps the micro when the sharp image cannot be decoded", async () => {
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        writable: true,
+        value: () => Promise.reject(new Error("EncodingError")),
+      });
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      await settle();
+      expect(micro()).toBeDefined();
+    });
+
+    it("still fades a sharp image that is the first thing the tile shows", () => {
+      render(<ThumbnailTile photo={createPhoto()} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(sharp()!);
+      expect(sharp()!.style.transition).toContain("opacity");
+    });
+
+    it("fades nothing under prefers-reduced-motion", () => {
+      reducedMotion = true;
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      expect(micro()!.style.opacity).toBe("1");
+      expect(micro()!.style.transition).toBe("none");
+    });
+  });
+
   it("releases the sharp-thumbnail queue slot for a video thumbnail resolved from cache", () => {
     // Simulates an image the browser already had cached: `complete`/`naturalWidth`
     // read true before React's onLoad listener ever attaches, so useImageFade's

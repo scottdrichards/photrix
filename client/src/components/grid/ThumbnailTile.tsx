@@ -25,6 +25,7 @@ import { useGatedThumbnailUrl } from "./tileMedia/useGatedThumbnailUrl";
 import { useLivePhotoPreview } from "./tileMedia/useLivePhotoPreview";
 import { useTileVideoPreview } from "./tileMedia/useTileVideoPreview";
 import { useTileScrubPreview } from "./tileMedia/useTileScrubPreview";
+import { prefersReducedMotion } from "./tileMedia/tilePlaybackCoordinator";
 import {
   useCoarsePointer,
   useDelayedFlag,
@@ -193,6 +194,19 @@ type ImageFade = {
   ref: React.RefObject<HTMLImageElement | null>;
   onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => void;
   style: React.CSSProperties;
+  /** The image has loaded and is no longer held at opacity 0. */
+  shown: boolean;
+  /** It was revealed with the opacity transition rather than instantly. */
+  faded: boolean;
+};
+
+type ImageFadeOptions = {
+  /**
+   * Read when the image loads: whether this layer may fade at all. A layer
+   * that lands on top of an image the tile is already showing should not:
+   * fading it only adds a translucent composite per tile for no visible gain.
+   */
+  mayFade?: () => boolean;
 };
 
 /**
@@ -203,17 +217,22 @@ type ImageFade = {
  * its onLoad listener, which left the tile stuck at opacity 0 — a permanently
  * blank tile; the effect below re-checks `complete` whenever the src changes.
  * And an image that arrives instantly is shown instantly, with the fade
- * reserved for loads slow enough that a pop-in would be jarring.
+ * reserved for loads slow enough that a pop-in would be jarring. Under
+ * prefers-reduced-motion nothing fades, and `mayFade` lets a caller turn the
+ * fade off for a layer that replaces an image already on screen.
  */
 const useImageFade = (
   src: string | undefined,
   onDecoded: (img: HTMLImageElement) => void,
+  options: ImageFadeOptions = {},
 ): ImageFade => {
   const [status, setStatus] = useState<"pending" | "instant" | "faded">("pending");
   const ref = useRef<HTMLImageElement | null>(null);
   const requestedAtRef = useRef<number | null>(null);
   const onDecodedRef = useRef(onDecoded);
   onDecodedRef.current = onDecoded;
+  const mayFadeRef = useRef(options.mayFade);
+  mayFadeRef.current = options.mayFade;
 
   useEffect(() => {
     requestedAtRef.current = src ? nowMs() : null;
@@ -230,14 +249,16 @@ const useImageFade = (
   const onLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
     const startedAt = requestedAtRef.current;
     onDecodedRef.current(event.currentTarget);
-    setStatus(
-      startedAt === null || nowMs() - startedAt < INSTANT_LOAD_MS ? "instant" : "faded",
-    );
+    const slow = startedAt !== null && nowMs() - startedAt >= INSTANT_LOAD_MS;
+    const fade = slow && !prefersReducedMotion() && (mayFadeRef.current?.() ?? true);
+    setStatus(fade ? "faded" : "instant");
   }, []);
 
   return {
     ref,
     onLoad,
+    shown: status !== "pending",
+    faded: status === "faded",
     style: {
       opacity: status === "pending" ? 0 : 1,
       // `none` rather than a 0ms duration so the instant path never creates a
@@ -603,10 +624,76 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     gatedVideoThumbnail.release();
   });
   const microFade = useImageFade(microUrl, updateRatioFromImg);
-  const sharpFade = useImageFade(gatedSharpUrl.admittedUrl, (img) => {
-    updateRatioFromImg(img);
-    gatedSharpUrl.release();
-  });
+  // Fade one layer only: whichever image a tile shows first. A sharp 320 that
+  // lands on a micro already on screen is swapped in instantly, so a screenful
+  // of upgrades doesn't run a stack of concurrent opacity transitions.
+  const sharpFade = useImageFade(
+    gatedSharpUrl.admittedUrl,
+    (img) => {
+      updateRatioFromImg(img);
+      gatedSharpUrl.release();
+    },
+    {
+      mayFade: () => {
+        if (!hasMicro) return true;
+        if (microFade.shown) return false;
+        const micro = microFade.ref.current;
+        return !(micro?.complete && micro.naturalWidth > 0);
+      },
+    },
+  );
+
+  // Retire the micro once the sharp 320 covering it has loaded, decoded and
+  // painted, so each settled tile holds one <img> (and one decoded bitmap /
+  // GPU texture) instead of two stacked forever. Keyed on the sharp URL so a
+  // tile whose photo changes brings its micro back. A sharp that fails to
+  // load never reaches `shown`, and one whose decode() rejects is treated the
+  // same way: the micro stays as the tile's picture.
+  const [sharpPaintedUrl, setSharpPaintedUrl] = useState<string | null>(null);
+  const sharpAdmittedUrl = gatedSharpUrl.admittedUrl;
+  useEffect(() => {
+    if (!hasMicro || !sharpFade.shown || !sharpAdmittedUrl) return;
+    const img = sharpFade.ref.current;
+    if (!img) return;
+    let cancelled = false;
+    let frame: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const retire = () => {
+      if (!cancelled) setSharpPaintedUrl(sharpAdmittedUrl);
+    };
+    const afterPaint = () => {
+      if (cancelled) return;
+      // One frame so the sharp image has been composited at full opacity
+      // before the layer beneath it goes; a sharp layer that is itself still
+      // fading in waits out its transition first.
+      const settle = () => {
+        if (sharpFade.faded) timer = setTimeout(retire, FADE_MS);
+        else retire();
+      };
+      if (typeof requestAnimationFrame === "function") {
+        frame = requestAnimationFrame(settle);
+      } else {
+        timer = setTimeout(settle, 16);
+      }
+    };
+    if (typeof img.decode === "function") {
+      img.decode().then(afterPaint, () => {
+        // Undecodable: keep the micro.
+      });
+    } else {
+      afterPaint();
+    }
+    return () => {
+      cancelled = true;
+      if (frame !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(frame);
+      }
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [hasMicro, sharpFade.shown, sharpFade.faded, sharpFade.ref, sharpAdmittedUrl]);
+  const microRetired =
+    hasMicro && sharpAdmittedUrl !== undefined && sharpPaintedUrl === sharpAdmittedUrl;
+  const showMicro = hasMicro && !microRetired;
 
   return (
     <button
@@ -905,7 +992,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
           </>
         ) : isImage ? (
           <>
-            {hasMicro && (
+            {showMicro && (
               <img
                 ref={microFade.ref}
                 src={microUrl}
@@ -937,8 +1024,9 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
               className={css.image}
               style={{
                 ...sharpFade.style,
-                // When layered over the micro base, cover it; otherwise flow normally.
-                ...(hasMicro ? { position: "absolute", inset: 0 } : {}),
+                // When layered over the micro base, cover it; otherwise (no
+                // micro, or the micro has been retired) flow normally.
+                ...(showMicro ? { position: "absolute", inset: 0 } : {}),
                 ...(tileEditStyle?.filter ? { filter: tileEditStyle.filter } : {}),
                 ...(tileEditStyle?.transform
                   ? { transform: tileEditStyle.transform }
