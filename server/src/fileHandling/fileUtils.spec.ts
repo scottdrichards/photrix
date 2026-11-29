@@ -250,6 +250,64 @@ describe("getExifMetadataFromFile", () => {
   });
 });
 
+/**
+ * A minimal little-endian TIFF shaped like a Canon .CR2 header: IFD0 carries
+ * Make/Model and points at an Exif IFD (DateTimeOriginal) and at an XMP packet
+ * (tag 0x02BC) placed past exifr's 64 KB first chunk. All values are invented.
+ */
+const buildTiffWithFarXmp = (): Buffer => {
+  const xmpOffset = 70_000;
+  const xmp = Buffer.from('<x:xmpmeta xmlns:x="adobe:ns:meta/"></x:xmpmeta>', "ascii");
+  const buffer = Buffer.alloc(xmpOffset + xmp.length);
+  const make = "Fabricam\0";
+  const model = "Fabricam Model 1\0";
+  const date = "2001:02:03 04:05:06\0";
+  const ifd0 = 8;
+  const ifd0Entries = 4;
+  const exifIfd = ifd0 + 2 + ifd0Entries * 12 + 4;
+  const exifEntries = 1;
+  let dataOffset = exifIfd + 2 + exifEntries * 12 + 4;
+  const putString = (value: string) => {
+    const at = dataOffset;
+    buffer.write(value, at, "ascii");
+    dataOffset += value.length + (value.length % 2);
+    return at;
+  };
+  const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+    buffer.writeUInt16LE(tag, at);
+    buffer.writeUInt16LE(type, at + 2);
+    buffer.writeUInt32LE(count, at + 4);
+    buffer.writeUInt32LE(value, at + 8);
+  };
+  buffer.write("II", 0, "ascii");
+  buffer.writeUInt16LE(42, 2);
+  buffer.writeUInt32LE(ifd0, 4);
+  buffer.writeUInt16LE(ifd0Entries, ifd0);
+  entry(ifd0 + 2, 0x010f, 2, make.length, putString(make));
+  entry(ifd0 + 14, 0x0110, 2, model.length, putString(model));
+  entry(ifd0 + 26, 0x02bc, 1, xmp.length, xmpOffset);
+  entry(ifd0 + 38, 0x8769, 4, 1, exifIfd);
+  buffer.writeUInt16LE(exifEntries, exifIfd);
+  entry(exifIfd + 2, 0x9003, 2, date.length, putString(date));
+  xmp.copy(buffer, xmpOffset);
+  return buffer;
+};
+
+describe("getExifMetadataFromFile on a raw whose XMP is past the first chunk", () => {
+  it("still reads the date and camera (Canon .CR2 regression)", async () => {
+    const dir = tmpDir();
+    const raw = path.join(dir, "IMG_0001.CR2");
+    writeFileSync(raw, buildTiffWithFarXmp());
+
+    const result = await getExifMetadataFromFile(raw);
+    expect(result.cameraMake).toBe("Fabricam");
+    expect(result.cameraModel).toBe("Fabricam Model 1");
+    expect(result.dateTaken).toBeInstanceOf(Date);
+
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
 describe("getFastMediaDimensions", () => {
   it("returns dimensions from decoded image metadata", async () => {
     jest.resetModules();

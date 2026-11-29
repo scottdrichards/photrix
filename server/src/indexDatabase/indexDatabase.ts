@@ -153,6 +153,10 @@ export class IndexDatabase {
     this.geo = new GeoStore(this.db);
     this.tasks = new TaskQueueStore(this.db);
     this.maintenance = new MaintenanceStore(this.db, this.dbFilePath);
+    // On the critical path, like the EXIF backfills above: a row that gains an
+    // image type here must be on the EXIF queue before the tasks start. It is
+    // one index probe for the rows without a type, so it costs milliseconds.
+    await this.files.reconcileMissingMimeTypes();
     const loadStarted = Date.now();
     void this.vectorIndex.loaded.then(
       (counts) => log.info({ ...counts, ms: Date.now() - loadStarted }, "Vector index loaded"),

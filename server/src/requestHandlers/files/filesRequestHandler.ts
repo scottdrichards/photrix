@@ -180,6 +180,7 @@ const fileHandler = async (
     representation === "webSafe" &&
     (mimeType === "image/heic" ||
       mimeType === "image/heif" ||
+      mimeType === "image/x-canon-cr2" ||
       mimeType === "image/x-canon-cr3");
   const isImage = mimeType.startsWith("image/");
   const isVideo = mimeType.startsWith("video/");

@@ -323,6 +323,44 @@ export class FileStore {
     this.invalidateStatusCounts();
   }
 
+  /**
+   * Re-detects the MIME type of every row stored with none, so a type added to
+   * `mimeTypes.ts` after a file was indexed (Canon `.cr2`, for one) heals on the
+   * next start instead of needing a rescan or a manual DB edit. `addPaths` is
+   * INSERT OR IGNORE, so a rescan alone never revisits an existing row.
+   *
+   * A row that gains an image or video type also has `exifProcessedAt` cleared:
+   * the EXIF pass stamped it while it had no type and read nothing, so this puts
+   * it back on that queue to pick up its date, dimensions and camera fields.
+   * Rows still without a type (sidecars, documents) are left untouched, which
+   * keeps this a no-op on every start after the first. Returns rows updated.
+   */
+  async reconcileMissingMimeTypes(): Promise<number> {
+    const rows = await this.db.all<{ folder: string; fileName: string }>(
+      "SELECT folder, fileName FROM files WHERE mimeType IS NULL",
+    );
+    const statements = rows.flatMap(({ folder, fileName }) => {
+      const mimeType = mimeTypeForFilename(fileName);
+      if (!mimeType) return [];
+      const isMedia = mimeType.startsWith("image/") || mimeType.startsWith("video/");
+      return [
+        {
+          sql: `UPDATE files SET mimeType = ?${isMedia ? ", exifProcessedAt = NULL" : ""}
+                WHERE folder = ? AND fileName = ? AND mimeType IS NULL`,
+          params: [mimeType, folder, fileName] as unknown[],
+        },
+      ];
+    });
+    if (!statements.length) return 0;
+    await this.db.transaction(statements);
+    this.invalidateStatusCounts();
+    log.info(
+      { updated: statements.length },
+      "Re-detected MIME types for files indexed before their type was known",
+    );
+    return statements.length;
+  }
+
   /** Removes a file and returns success status. */
   async removeFile(relativePath: string): Promise<boolean> {
     const { folder, fileName } = splitPath(relativePath);
