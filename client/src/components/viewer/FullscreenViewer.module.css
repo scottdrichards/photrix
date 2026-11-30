@@ -23,6 +23,14 @@
   --viewer-overlay-border: rgba(255, 255, 255, 0.18);
 }
 
+/* Low-effects mode (lowEffects.ts) drops the blur behind the viewer's
+   controls, so they need more of their own background to stay legible over a
+   bright photo. */
+:global(:root[data-lowfx]) .viewerLayout {
+  --viewer-overlay-bg: rgba(12, 14, 18, 0.82);
+  --viewer-overlay-bg-hover: rgba(12, 14, 18, 0.92);
+}
+
 .container {
   display: flex;
   flex: 1;
@@ -174,6 +182,12 @@
   mask-position: center;
   mask-size: 100% 100%;
   transition: opacity 140ms ease-out;
+}
+
+/* Without the backdrop-filter (low-effects mode, lowEffects.ts) the scrim
+   carries the whole dimming: 0.42 matches brightness(0.75) under the 0.22. */
+:global(:root[data-lowfx]) .faceBackdropLayer {
+  background: rgba(0, 0, 0, 0.42);
 }
 
 .faceFrameLayer {

@@ -413,6 +413,28 @@ dialog::backdrop {
   transition: none !important;
 }
 
+/* ── Low-effects mode (lowEffects.ts) ── */
+/* Set when the app is framed (a dashboard), asked for with ?lowfx=1, or the
+   user prefers reduced transparency. Blurring what scrolls under the header
+   and the floating pills costs a small GPU half its frame rate, so every
+   backdrop-filter goes, and the glass behind them turns near-opaque so the
+   bars read as solid surfaces rather than see-through ones. A top-level page
+   without the preference never matches. */
+:root[data-lowfx] {
+  --surface-glass: rgba(255, 255, 255, 0.95);
+  --surface-overlay: rgba(255, 255, 255, 0.95);
+}
+:root[data-lowfx][data-theme="dark"] {
+  --surface-glass: rgba(12, 16, 22, 0.95);
+  --surface-overlay: rgba(12, 16, 22, 0.95);
+}
+:root[data-lowfx] *,
+:root[data-lowfx] *::before,
+:root[data-lowfx] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* ── View Transitions (photo grid stack toggle) ── */
 /* Global, not a CSS Module rule, because ::view-transition-group() targets a
    browser-generated pseudo-element tree rooted at the document, not anything
