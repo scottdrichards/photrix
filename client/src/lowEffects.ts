@@ -18,7 +18,7 @@ import { attemptSync } from "./result";
 
 const SESSION_KEY = "photrix_lowfx";
 const PARAM = "lowfx";
-export const REDUCED_TRANSPARENCY_QUERY = "(prefers-reduced-transparency: reduce)";
+const REDUCED_TRANSPARENCY_QUERY = "(prefers-reduced-transparency: reduce)";
 
 /** True inside any frame. A cross-origin parent can make `top` throw; that is still a frame. */
 export const isEmbedded = (win: Window): boolean => {
