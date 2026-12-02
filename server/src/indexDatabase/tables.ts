@@ -70,6 +70,11 @@ export const tables = {
       { name: "orientation", type: "INTEGER" },
       { name: "livePhotoVideoFileName", type: "TEXT" },
       { name: "embeddedVideoLength", type: "INTEGER" },
+      // 1 = a screenshot or screen recording, 0 = not; NULL = never classified
+      // (treat as 0). Set by the EXIF pass from the file name and iOS's
+      // "Screenshot" marker (fileHandling/screenCapture.ts). Indexed because
+      // the screensaver and day-photo pickers filter on it.
+      { name: "isScreenCapture", type: "INTEGER", indexExpression: true },
       // Human-authored caption. Seeded from the file's embedded caption (EXIF
       // ImageDescription / IPTC Caption-Abstract / XMP dc:description) on first
       // EXIF scan; editable in-app thereafter via PATCH /api/files (same

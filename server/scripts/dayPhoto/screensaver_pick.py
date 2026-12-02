@@ -4,7 +4,8 @@ Pick a weighted-random set of "top photos" from roughly the last year for the
 wall-calendar screensaver, reading photrix's local sqlite index directly
 (read-only). Models day_photo_pick.py's schema use.
 
-Each candidate image (mimeType LIKE 'image/%', dateTaken within the window) gets
+Each candidate image (mimeType LIKE 'image/%', dateTaken within the window, not
+flagged isScreenCapture) gets
 a weight that is the PRODUCT of three tunable factors, so all three matter:
 
   recency = 1 + REC_STRENGTH * (1 - age_days/window)      # newer heavier
@@ -74,6 +75,7 @@ def main():
         FROM files
         WHERE dateTaken >= ? AND dateTaken < ?
           AND mimeType LIKE 'image/%'
+          AND COALESCE(isScreenCapture, 0) = 0
         """,
         (start_ms, now_ms),
     ).fetchall()

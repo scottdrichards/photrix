@@ -1,4 +1,8 @@
 import type { AsyncSqlite } from "../common/asyncSqlite.ts";
+import {
+  IOS_WHOLE_SECOND_NAME_PATTERN,
+  SCREEN_CAPTURE_NAME_PATTERN,
+} from "../fileHandling/screenCapture.ts";
 import { getLogger } from "../observability/logger.ts";
 
 const log = getLogger("IndexDatabase");
@@ -29,6 +33,10 @@ const HEIC_EMBEDDED_VIDEO_BACKFILL_VERSION = 5;
 // migration). Re-queuing is required, not just fixing the extractor, because
 // nothing else invalidates exifProcessedAt on ordinary code changes.
 const TAGS_BACKFILL_VERSION = 6;
+
+// PRAGMA user_version marking that the `isScreenCapture` column has been
+// filled for files indexed before it existed (see flagScreenCaptures).
+export const SCREEN_CAPTURE_BACKFILL_VERSION = 7;
 
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
@@ -97,6 +105,56 @@ export class ExifBackfills {
     log.info(
       { requeued: result?.changes ?? 0 },
       "Re-queued images for EXIF re-scan to backfill human-authored tags/keywords",
+    );
+  }
+
+  /**
+   * One-time migration (gated by PRAGMA user_version) for the `isScreenCapture`
+   * column. Two steps:
+   *
+   * 1. Flags, in SQL, every file the name rules of classifyScreenCapture catch:
+   *    `Screenshot_…` / `Screen Recording …` names, and iOS whole-second
+   *    `…000_iOS.png|jpg` names with no camera make.
+   * 2. Re-queues for EXIF re-read only the small set that could still carry
+   *    iOS's "Screenshot" marker without a matching name: PNGs, and `_iOS`
+   *    JPEGs, with no camera make. Rows edited in-app are skipped, since a
+   *    re-read would overwrite their description/rating/tags with the file's.
+   *    The re-read writes isScreenCapture for every row it touches.
+   *
+   * Rows left NULL are read as "not a capture" by every consumer.
+   */
+  async flagScreenCaptures(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>(
+      "PRAGMA user_version",
+    );
+    if ((versionRow?.user_version ?? 0) >= SCREEN_CAPTURE_BACKFILL_VERSION) return;
+
+    const flagged = await this.db.run(
+      `UPDATE files SET isScreenCapture = 1
+       WHERE COALESCE(isScreenCapture, 0) = 0
+         AND (lower(fileName) REGEXP ?
+           OR (mimeType LIKE 'image/%'
+               AND COALESCE(trim(cameraMake), '') = ''
+               AND lower(fileName) REGEXP ?))`,
+      SCREEN_CAPTURE_NAME_PATTERN,
+      IOS_WHOLE_SECOND_NAME_PATTERN,
+    );
+
+    const requeued = await this.db.run(
+      `UPDATE files SET exifProcessedAt = NULL
+       WHERE exifProcessedAt IS NOT NULL
+         AND isScreenCapture IS NULL
+         AND userMetadataDirtyAt IS NULL
+         AND COALESCE(trim(cameraMake), '') = ''
+         AND (mimeType = 'image/png'
+           OR (mimeType = 'image/jpeg' AND lower(fileName) LIKE '%\\_ios.%' ESCAPE '\\'))`,
+    );
+
+    await this.db.exec(`PRAGMA user_version = ${SCREEN_CAPTURE_BACKFILL_VERSION}`);
+    this.invalidateStatusCounts();
+    log.info(
+      { flagged: flagged?.changes ?? 0, requeued: requeued?.changes ?? 0 },
+      "Flagged screen captures by name; re-queued possible iOS captures for EXIF re-read",
     );
   }
 

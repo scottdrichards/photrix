@@ -7,6 +7,7 @@ import sharp from "sharp";
 import type { ExifMetadata } from "./exifMetadata.type.ts";
 import { getVideoMetadata } from "../videoProcessing/getVideoMetadata.ts";
 import { mimeTypeForFilename } from "./mimeTypes.ts";
+import { classifyScreenCapture } from "./screenCapture.ts";
 
 export const getFastMediaDimensions = async (
   fullPath: string,
@@ -487,8 +488,13 @@ export const getExifMetadataFromFile = async (
     return {};
   }
 
+  const fileName = path.basename(fullPath);
+
   if (mimeType.startsWith("video/")) {
-    return (await getVideoMetadata(fullPath));
+    return {
+      ...(await getVideoMetadata(fullPath)),
+      isScreenCapture: classifyScreenCapture({ fileName, mimeType }),
+    };
   }
 
   if (!mimeType.startsWith("image/")) {
@@ -505,6 +511,12 @@ export const getExifMetadataFromFile = async (
   }
 
   const metadata = mapRawExifToMetadata(rawData);
+  metadata.isScreenCapture = classifyScreenCapture({
+    fileName,
+    mimeType,
+    rawExif: rawData,
+    cameraMake: typeof metadata.cameraMake === "string" ? metadata.cameraMake : undefined,
+  });
 
   const decodedDimensions = await getNormalizedDecodedDimensions(fullPath);
   if (decodedDimensions.width !== undefined) {

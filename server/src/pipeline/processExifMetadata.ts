@@ -4,6 +4,7 @@ import {
   getExifMetadataFromFile,
   getFastMediaDimensions,
 } from "../fileHandling/fileUtils.ts";
+import { classifyScreenCapture } from "../fileHandling/screenCapture.ts";
 import { getLogger } from "../observability/logger.ts";
 import { batch } from "../common/batch.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
@@ -108,8 +109,14 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
             } catch (err) {
               log.warn({ err, path: relativePath }, "EXIF extraction failed");
               const errorDate = new Date();
+              // The header could not be read, but a capture's file name still
+              // identifies it.
               await database.addOrUpdateFileData(entry.relativePath, {
                 exifProcessedAt: errorDate.toISOString(),
+                isScreenCapture: classifyScreenCapture({
+                  fileName: path.basename(relativePath),
+                  mimeType: entry.mimeType ?? undefined,
+                }),
               });
             }
           }),

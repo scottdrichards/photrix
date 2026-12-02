@@ -75,6 +75,7 @@ export const MetadataGroups = {
     "orientation",
     "livePhotoVideoFileName",
     "embeddedVideoLength",
+    "isScreenCapture",
   ],
   aiMetadata: [
     "aiDescription",

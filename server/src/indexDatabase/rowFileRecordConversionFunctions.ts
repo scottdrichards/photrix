@@ -13,7 +13,7 @@ export const rowToFileRecord = (
   const json = (v: string): unknown => JSON.parse(v);
   const processedAtToIso = (v: string | number | null) =>
     v === null || v === undefined ? undefined : new Date(v).toISOString();
-  // `flash` is stored as INTEGER 0/1 (see fileRecordToColumnNamesAndValues).
+  // `flash` and `isScreenCapture` are stored as INTEGER 0/1 (see fileRecordToColumnNamesAndValues).
   const boolFromInt = (v: string | number) => Number(v) === 1;
 
   // folder and fileName come from the row
@@ -50,6 +50,7 @@ export const rowToFileRecord = (
     "orientation",
     "livePhotoVideoFileName",
     "embeddedVideoLength",
+    ["isScreenCapture", boolFromInt],
     "aiDescription",
     ["aiTags", json],
     "photoQualityScore",
@@ -176,6 +177,10 @@ export const fileRecordToColumnNamesAndValues = (
     addColumn("orientation", entry.orientation);
     addColumn("livePhotoVideoFileName", entry.livePhotoVideoFileName);
     addColumn("embeddedVideoLength", entry.embeddedVideoLength);
+    addColumn(
+      "isScreenCapture",
+      entry.isScreenCapture === undefined ? undefined : entry.isScreenCapture ? 1 : 0,
+    );
   }
 
   // AI Metadata

@@ -44,4 +44,7 @@ export type ExifMetadata = {
   livePhotoVideoFileName?: string;
   /** Byte length of the MP4 video embedded at the tail of a HEIC motion photo (Google/Samsung format). */
   embeddedVideoLength?: number;
+  /** A screenshot or screen-recording frame rather than a photo (see
+   * fileHandling/screenCapture.ts). Pickers that want real photos skip these. */
+  isScreenCapture?: boolean;
 };
