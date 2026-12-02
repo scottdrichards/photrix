@@ -12,6 +12,8 @@ import {
 import { dateFromFileName } from "./dateFromFileName.ts";
 import { mimeTypeForFilename } from "./mimeTypes.ts";
 import { classifyScreenCapture } from "./screenCapture.ts";
+import { readIsoBmffExifTiffs } from "./isoBmffExif.ts";
+import { attempt } from "../common/result.ts";
 
 export const getFastMediaDimensions = async (
   fullPath: string,
@@ -495,6 +497,50 @@ const isChunkOverrun = (rawData: unknown): boolean => {
   );
 };
 
+const EXIFR_OPTIONS = {
+  translateValues: false,
+  xmp: true,
+  // Some tools (older Windows Photo Gallery/Picasa-style taggers, some
+  // IPTC-only workflows) write freeform tags/keywords to the IPTC IIM
+  // "Keywords" (2:25) field rather than XMP dc:subject. exifr's `iptc`
+  // segment parser defaults to `false` and was never enabled here, so
+  // the "Keywords" alias in the `tags` field mapping below was dead —
+  // it could never match anything. XMP dc:subject/hierarchicalSubject
+  // (the common case) worked without this.
+  iptc: true,
+  ifd0: {},
+  exif: {},
+  gps: {},
+};
+
+/**
+ * EXIF of an ISO-BMFF image exifr rejects as an unknown format: camera HEIF
+ * (Canon `.HIF`) and Canon `.CR3`. Each TIFF stream `readIsoBmffExifTiffs`
+ * finds is parsed by exifr and merged, the first value of a tag winning. One
+ * unreadable block (a CR3's GPS stream, say) doesn't cost the others; if every
+ * block fails, the first error is thrown like any other EXIF failure.
+ */
+const parseIsoBmffExif = async (fullPath: string): Promise<Record<string, unknown>> => {
+  const tiffs = await readIsoBmffExifTiffs(fullPath);
+  const merged: Record<string, unknown> = {};
+  let firstError: Error | undefined;
+  let parsedAny = false;
+  for (const tiff of tiffs) {
+    const parsed = await attempt(exifr.parse(tiff, EXIFR_OPTIONS) as Promise<unknown>);
+    if (!parsed.ok) {
+      firstError ??= parsed.error;
+      continue;
+    }
+    parsedAny = true;
+    if (!parsed.value || typeof parsed.value !== "object") continue;
+    for (const [key, value] of Object.entries(parsed.value as Record<string, unknown>)) {
+      if (key !== "errors" && !(key in merged)) merged[key] = value;
+    }
+  }
+  if (firstError && !parsedAny) throw firstError;
+  return merged;
+};
+
 const parseRawExifData = async (
   fullPath: string,
 ): Promise<{ rawData: Record<string, unknown>; quicktimeBrand: boolean }> => {
@@ -502,19 +548,7 @@ const parseRawExifData = async (
     const parse = (firstChunkSize?: number): Promise<unknown> =>
       exifr.parse(fullPath, {
         ...(firstChunkSize ? { firstChunkSize } : {}),
-        translateValues: false,
-        xmp: true,
-        // Some tools (older Windows Photo Gallery/Picasa-style taggers, some
-        // IPTC-only workflows) write freeform tags/keywords to the IPTC IIM
-        // "Keywords" (2:25) field rather than XMP dc:subject. exifr's `iptc`
-        // segment parser defaults to `false` and was never enabled here, so
-        // the "Keywords" alias in the `tags` field mapping below was dead —
-        // it could never match anything. XMP dc:subject/hierarchicalSubject
-        // (the common case) worked without this.
-        iptc: true,
-        ifd0: {},
-        exif: {},
-        gps: {},
+        ...EXIFR_OPTIONS,
       });
     let rawData = await parse();
     if (isChunkOverrun(rawData)) rawData = await parse(RETRY_FIRST_CHUNK_BYTES);
@@ -537,10 +571,11 @@ const parseRawExifData = async (
       await fileHandle.read(header, 0, header.length, 0);
       const brand = header.subarray(8, 12).toString("ascii").trim().toLowerCase();
       const quicktimeBrand = brand === "qt" || brand === "moov";
-      return { rawData: {}, quicktimeBrand };
+      if (quicktimeBrand) return { rawData: {}, quicktimeBrand };
     } finally {
       await fileHandle.close();
     }
+    return { rawData: await parseIsoBmffExif(fullPath), quicktimeBrand: false };
   }
 };
 

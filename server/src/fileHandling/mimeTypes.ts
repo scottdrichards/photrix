@@ -11,6 +11,8 @@ const MIME_TYPE_BY_EXTENSION = new Map<string, string>([
   ["avif", "image/avif"],
   ["heic", "image/heic"],
   ["heif", "image/heif"],
+  // Canon's name for the HEIF its cameras write (HEVC, 10-bit 4:2:2).
+  ["hif", "image/heif"],
   ["tif", "image/tiff"],
   ["tiff", "image/tiff"],
   ["svg", "image/svg+xml"],
@@ -66,6 +68,26 @@ const MIME_TYPE_BY_EXTENSION = new Map<string, string>([
   ["tar.gz", "application/gzip"],
   ["tar.xz", "application/x-xz"],
   ["tar.bz2", "application/x-bzip2"],
+]);
+
+/**
+ * Image types a browser can't display, which `representation=webSafe` re-encodes
+ * through the Python converter: HEIF (pillow-heif) and camera raws (rawpy). The
+ * client's share dialog keeps a copy of this list (`ShareOptionsModal.tsx`).
+ */
+export const NON_WEB_SAFE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/heic",
+  "image/heif",
+  "image/x-raw",
+  "image/x-adobe-dng",
+  "image/x-canon-cr2",
+  "image/x-canon-cr3",
+  "image/x-nikon-nef",
+  "image/x-sony-arw",
+  "image/x-olympus-orf",
+  "image/x-fujifilm-raf",
+  "image/x-samsung-srw",
+  "image/x-panasonic-rw2",
 ]);
 
 export const mimeTypeForFilename = (filename: string): string | null => {

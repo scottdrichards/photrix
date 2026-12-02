@@ -3,6 +3,7 @@ import {
   IOS_WHOLE_SECOND_NAME_PATTERN,
   SCREEN_CAPTURE_NAME_PATTERN,
 } from "../fileHandling/screenCapture.ts";
+import { NON_WEB_SAFE_IMAGE_MIME_TYPES } from "../fileHandling/mimeTypes.ts";
 import { getLogger } from "../observability/logger.ts";
 
 const log = getLogger("IndexDatabase");
@@ -41,6 +42,13 @@ export const SCREEN_CAPTURE_BACKFILL_VERSION = 7;
 // PRAGMA user_version marking that files were re-queued for the fuller capture
 // metadata read (see requeueCaptureMetadata).
 export const CAPTURE_METADATA_BACKFILL_VERSION = 8;
+
+// PRAGMA user_version marking that camera files exifr could not read before
+// the ISO-BMFF EXIF reader existed (Canon .CR3, and HEIF without the `heic`
+// brand such as Canon .HIF) were re-queued for EXIF, and that raws Pillow could
+// not decode were released from their permanent analysis skip now that the
+// analysis worker decodes raws with rawpy. See requeueModernCameraFormats.
+export const MODERN_CAMERA_FORMATS_BACKFILL_VERSION = 9;
 
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
@@ -199,6 +207,51 @@ export class ExifBackfills {
     log.info(
       { requeued: result?.changes ?? 0 },
       "Re-queued HEIC/HEIF files for EXIF re-scan to detect embedded Samsung motion photos",
+    );
+  }
+
+  /**
+   * One-time (PRAGMA user_version 9) re-queue for camera formats that were
+   * indexed but never processed:
+   *
+   * - EXIF: `.CR3` and camera HEIF (`.HIF`, any HEIF whose `ftyp` lacks the
+   *   `heic` brand) made exifr throw "Unknown file format", so they were
+   *   stamped with no date, size or camera. Rows of those types still without
+   *   a `dateTaken`, and without in-app edits (a re-read would overwrite them),
+   *   get `exifProcessedAt` cleared. Runs after requeueCaptureMetadata (8), so
+   *   only the rows that re-scan still could not read are queued again. `.HIF` rows that only now
+   *   gain a type are handled by `FileStore.reconcileMissingMimeTypes`.
+   * - Analysis: the worker opened images with Pillow, which can't read most
+   *   raws, so each was marked `analysisDecodeErrorAt` and skipped for good.
+   *   That marker is cleared for raw types; a file that still can't be decoded
+   *   is marked again on its next attempt.
+   */
+  async requeueModernCameraFormats(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
+    if ((versionRow?.user_version ?? 0) >= MODERN_CAMERA_FORMATS_BACKFILL_VERSION) return;
+
+    const exif = await this.db.run(
+      `UPDATE files SET exifProcessedAt = NULL
+       WHERE exifProcessedAt IS NOT NULL
+         AND dateTaken IS NULL
+         AND userMetadataDirtyAt IS NULL
+         AND mimeType IN ('image/x-canon-cr3', 'image/heic', 'image/heif')`,
+    );
+    const rawMimeTypes = [...NON_WEB_SAFE_IMAGE_MIME_TYPES].filter(
+      (mimeType) => mimeType !== "image/heic" && mimeType !== "image/heif",
+    );
+    const analysis = await this.db.run(
+      `UPDATE files SET analysisDecodeErrorAt = NULL
+       WHERE analysisDecodeErrorAt IS NOT NULL
+         AND mimeType IN (${rawMimeTypes.map(() => "?").join(", ")})`,
+      ...rawMimeTypes,
+    );
+
+    await this.db.exec(`PRAGMA user_version = ${MODERN_CAMERA_FORMATS_BACKFILL_VERSION}`);
+    this.invalidateStatusCounts();
+    log.info(
+      { exifRequeued: exif?.changes ?? 0, analysisRequeued: analysis?.changes ?? 0 },
+      "Re-queued CR3/HEIF files for EXIF and raws for image analysis",
     );
   }
 }

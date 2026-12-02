@@ -126,6 +126,7 @@ export class IndexDatabase {
     await this.exifBackfills.backfillTags();
     await this.exifBackfills.flagScreenCaptures();
     await this.exifBackfills.requeueCaptureMetadata();
+    await this.exifBackfills.requeueModernCameraFormats();
 
     const faceClusterEngine = new FaceClusterEngine(this.db);
     this.faceClusters = new FaceClusterStore(this.db, faceClusterEngine, () =>
