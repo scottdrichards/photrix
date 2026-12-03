@@ -211,8 +211,11 @@ const read = (env: Env, role: Role) => {
     timeoutMs,
     clipMinSimilarity,
     clapMinSimilarity: clapMinSimilarity ?? 0.52,
-    naturalLanguageTimeoutMs: r.ms("PHOTRIX_NL_SEARCH_TIMEOUT_MS", 12_000, {
-      help: "Deadline (ms) for the local LLM to turn a typed search into filters (needs PHOTRIX_OLLAMA_URL). Missing it costs only the filter chips: the plain search has already run.",
+    // The search waits on this answer, so it is deliberately short: a warm
+    // llama3.2:3b on a GPU answers in well under a second, and anything much
+    // slower (CPU inference, a cold load) is better skipped than waited on.
+    naturalLanguageTimeoutMs: r.ms("PHOTRIX_NL_SEARCH_TIMEOUT_MS", 3_000, {
+      help: "Deadline (ms) for the local LLM to turn a typed search into filters (needs PHOTRIX_OLLAMA_URL). The search waits for it, so keep it short; past it the query is searched as typed and the UI says the AI filters timed out.",
     }),
   };
   const shareScope = { clapMinSimilarity: clapMinSimilarity ?? 0.45 };

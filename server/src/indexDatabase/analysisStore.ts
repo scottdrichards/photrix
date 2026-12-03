@@ -532,6 +532,14 @@ export class AnalysisStore {
     return this.search.audioTranscriptSearch(...args);
   }
 
+  captionSearch(...args: Parameters<AnalysisSearch["captionSearch"]>) {
+    return this.search.captionSearch(...args);
+  }
+
+  pathSearch(...args: Parameters<AnalysisSearch["pathSearch"]>) {
+    return this.search.pathSearch(...args);
+  }
+
   metadataSearch(...args: Parameters<AnalysisSearch["metadataSearch"]>) {
     return this.search.metadataSearch(...args);
   }

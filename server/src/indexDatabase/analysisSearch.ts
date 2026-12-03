@@ -130,6 +130,108 @@ export class AnalysisSearch {
   }
 
   /**
+   * Text search over what a photo is *described* as: the human caption
+   * (`description`, seeded from the file's embedded caption) and the AI
+   * description generated in the file-info panel. CLIP ranks pixels against
+   * the query, so a photo whose caption says "gingerbread house" was only
+   * found if it also looked like one. Scored like transcripts: every term
+   * must appear as a whole word, and a verbatim phrase ranks higher.
+   */
+  async captionSearch(
+    query: string,
+    filter: FilterElement,
+    limit: number,
+  ): Promise<Array<FileRecord & { similarity: number }>> {
+    const terms = tokenizeTranscriptSearchText(query);
+    if (terms.length === 0) return [];
+    const { where: whereClause, params: whereParams } = filterToSQL(filter);
+
+    const captionText = "LOWER(COALESCE(description, '') || ' ' || COALESCE(aiDescription, ''))";
+    const captionWhere = terms.map(() => `${captionText} LIKE ? ESCAPE '\\'`).join(" AND ");
+    const captionParams = terms.map((term) => `%${escapeLikeLiteral(term)}%`);
+    // Substring LIKE over-matches ("cat" in "category"); the whole-word score
+    // below drops those, so fetch a wider candidate set than is kept.
+    const candidateLimit = Math.min(limit * 4, 2_000);
+
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT *
+       FROM files
+       WHERE (description IS NOT NULL OR aiDescription IS NOT NULL)
+         AND ${captionWhere}
+         ${whereClause ? `AND (${whereClause})` : ""}
+       ORDER BY COALESCE(dateTaken, created, modified) DESC
+       LIMIT ?`,
+      ...captionParams,
+      ...whereParams,
+      candidateLimit,
+    );
+
+    const textOf = (row: Record<string, unknown>) =>
+      [row.description, row.aiDescription].filter((v) => typeof v === "string").join(" ");
+    return rows
+      .map((row) => {
+        const similarity = scoreTranscriptMatch(query, textOf(row));
+        return similarity > 0
+          ? { ...rowToFileRecord(row as Record<string, string | number>), similarity }
+          : null;
+      })
+      .filter((row): row is FileRecord & { similarity: number } => row !== null)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, limit);
+  }
+
+  /**
+   * Text search over where a file lives: its folders and file name. Folder
+   * names are often the best description a library has ("Gingerbread house
+   * 2019"), and nothing else searched them. Every term must match a whole
+   * word of the path (separators and the extension don't count), so "cat"
+   * does not match "/Vacation/"; a verbatim phrase ranks higher.
+   */
+  async pathSearch(
+    query: string,
+    filter: FilterElement,
+    limit: number,
+  ): Promise<Array<FileRecord & { similarity: number }>> {
+    const terms = tokenizeTranscriptSearchText(query);
+    if (terms.length === 0) return [];
+    const { where: whereClause, params: whereParams } = filterToSQL(filter);
+
+    const pathText = "LOWER(COALESCE(folder, '') || ' ' || COALESCE(fileName, ''))";
+    const pathWhere = terms.map(() => `${pathText} LIKE ? ESCAPE '\\'`).join(" AND ");
+    const pathParams = terms.map((term) => `%${escapeLikeLiteral(term)}%`);
+    // Substring LIKE over-matches; the whole-word score below drops those.
+    const candidateLimit = Math.min(limit * 4, 2_000);
+
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT *
+       FROM files
+       WHERE ${pathWhere}
+         ${whereClause ? `AND (${whereClause})` : ""}
+       ORDER BY COALESCE(dateTaken, created, modified) DESC
+       LIMIT ?`,
+      ...pathParams,
+      ...whereParams,
+      candidateLimit,
+    );
+
+    const textOf = (row: Record<string, unknown>) =>
+      [
+        typeof row.folder === "string" ? row.folder : "",
+        typeof row.fileName === "string" ? row.fileName.replace(/\.[^./]+$/, "") : "",
+      ].join(" ");
+    return rows
+      .map((row) => {
+        const similarity = scoreTranscriptMatch(query, textOf(row));
+        return similarity > 0
+          ? { ...rowToFileRecord(row as Record<string, string | number>), similarity }
+          : null;
+      })
+      .filter((row): row is FileRecord & { similarity: number } => row !== null)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, limit);
+  }
+
+  /**
    * Feedback #183: plain-text search over what people typed or named — the
    * people in the image, tags, AI tags, and the names/tags of the face clusters
    * a file's faces belong to. CLIP only sees pixels, so a photo tagged with

@@ -1706,6 +1706,74 @@ describe("IndexDatabase", () => {
       });
     });
 
+    it("finds files by caption or AI description, whole words only", async () => {
+      await withTempDb(async (db) => {
+        await db.addFile(
+          createRecord("xmas/house.jpg", {
+            mimeType: "image/jpeg",
+            description: "Gingerbread house contest",
+            exifProcessedAt: new Date(),
+          }),
+        );
+        await db.addFile(createRecord("xmas/ai.jpg", { mimeType: "image/jpeg" }));
+        await db.setAiDescription("xmas/ai.jpg", "A child decorating a gingerbread man.");
+        await db.addFile(
+          createRecord("xmas/other.jpg", {
+            mimeType: "image/jpeg",
+            description: "Gingerbreadish",
+            exifProcessedAt: new Date(),
+          }),
+        );
+        await db.addFile(createRecord("xmas/none.jpg", { mimeType: "image/jpeg" }));
+
+        const both = await db.analysis.captionSearch("Gingerbread", {}, 10);
+        expect(both.map((r) => r.fileName).sort()).toEqual(["ai.jpg", "house.jpg"]);
+
+        const phrase = await db.analysis.captionSearch("gingerbread house", {}, 10);
+        expect(phrase.map((r) => r.fileName)).toEqual(["house.jpg"]);
+
+        expect(await db.analysis.captionSearch("nothing here", {}, 10)).toEqual([]);
+      });
+    });
+
+    it("finds files by folder or file name, whole words only", async () => {
+      await withTempDb(async (db) => {
+        await db.addFile(
+          createRecord("2019/Gingerbread house/IMG_0001.jpg", {
+            mimeType: "image/jpeg",
+            exifProcessedAt: new Date(),
+          }),
+        );
+        await db.addFile(
+          createRecord("misc/gingerbread_contest.jpg", {
+            mimeType: "image/jpeg",
+            exifProcessedAt: new Date(),
+          }),
+        );
+        await db.addFile(
+          createRecord("Vacation/beach.jpg", { mimeType: "image/jpeg", exifProcessedAt: new Date() }),
+        );
+
+        const both = await db.analysis.pathSearch("gingerbread", {}, 10);
+        expect(both.map((r) => r.fileName).sort()).toEqual(["IMG_0001.jpg", "gingerbread_contest.jpg"]);
+
+        // Every term has to match, in the folder or the name.
+        const folder = await db.analysis.pathSearch("gingerbread house", {}, 10);
+        expect(folder.map((r) => r.fileName)).toEqual(["IMG_0001.jpg"]);
+
+        // Whole words: "cat" is not in "Vacation", and the extension is not a word.
+        expect(await db.analysis.pathSearch("cat", {}, 10)).toEqual([]);
+        expect(await db.analysis.pathSearch("jpg", {}, 10)).toEqual([]);
+
+        const scoped = await db.analysis.pathSearch(
+          "gingerbread",
+          { folder: { folder: "/misc/", recursive: true } },
+          10,
+        );
+        expect(scoped.map((r) => r.fileName)).toEqual(["gingerbread_contest.jpg"]);
+      });
+    });
+
     it("finds geotagged files by place once the place backfill has named them (feedback #203)", async () => {
       await withTempDb(async (db) => {
         await db.addFile(

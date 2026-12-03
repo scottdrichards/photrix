@@ -1,5 +1,6 @@
 import {
   FACE_ATTRIBUTE_KEYS,
+  normalizeSearchSources as toSearchSourceKinds,
   SEARCH_SOURCES,
   type FaceAttributeKey,
   type FaceClusterMatchMode,
@@ -332,7 +333,7 @@ export const buildShareScope = (
 ): ShareScope<unknown> => {
   const semanticQuery = filter.semanticQuery?.trim();
   const normalizedSearchSources = filter.searchSources
-    ? SEARCH_SOURCES.filter((source) => filter.searchSources?.includes(source))
+    ? toSearchSourceKinds(filter.searchSources)
     : undefined;
 
   return {

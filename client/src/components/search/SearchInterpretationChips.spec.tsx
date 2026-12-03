@@ -59,4 +59,23 @@ describe("SearchInterpretationChips", () => {
     const video = within(chipFor("Videos only")).getByRole("img").innerHTML;
     expect(video).not.toBe(photo);
   });
+
+  it("quotes the text still searched beside the chips", () => {
+    render(
+      <SearchInterpretationChips
+        query="Scott 2019 gingerbread"
+        chips={[
+          { field: "faceClusterFilter", label: "Scott", value: "person-1" },
+          { field: "dateRange", label: "2019" },
+        ]}
+        remainingText=" gingerbread "
+        ignored={[]}
+        onRemoveChip={() => {}}
+        onUndo={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("search-remaining-text")).toHaveTextContent(
+      "searching “gingerbread”",
+    );
+  });
 });

@@ -328,6 +328,7 @@ export const fetchSemanticSearch = async ({
     items: (import("./api.type").ApiPhotoItem & {
       similarity: number;
       sources?: import("./api.type").SearchSource[];
+      matchedBy?: import("@photrix/filter-contract").SearchSubSource[];
       matchTimeMs?: number;
     })[];
     total: number;
@@ -357,6 +358,7 @@ export const fetchSemanticSearch = async ({
     items: payload.items.map((item) => ({
       ...createPhotoItem(item),
       searchSources: item.sources,
+      ...(item.matchedBy ? { searchMatchedBy: item.matchedBy } : {}),
       ...(typeof item.matchTimeMs === "number" ? { searchMatchMs: item.matchTimeMs } : {}),
     })),
     total: payload.total,

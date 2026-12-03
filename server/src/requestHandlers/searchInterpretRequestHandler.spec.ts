@@ -23,7 +23,24 @@ jest.unstable_mockModule("../naturalLanguageSearch/searchVocabulary.ts", () => (
   loadSearchVocabulary,
 }));
 
-const { searchInterpretRequestHandler, clearSearchInterpretationCache } = await import(
+type GpuCheck = import("../naturalLanguageSearch/searchModelGpuGuard.ts").GpuCheck;
+const checkSearchModelOnGpu = jest.fn<() => Promise<GpuCheck>>();
+const forgetGpuCheck = jest.fn();
+const peekGpuCheck = jest.fn<() => GpuCheck | null>();
+const warmSearchModel = jest.fn<() => Promise<GpuCheck>>();
+jest.unstable_mockModule("../naturalLanguageSearch/searchModelGpuGuard.ts", () => ({
+  checkSearchModelOnGpu,
+  forgetGpuCheck,
+  peekGpuCheck,
+  warmSearchModel,
+  resetGpuGuard: jest.fn(),
+}));
+
+const {
+  searchInterpretRequestHandler,
+  searchWarmRequestHandler,
+  clearSearchInterpretationCache,
+} = await import(
   "./searchInterpretRequestHandler.ts"
 );
 
@@ -70,6 +87,9 @@ describe("searchInterpretRequestHandler", () => {
     clearSearchInterpretationCache();
     interpretSearchQuery.mockReset();
     interpretSearchQuery.mockResolvedValue(interpretation);
+    checkSearchModelOnGpu.mockReset();
+    checkSearchModelOnGpu.mockResolvedValue({ ok: true, expiresAt: Date.now() + 60_000 });
+    forgetGpuCheck.mockReset();
   });
 
   it("returns the interpretation for a query", async () => {
@@ -104,6 +124,49 @@ describe("searchInterpretRequestHandler", () => {
     expect(body).toEqual(interpretation);
   });
 
+  it("does not cache a model that was down or too slow", async () => {
+    interpretSearchQuery.mockResolvedValueOnce({ interpreted: false, reason: "unavailable" });
+    const first = await post(JSON.stringify({ q: "photos of Sarah" }));
+    expect(first.body).toEqual({ interpreted: false, reason: "unavailable" });
+    const { body } = await post(JSON.stringify({ q: "photos of Sarah" }));
+    expect(body).toEqual(interpretation);
+    expect(interpretSearchQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("caches an answer that simply found no filters", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
+    await post(JSON.stringify({ q: "sunset" }));
+    await post(JSON.stringify({ q: "sunset" }));
+    expect(interpretSearchQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["not-on-gpu", "loading", "unavailable"] as const)(
+    "does not send the query when the GPU check says %s, and does not cache that",
+    async (reason) => {
+      checkSearchModelOnGpu.mockResolvedValueOnce({ ok: false, reason });
+      const first = await post(JSON.stringify({ q: "photos of Sarah" }));
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({ interpreted: false, reason });
+      expect(interpretSearchQuery).not.toHaveBeenCalled();
+
+      const { body } = await post(JSON.stringify({ q: "photos of Sarah" }));
+      expect(body).toEqual(interpretation);
+    },
+  );
+
+  it("gives the model what is left of the deadline after the GPU check", async () => {
+    await post(JSON.stringify({ q: "photos of Sarah" }));
+    const [{ timeoutMs }] = interpretSearchQuery.mock.calls[0] as unknown as [{ timeoutMs: number }];
+    expect(timeoutMs).toBeGreaterThanOrEqual(500);
+    expect(timeoutMs).toBeLessThanOrEqual(3_000);
+  });
+
+  it("re-checks the GPU after the model failed to answer", async () => {
+    interpretSearchQuery.mockResolvedValueOnce({ interpreted: false, reason: "unavailable" });
+    await post(JSON.stringify({ q: "photos of Sarah" }));
+    expect(forgetGpuCheck).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a body that is not JSON", async () => {
     const { status } = await post("not json");
     expect(status).toBe(400);
@@ -114,5 +177,44 @@ describe("searchInterpretRequestHandler", () => {
     expect(status).toBe(200);
     expect(body).toEqual({ interpreted: false, reason: "empty-query" });
     expect(interpretSearchQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("searchWarmRequestHandler", () => {
+  const warm = () => {
+    let payload = "";
+    const res = {
+      writeHead: jest.fn(() => res),
+      end: jest.fn((chunk?: string) => {
+        if (chunk) payload += chunk;
+        return res;
+      }),
+    } as unknown as http.ServerResponse;
+    searchWarmRequestHandler(res);
+    return JSON.parse(payload) as unknown;
+  };
+
+  beforeEach(() => {
+    peekGpuCheck.mockReset();
+    warmSearchModel.mockReset();
+    warmSearchModel.mockResolvedValue({ ok: true, expiresAt: 1 });
+  });
+
+  it("starts a load in the background and answers at once", () => {
+    peekGpuCheck.mockReturnValue(null);
+    expect(warm()).toEqual({ state: "loading" });
+    expect(warmSearchModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a model already on the GPU without loading it again", () => {
+    peekGpuCheck.mockReturnValue({ ok: true, expiresAt: 1234 });
+    expect(warm()).toEqual({ state: "ready", expiresAt: 1234 });
+    expect(warmSearchModel).not.toHaveBeenCalled();
+  });
+
+  it("reports a model that would not fit on the GPU", () => {
+    peekGpuCheck.mockReturnValue({ ok: false, reason: "not-on-gpu", retryAt: 99 });
+    expect(warm()).toEqual({ state: "not-on-gpu", retryAt: 99 });
+    expect(warmSearchModel).not.toHaveBeenCalled();
   });
 });

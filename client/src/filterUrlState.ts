@@ -2,6 +2,7 @@ import {
   DEFAULT_SORT,
   FACE_ATTRIBUTE_KEYS,
   parseSort,
+  normalizeSearchSources as toSearchSourceKinds,
   SEARCH_SOURCES,
   serializeSort,
   type ClientFilterState,
@@ -105,16 +106,16 @@ const normalizeSearchSources = (
   return orderedSources.length === SEARCH_SOURCES.length ? undefined : orderedSources;
 };
 
+/**
+ * `sources=` from the URL. Links from before the search kinds merged name the
+ * old ones (`image`, `transcript`, `caption`, …); each maps onto its kind, so
+ * `sources=image,audio` still means "semantic only".
+ */
 const parseSearchSources = (
   searchSourcesParam: string | null | undefined,
 ): SearchSource[] | undefined =>
   normalizeSearchSources(
-    searchSourcesParam
-      ?.split(",")
-      .map((source) => source.trim())
-      .filter((source): source is SearchSource =>
-        (SEARCH_SOURCES as readonly string[]).includes(source),
-      ),
+    searchSourcesParam ? toSearchSourceKinds(searchSourcesParam.split(",")) : undefined,
   );
 
 const isDefaultSort = (sort: SortOption | undefined): boolean =>

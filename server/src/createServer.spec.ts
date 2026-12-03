@@ -254,6 +254,7 @@ describe("createServer", () => {
       ["GET", "/api/photos/suggest-rotation?path=root.jpg"],
       ["GET", "/api/feedback"],
       ["POST", "/api/search/interpret"],
+      ["POST", "/api/search/warm"],
       ["POST", "/api/faces/identify"],
       ["GET", "/api/people/tags"],
       ["GET", "/api/settings/default-exclusion"],

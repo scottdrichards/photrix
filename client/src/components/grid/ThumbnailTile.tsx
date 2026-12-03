@@ -1,18 +1,17 @@
 import {
   CheckmarkCircle24Filled,
   Circle24Regular,
-  ClosedCaption24Regular,
   DocumentQuestionMark24Regular,
-  Image24Regular,
+  ImageSparkle24Regular,
   ImageStackRegular,
   Live24Regular,
   MoreHorizontalRegular,
-  MusicNote224Regular,
   PlayCircle24Regular,
   Star12Filled,
-  Tag24Regular,
+  TextDescription24Regular,
 } from "@fluentui/react-icons";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { SEARCH_SUB_SOURCES, type SearchSubSource } from "@photrix/filter-contract";
 import { buildMomentClusterPreviewUrl, type PhotoItem, type SearchSource } from "../../api";
 import { useNearViewport } from "../../hooks/useNearViewport";
 import { isHoverSuppressedByScroll } from "./ThumbnailTile.hoverIntent";
@@ -34,10 +33,17 @@ import {
 import css from "./ThumbnailTile.module.css";
 
 const SOURCE_LABELS: Record<SearchSource, string> = {
-  image: "Matched on image content",
-  audio: "Matched on audio content",
-  transcript: "Matched in transcript",
-  metadata: "Matched a name or tag",
+  semantic: "Semantic match",
+  text: "Text match",
+};
+
+const PART_LABELS: Record<SearchSubSource, string> = {
+  image: "image content",
+  audio: "sound or music",
+  metadata: "name or tag",
+  caption: "caption",
+  transcript: "transcript",
+  path: "folder or file name",
 };
 
 /** "0:42" / "1:02:05", for the moment in a video a search matched. */
@@ -49,17 +55,31 @@ const formatMatchTime = (ms: number): string => {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 };
 
-/** A video matched on image content names the moment (feedback #150). */
-const sourceLabel = (source: SearchSource, matchMs: number | undefined): string =>
-  source === "image" && matchMs !== undefined
-    ? `${SOURCE_LABELS.image} at ${formatMatchTime(matchMs)}`
+/**
+ * "Text match: caption, folder or file name". The individual searches name
+ * what matched; a video matched on image content names the moment
+ * (feedback #150).
+ */
+const sourceLabel = (
+  source: SearchSource,
+  matchedBy: readonly SearchSubSource[] | undefined,
+  matchMs: number | undefined,
+): string => {
+  const parts = (matchedBy ?? [])
+    .filter((part) => SEARCH_SUB_SOURCES[source].includes(part))
+    .map((part) =>
+      part === "image" && matchMs !== undefined
+        ? `${PART_LABELS.image} at ${formatMatchTime(matchMs)}`
+        : PART_LABELS[part],
+    );
+  return parts.length > 0
+    ? `${SOURCE_LABELS[source]}: ${parts.join(", ")}`
     : SOURCE_LABELS[source];
+};
 
 const SOURCE_ICONS: Record<SearchSource, React.ReactNode> = {
-  image: <Image24Regular fontSize={14} />,
-  audio: <MusicNote224Regular fontSize={14} />,
-  transcript: <ClosedCaption24Regular fontSize={14} />,
-  metadata: <Tag24Regular fontSize={14} />,
+  semantic: <ImageSparkle24Regular fontSize={14} />,
+  text: <TextDescription24Regular fontSize={14} />,
 };
 
 const DEFAULT_RATIO = 1;
@@ -872,13 +892,13 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
       {showMatchReasons && searchSources && searchSources.length > 0 ? (
         <span
           className={css.sourceBadges}
-          aria-label={`Matched by: ${searchSources.map((s) => sourceLabel(s, photo.searchMatchMs)).join(", ")}`}
+          aria-label={`Matched by: ${searchSources.map((s) => sourceLabel(s, photo.searchMatchedBy, photo.searchMatchMs)).join("; ")}`}
         >
           {searchSources.map((source) => (
             <span
               key={source}
               className={css.sourceBadge}
-              title={sourceLabel(source, photo.searchMatchMs)}
+              title={sourceLabel(source, photo.searchMatchedBy, photo.searchMatchMs)}
             >
               {SOURCE_ICONS[source]}
             </span>

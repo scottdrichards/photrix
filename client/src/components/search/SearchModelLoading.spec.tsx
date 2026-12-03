@@ -11,16 +11,20 @@ vi.mock("../../api", async () => {
 const { SearchModelLoading } = await import("./SearchModelLoading");
 
 const imageLoading = {
-  image: { status: "failed", reason: "loading" },
-  audio: { status: "ok" },
-  transcript: { status: "ok" },
+  semantic: {
+    status: "failed",
+    reason: "loading",
+    parts: { image: { status: "failed", reason: "loading" }, audio: { status: "ok" } },
+  },
+  text: { status: "ok" },
 } as const;
 
 const status = (
-  image: SearchStatusDetail["sources"]["image"],
+  image: SearchStatusDetail["sources"]["semantic"],
   loads: SearchStatusDetail["loads"] = {},
 ): SearchStatusDetail => ({
-  sources: { image, audio: "ready", transcript: "ready", metadata: "ready" },
+  sources: { semantic: image === "ready" ? "ready" : image, text: "ready" },
+  parts: { image, audio: "ready" },
   loads,
 });
 
@@ -93,11 +97,26 @@ describe("SearchModelLoading (feedback #162)", () => {
   it("offers a plain retry when a source failed for another reason", () => {
     render(
       <SearchModelLoading
-        outcome={{ image: { status: "failed", reason: "timeout" } }}
+        outcome={{ semantic: { status: "failed", reason: "timeout" } }}
         onRetry={vi.fn()}
       />,
     );
     expect(screen.getByText(/a source failed or was too slow/)).toBeInTheDocument();
     expect(fetchSearchStatusDetailMock).not.toHaveBeenCalled();
+  });
+
+  it("waits on both models of a semantic search that reports no parts", () => {
+    fetchSearchStatusDetailMock.mockReturnValue(new Promise(() => {}));
+    render(
+      <SearchModelLoading
+        outcome={{ semantic: { status: "failed", reason: "loading" } }}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Search is waiting for the photo search model and audio search model to load.",
+      ),
+    ).toBeInTheDocument();
   });
 });

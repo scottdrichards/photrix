@@ -140,19 +140,70 @@ export type RecordFilterCondition<
 export type MediaTypeFilter = "all" | "photo" | "video" | "other";
 
 /**
- * Semantic-search modalities that contribute results, each rankable independently.
- * Exposed so the UI can toggle sources on/off for debugging which modality matched.
- * - `image`: CLIP image-embedding similarity
- * - `audio`: CLAP audio-embedding similarity
- * - `transcript`: substring match against speech transcripts
+ * The two kinds of matching a search runs, each switchable on its own:
+ * - `semantic`: embedding similarity, the picture itself (CLIP) and its sound
+ *   or music (CLAP)
+ * - `text`: everything written down about a file: names, tags, AI tags and
+ *   places, the caption and AI description, speech transcripts, and the
+ *   folder and file name
  */
-export type SearchSource = "image" | "audio" | "transcript" | "metadata";
-export const SEARCH_SOURCES: readonly SearchSource[] = [
-  "image",
-  "audio",
-  "transcript",
-  "metadata",
-];
+export type SearchSource = "semantic" | "text";
+export const SEARCH_SOURCES: readonly SearchSource[] = ["semantic", "text"];
+
+/**
+ * The individual searches behind each kind, reported for timings and match
+ * badges but not switchable on their own.
+ */
+export type SearchSubSource =
+  | "image"
+  | "audio"
+  | "transcript"
+  | "caption"
+  | "metadata"
+  | "path";
+export const SEARCH_SUB_SOURCES: Readonly<Record<SearchSource, readonly SearchSubSource[]>> = {
+  semantic: ["image", "audio"],
+  text: ["metadata", "caption", "transcript", "path"],
+};
+
+/**
+ * Every name a search source has had, mapped to the kind it now belongs to.
+ * Links, shares and saved settings from before the two kinds were merged name
+ * the old five (and their UI labels); they keep working instead of breaking.
+ */
+const SEARCH_SOURCE_ALIASES: ReadonlyMap<string, SearchSource> = new Map(
+  Object.entries({
+    semantic: "semantic",
+    image: "semantic",
+    audio: "semantic",
+    music: "semantic",
+    text: "text",
+    library: "text",
+    transcript: "text",
+    transcripts: "text",
+    caption: "text",
+    captions: "text",
+    metadata: "text",
+    labels: "text",
+    tags: "text",
+    path: "text",
+  } satisfies Record<string, SearchSource>),
+);
+
+/** The kind a current or legacy source name belongs to, if any. */
+export const toSearchSource = (value: unknown): SearchSource | undefined =>
+  typeof value === "string"
+    ? SEARCH_SOURCE_ALIASES.get(value.trim().toLowerCase())
+    : undefined;
+
+/**
+ * Current or legacy source names as kinds of matching, in SEARCH_SOURCES order,
+ * without duplicates. Unknown names are dropped, so the result can be empty.
+ */
+export const normalizeSearchSources = (values: readonly unknown[]): SearchSource[] => {
+  const kinds = new Set(values.map(toSearchSource));
+  return SEARCH_SOURCES.filter((source) => kinds.has(source));
+};
 
 export type ShareScope<TFilter = unknown> = {
   filter: TFilter;
@@ -266,7 +317,7 @@ export type ClientFilterState = Partial<{
   locationBounds: GeoBoundsLike | null;
   dateRange: DateRangeSelection | null;
   semanticQuery: string;
-  /** Enabled semantic-search sources; `undefined` means all sources are used. */
+  /** Enabled kinds of matching; `undefined` means both are used. */
   searchSources: SearchSource[];
   /** Result ordering; `undefined` means DEFAULT_SORT (newest first). */
   sortBy: SortOption;
@@ -346,8 +397,24 @@ export type SearchInterpretation =
         | "no-filters"
         | "empty-query"
         | "disabled"
-        | "error";
+        | "error"
+        /** The model loaded partly or wholly on the CPU, so it was unloaded unused. */
+        | "not-on-gpu"
+        /** The model is not loaded yet; a warm-up is under way. */
+        | "loading";
     };
+
+/**
+ * Answer to POST /api/search/warm, which loads the search-filter model ahead
+ * of a search. `ready` lasts until `expiresAt`, when the model unloads unless
+ * something used it.
+ */
+export type SearchModelWarmup =
+  | { state: "ready"; expiresAt: number }
+  | { state: "loading" }
+  | { state: "not-on-gpu"; retryAt?: number }
+  | { state: "unavailable" }
+  | { state: "disabled" };
 
 /**
  * Master field metadata: single source of truth for field capabilities.
