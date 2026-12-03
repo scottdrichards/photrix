@@ -1,8 +1,16 @@
 import type http from "node:http";
-import type { SearchInterpretation } from "@photrix/filter-contract";
+import type { SearchInterpretation, SearchModelWarmup } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { interpretSearchQuery } from "../naturalLanguageSearch/interpretSearchQuery.ts";
 import { loadSearchVocabulary } from "../naturalLanguageSearch/searchVocabulary.ts";
+import {
+  checkSearchModelOnGpu,
+  forgetGpuCheck,
+  peekGpuCheck,
+  warmSearchModel,
+  type GpuCheck,
+} from "../naturalLanguageSearch/searchModelGpuGuard.ts";
+import { config } from "../config/config.ts";
 import { getOllamaUrl } from "../shareDescription/ollamaGenerate.ts";
 import { getLogger } from "../observability/logger.ts";
 import { writeJson } from "../common/writeJson.ts";
@@ -19,6 +27,15 @@ const MAX_BODY_BYTES = 4 * 1024;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 200;
 const cache = new Map<string, { value: SearchInterpretation; at: number }>();
+const TRANSIENT_REASONS: ReadonlySet<string> = new Set([
+  "unavailable",
+  "error",
+  "not-on-gpu",
+  "loading",
+]);
+
+/** The model step never gets less than this, however long the GPU check took. */
+const MIN_MODEL_BUDGET_MS = 500;
 
 /** Test seam. */
 export const clearSearchInterpretationCache = () => cache.clear();
@@ -66,8 +83,23 @@ export const searchInterpretRequestHandler = async (
 
   let interpretation: SearchInterpretation;
   try {
-    const vocabulary = await loadSearchVocabulary(database, now);
-    interpretation = await interpretSearchQuery({ query, vocabulary, now });
+    // The prompt is only sent to a model that sits wholly in VRAM: on the CPU
+    // it cannot answer inside the deadline and only slows everything else.
+    const [vocabulary, gpu] = await Promise.all([
+      loadSearchVocabulary(database, now),
+      checkSearchModelOnGpu(),
+    ]);
+    if (!gpu.ok) {
+      writeJson(res, 200, { interpreted: false, reason: gpu.reason });
+      return;
+    }
+    const budget = config().search.naturalLanguageTimeoutMs - (Date.now() - now);
+    interpretation = await interpretSearchQuery({
+      query,
+      vocabulary,
+      now,
+      timeoutMs: Math.max(budget, MIN_MODEL_BUDGET_MS),
+    });
   } catch (error) {
     // Never surface an error status: the client would treat it as a broken
     // search rather than as "no interpretation available".
@@ -76,11 +108,41 @@ export const searchInterpretRequestHandler = async (
     return;
   }
 
-  cache.set(key, { value: interpretation, at: now });
+  // A model that was down or too slow may answer the next time: caching that
+  // would pin the query to "searched as typed" for half an hour.
+  if (interpretation.interpreted || !TRANSIENT_REASONS.has(interpretation.reason)) {
+    cache.set(key, { value: interpretation, at: now });
+  } else {
+    // It may have been evicted and reloaded elsewhere: check before the next one.
+    forgetGpuCheck();
+  }
   if (cache.size > CACHE_MAX_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);
   }
 
   writeJson(res, 200, interpretation);
+};
+
+const toWarmup = (check: GpuCheck): SearchModelWarmup => {
+  if (check.ok) return { state: "ready", expiresAt: check.expiresAt };
+  if (check.reason === "not-on-gpu") return { state: "not-on-gpu", retryAt: check.retryAt };
+  return { state: check.reason };
+};
+
+/**
+ * POST /api/search/warm — load the search-filter model before the user
+ * searches. Answers at once with where the model stands; the load itself (tens
+ * of seconds when cold) runs in the background, so a search never waits on it.
+ * The warm-up goes through the same GPU check as a search and unloads a model
+ * that landed on the CPU.
+ */
+export const searchWarmRequestHandler = (res: http.ServerResponse): void => {
+  if (!getOllamaUrl()) {
+    writeJson(res, 200, { state: "disabled" } satisfies SearchModelWarmup);
+    return;
+  }
+  const known = peekGpuCheck();
+  if (!known) void warmSearchModel();
+  writeJson(res, 200, toWarmup(known ?? { ok: false, reason: "loading" }));
 };

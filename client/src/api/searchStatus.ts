@@ -1,4 +1,5 @@
 import { fetchJsonOrThrow } from "./http";
+import type { SearchSubSource } from "@photrix/filter-contract";
 import type { SearchSource } from "./api.type";
 
 /**
@@ -10,11 +11,35 @@ import type { SearchSource } from "./api.type";
  */
 export type SearchModelState = "ready" | "loading" | "cold" | "unavailable";
 
-/** What happened to one source in a completed search. */
-export type SearchSourceOutcome =
-  | { status: "ok"; ms?: number }
+/**
+ * What happened to one individual search (CLIP, captions, paths, …) in a
+ * completed search. `count` is how many hits it contributed.
+ */
+export type SearchPartOutcome =
+  | { status: "ok"; ms?: number; count?: number }
   | { status: "skipped" }
   | { status: "failed"; reason: "loading" | "timeout" | "error"; ms?: number };
+
+/**
+ * What happened to one kind of matching in a completed search: `failed` when
+ * any of its searches was left out, `count` the distinct files it found, and
+ * `parts` each search's own outcome (absent from servers that predate them).
+ */
+export type SearchSourceOutcome =
+  | {
+      status: "ok";
+      ms?: number;
+      count?: number;
+      parts?: Partial<Record<SearchSubSource, SearchPartOutcome>>;
+    }
+  | { status: "skipped" }
+  | {
+      status: "failed";
+      reason: "loading" | "timeout" | "error";
+      ms?: number;
+      count?: number;
+      parts?: Partial<Record<SearchSubSource, SearchPartOutcome>>;
+    };
 
 export type SearchSourceStatus = Partial<Record<SearchSource, SearchSourceOutcome>>;
 
@@ -37,8 +62,10 @@ export type SearchModelLoad = { loadingForMs?: number; lastLoadMs?: number };
 
 export type SearchStatusDetail = {
   sources: Record<SearchSource, SearchModelState>;
-  /** Absent from servers that predate feedback #162. */
-  loads: Partial<Record<SearchSource, SearchModelLoad>>;
+  /** Each individual search's readiness; absent from older servers. */
+  parts: Partial<Record<SearchSubSource, SearchModelState>>;
+  /** Per model-backed search (image, audio); absent from older servers. */
+  loads: Partial<Record<SearchSubSource, SearchModelLoad>>;
 };
 
 /** Readiness plus load timing, for showing a load's progress (feedback #162). */
@@ -47,9 +74,14 @@ export const fetchSearchStatusDetail = async (
 ): Promise<SearchStatusDetail> => {
   const payload = await fetchJsonOrThrow<{
     sources: Record<SearchSource, SearchModelState>;
-    loads?: Partial<Record<SearchSource, SearchModelLoad>>;
+    parts?: Partial<Record<SearchSubSource, SearchModelState>>;
+    loads?: Partial<Record<SearchSubSource, SearchModelLoad>>;
   }>("/api/search/status", "fetch search status", { signal });
-  return { sources: payload.sources, loads: payload.loads ?? {} };
+  return {
+    sources: payload.sources,
+    parts: payload.parts ?? {},
+    loads: payload.loads ?? {},
+  };
 };
 
 /** Current readiness of each search source's model. Cheap; safe to poll. */

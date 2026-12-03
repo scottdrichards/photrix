@@ -27,13 +27,11 @@ import { config } from "../config/config.ts";
 const log = getLogger("interpretSearchQuery");
 
 /**
- * The interpretation runs *alongside* the plain search the user already
- * triggered, so missing this deadline costs nothing but the chips.
- *
- * 12s is measured, not arbitrary: the Ollama host answers a trivial prompt in
- * 4-11s depending on load, so a shorter deadline throws away most real answers
- * while a longer one leaves a stale request in flight after the user has moved
- * on. Raise it on a faster host; the client's own abort sits above it.
+ * The search waits for this answer (PHOTRIX_NL_SEARCH_TIMEOUT_MS, 3 s by
+ * default), so the deadline is short on purpose. A warm llama3.2:3b on a GPU
+ * answers this prompt in well under a second; on CPU the same prompt was
+ * measured at over 40 s, which no search should wait for. Past the deadline
+ * the query is searched as typed and the UI says the AI filters timed out.
  */
 
 /** Enough tokens for the JSON object below; anything longer is a runaway answer. */
@@ -157,6 +155,8 @@ type InterpretOptions = {
   /** Request time — relative dates resolve against this, never a build constant. */
   now?: number;
   generate?: GenerateFn;
+  /** Deadline for the model's answer. Default PHOTRIX_NL_SEARCH_TIMEOUT_MS. */
+  timeoutMs?: number;
 };
 
 /**
@@ -175,6 +175,7 @@ export const interpretSearchQuery = async ({
   vocabulary,
   now = Date.now(),
   generate = ollamaGenerate,
+  timeoutMs = config().search.naturalLanguageTimeoutMs,
 }: InterpretOptions): Promise<SearchInterpretation> => {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return { interpreted: false, reason: "empty-query" };
@@ -186,7 +187,7 @@ export const interpretSearchQuery = async ({
   try {
     answer = await generate(SYSTEM_PROMPT, buildPrompt(trimmedQuery, vocabulary), {
       numPredict: NUM_PREDICT,
-      timeoutMs: config().search.naturalLanguageTimeoutMs,
+      timeoutMs,
       json: true,
     });
   } catch (error) {

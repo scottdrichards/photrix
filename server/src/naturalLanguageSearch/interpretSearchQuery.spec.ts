@@ -56,6 +56,53 @@ describe("interpretSearchQuery", () => {
     ]);
   });
 
+  it("splits a person, a bare year and leftover text ('Sarah 2019 gingerbread')", async () => {
+    const result = await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      generate: async () => JSON.stringify({ people: ["Sarah"], visual: "gingerbread" }),
+    });
+    expect(result.interpreted).toBe(true);
+    if (!result.interpreted) return;
+    expect(result.filter.dateRange).toBeDefined();
+    expect(new Date(result.filter.dateRange!.start + 43_200_000).getUTCFullYear()).toBe(2019);
+    expect(result.chips.find((chip) => chip.field === "dateRange")?.label).toContain("2019");
+    expect(result.filter.semanticQuery).toBe("gingerbread");
+    const fields = result.chips.map((chip) => chip.field);
+    expect(fields).toContain("dateRange");
+    expect(fields).toContain("semanticQuery");
+    const person = result.chips.find((chip) => chip.label.startsWith("Sarah"));
+    expect(person?.sourceText).toBe("Sarah");
+    expect(result.chips.find((chip) => chip.field === "dateRange")?.sourceText).toBe("2019");
+  });
+
+  it("falls back to a plain search when the model is too slow", async () => {
+    const result = await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      // ollamaGenerate turns its own deadline into null.
+      generate: async () => null,
+    });
+    expect(result).toEqual({ interpreted: false, reason: "unavailable" });
+  });
+
+  it("gives the model only a few seconds, since the search waits on it", async () => {
+    let deadline = 0;
+    await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      generate: async (_system, _prompt, options) => {
+        deadline = options.timeoutMs;
+        return null;
+      },
+    });
+    expect(deadline).toBeGreaterThan(0);
+    expect(deadline).toBeLessThanOrEqual(3_000);
+  });
+
   it("records the typed words behind each chip (feedback #184)", async () => {
     const result = await interpret(
       "photos of Sarah at the beach last summer",

@@ -8,6 +8,7 @@ import type {
   RatingFilter,
   ShareScope,
   SearchSource,
+  SearchSubSource,
   ServerStatus as SharedServerStatus,
   ApiFilterOptions,
   SortOption,
@@ -30,7 +31,7 @@ import type {
 } from "@photrix/api-contract";
 export type { TaskHoldup };
 export type { DateHistogramBucket, DateHistogramGrouping, DateHistogramResult, FaceAnomalyFlag, FaceBox, FaceVerdict };
-export type { BackgroundTaskStatus, DateRangeFilter, FaceAttributeFilter, FaceClusterMatchMode, GeoBounds, MediaTypeFilter, RatingFilter, ShareScope, SearchSource, ApiFilterOptions, SortOption };
+export type { BackgroundTaskStatus, DateRangeFilter, FaceAttributeFilter, FaceClusterMatchMode, GeoBounds, MediaTypeFilter, RatingFilter, ShareScope, SearchSource, SearchSubSource, ApiFilterOptions, SortOption };
 
 export interface ApiPhotoItem {
   folder: string;
@@ -49,7 +50,10 @@ export interface PhotoItem {
   path: string;
   name: string;
   mediaType: "photo" | "video";
+  /** The kinds of matching that found this result. */
   searchSources?: SearchSource[];
+  /** The individual searches that found it (captions, folder name, …). */
+  searchMatchedBy?: SearchSubSource[];
   /** For a video found by image search: the moment that matched, in ms (feedback #150). */
   searchMatchMs?: number;
   originalUrl: string;

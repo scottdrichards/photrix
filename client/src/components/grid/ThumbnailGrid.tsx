@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { QuestionCircle20Filled, QuestionCircle20Regular } from "@fluentui/react-icons";
-import type { MomentClusterMember, PhotoItem, SearchSource, SearchSourceStatus } from "../../api";
+import type { MomentClusterMember, PhotoItem, SearchSourceStatus } from "../../api";
+import { SEARCH_SOURCES } from "@photrix/filter-contract";
 import {
   fetchMomentClusterDetail,
   fetchPhotos,
@@ -41,7 +42,6 @@ const SEARCH_PAGE_SIZE = 50;
  */
 const LOAD_MORE_MARGIN_PX = 2000;
 const numberFormatter = new Intl.NumberFormat();
-const ALL_SEARCH_SOURCES: readonly SearchSource[] = ["image", "audio", "transcript", "metadata"];
 
 type ThumbnailGridProps = {
   view: "library" | "people";
@@ -301,7 +301,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   // and flash a check before the progress ring.
   const searchingFirstPage =
     page === 1 && !error && (loading || data?.filterUsed !== filter);
-  const enabledSources = filter.searchSources ?? ALL_SEARCH_SOURCES;
+  const enabledSources = filter.searchSources ?? SEARCH_SOURCES;
   useEffect(() => {
     publishSearchActivity(
       semanticActive

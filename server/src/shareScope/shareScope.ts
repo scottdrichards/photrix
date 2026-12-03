@@ -1,5 +1,7 @@
 import {
+  normalizeSearchSources,
   SEARCH_SOURCES,
+  toSearchSource,
   type SearchSource,
   type ShareScope,
 } from "@photrix/filter-contract";
@@ -66,7 +68,8 @@ export const normalizeShareSearchSources = (raw: unknown): SearchSource[] | null
     return null;
   }
 
-  const normalized = SEARCH_SOURCES.filter((source) => raw.includes(source));
+  // Older clients name the five sources from before they merged into two.
+  const normalized = normalizeSearchSources(raw);
   return normalized.length > 0 ? normalized : null;
 };
 
@@ -170,12 +173,23 @@ const resolveSemanticShareFilter = async (
 ): Promise<FilterElement> => {
   const baseFilter = (shareScope.filter ?? {});
   const semanticQuery = shareScope.semanticQuery?.trim() ?? "";
-  const searchSources = shareScope.searchSources ?? [...SEARCH_SOURCES];
+  // A share's text matching stays on transcripts: widening it to captions,
+  // tags and paths would silently grant existing links more photos. Tokens
+  // minted before the two kinds merged name the old sources; those keep
+  // exactly the searches they named rather than gaining the rest of the kind.
+  const partsFor = (source: string): Array<"image" | "audio" | "transcript"> => {
+    if (source === "image" || source === "audio" || source === "transcript") return [source];
+    if (toSearchSource(source) === "semantic") return ["image", "audio"];
+    return toSearchSource(source) === "text" ? ["transcript"] : [];
+  };
+  const named = [...new Set((shareScope.searchSources ?? [...SEARCH_SOURCES]).flatMap(partsFor))];
+  // Nothing recognisable still has to narrow by the query, never drop it.
+  const parts = named.length > 0 ? named : SEARCH_SOURCES.flatMap(partsFor);
 
   try {
     const semanticFilters = await Promise.all(
-      searchSources.map(async (source): Promise<FilterElement> => {
-        if (source === "image") {
+      parts.map(async (part): Promise<FilterElement> => {
+        if (part === "image") {
           const queryVector = await withTimeout(embedText(semanticQuery), "clip");
           return {
             semanticImage: {
@@ -185,7 +199,7 @@ const resolveSemanticShareFilter = async (
           };
         }
 
-        if (source === "audio") {
+        if (part === "audio") {
           const queryVector = await withTimeout(embedTextWithClap(semanticQuery), "clap");
           return {
             semanticAudio: {

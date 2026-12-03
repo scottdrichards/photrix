@@ -1038,7 +1038,10 @@ describe("ThumbnailTile", () => {
   });
 
   it("hides the match-reason source badges by default, shows them via showMatchReasons (feedback #112)", () => {
-    const photo = createPhoto({ searchSources: ["image", "transcript"] });
+    const photo = createPhoto({
+      searchSources: ["semantic", "text"],
+      searchMatchedBy: ["image", "caption", "path"],
+    });
 
     const { rerender } = render(<ThumbnailTile photo={photo} />);
     expect(screen.queryByLabelText(/Matched by:/)).not.toBeInTheDocument();
@@ -1046,7 +1049,7 @@ describe("ThumbnailTile", () => {
     rerender(<ThumbnailTile photo={photo} showMatchReasons />);
     expect(
       screen.getByLabelText(
-        "Matched by: Matched on image content, Matched in transcript",
+        "Matched by: Semantic match: image content; Text match: caption, folder or file name",
       ),
     ).toBeInTheDocument();
   });
@@ -1056,11 +1059,14 @@ describe("ThumbnailTile", () => {
       path: "a/clip.mp4",
       name: "clip.mp4",
       mediaType: "video",
-      searchSources: ["image"],
+      searchSources: ["semantic"],
+      searchMatchedBy: ["image"],
       searchMatchMs: 62_000,
     });
     render(<ThumbnailTile photo={photo} showMatchReasons />);
-    expect(screen.getByLabelText("Matched by: Matched on image content at 1:02")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Matched by: Semantic match: image content at 1:02"),
+    ).toBeInTheDocument();
   });
 
   it("displays a file icon and filename for non-image files (feedback #129)", () => {

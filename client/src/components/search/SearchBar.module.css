@@ -18,7 +18,7 @@
   background: var(--fill2, #f4f4f4);
   border: 1px solid var(--stroke2, #ddd);
   border-radius: 999px;
-  padding-inline: var(--space-m) var(--space-xs);
+  padding-inline: var(--space-xxs, 4px) var(--space-m);
 }
 
 .searchBar:focus-within {
@@ -29,11 +29,6 @@
   .searchWrapper {
     flex: 1 1 0;
   }
-}
-
-.searchIcon {
-  flex-shrink: 0;
-  color: var(--text3, #666);
 }
 
 .inputWrap {
@@ -74,88 +69,100 @@
   opacity: 1;
 }
 
-/* Remove browser default clear button since we add our own */
+/* The bar's own X (below) clears the search, so the browser's clear button
+   would be a second, odd one. */
 .input::-webkit-search-cancel-button {
   display: none;
 }
 
-.clearBtn {
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--text3, #666);
-  display: flex;
-  align-items: center;
-}
-
-.clearBtn:hover {
-  color: var(--text1, #111);
-}
-
-.aiToggleGroup {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding-left: var(--space-xs);
-  border-left: 1px solid var(--stroke2, #ddd);
-}
-
-.sourceToggles {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xxs);
-  flex-shrink: 0;
-  padding-left: var(--space-xs);
-  border-left: 1px solid var(--stroke2, #ddd);
-}
-
-.sourceToggle {
-  background: none;
-  border: none;
-  padding: var(--space-xxs);
-  cursor: pointer;
-  display: flex;
+/* Inside the field, only while it has text. 28 px square: small to the eye,
+   still a comfortable touch target in a 36 px bar. */
+.clearButton {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text3, #999);
-  opacity: 0.55;
-  transition:
-    color var(--dur-fast, 120ms) ease,
-    background-color var(--dur-fast, 120ms) ease,
-    opacity var(--dur-fast, 120ms) ease;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: calc(-1 * var(--space-s, 8px));
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--text3, #666);
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
-.sourceToggle:hover {
+.clearButton:hover,
+.clearButton:focus-visible {
+  background: var(--fill3, rgb(0 0 0 / 6%));
   color: var(--text1, #111);
-  background-color: var(--fill3, rgba(0, 0, 0, 0.06));
 }
 
-.sourceToggleActive {
-  color: var(--brand, #2563eb);
-  opacity: 1;
+/* Under the bar (which is position: relative), so the header layout above it
+   is untouched: the AI step's notice, then the chips it produced. */
+.below {
+  position: absolute;
+  top: calc(100% + var(--space-xxs, 4px));
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs, 4px);
+  min-width: 100%;
+  max-width: min(560px, 92vw);
 }
 
-.sourceToggleActive:hover {
-  color: var(--brand, #2563eb);
+.parseNotice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs, 6px);
+  padding: var(--space-xs, 6px) var(--space-s, 8px);
+  border: 1px solid color-mix(in srgb, var(--warning, #b45309) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warning, #b45309) 10%, var(--bg1, #fff));
+  box-shadow: var(--shadow-md, 0 4px 12px rgb(0 0 0 / 12%));
+  color: var(--text1, #111);
+  font-size: 0.75rem;
 }
 
-/* Feedback #196: the sparkle pulses while the model works out the filters. */
-.sourceToggle[data-busy] {
-  animation: aiBusyPulse 1s ease-in-out infinite;
+.parseNoticeIcon {
+  flex-shrink: 0;
+  color: var(--warning, #b45309);
 }
 
-@keyframes aiBusyPulse {
-  50% {
-    opacity: 0.35;
-  }
+.parseNoticeText {
+  flex: 1;
+  min-width: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sourceToggle[data-busy] {
-    animation: none;
-    opacity: 0.6;
-  }
+.parseNoticeAction {
+  flex-shrink: 0;
+  padding: 2px var(--space-s, 8px);
+  border: 1px solid var(--stroke2, #ddd);
+  border-radius: 999px;
+  background: var(--bg1, #fff);
+  color: var(--text1, #111);
+  font: inherit;
+  cursor: pointer;
+}
+
+.parseNoticeAction:hover {
+  border-color: var(--brand, #2563eb);
+}
+
+.parseNoticeDismiss {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--text3, #666);
+  cursor: pointer;
+}
+
+.parseNoticeDismiss:hover {
+  color: var(--text1, #111);
 }

@@ -37,7 +37,10 @@ import { suggestRotationRequestHandler } from "./requestHandlers/suggestRotation
 import { feedbackRequestHandler } from "./requestHandlers/feedbackRequestHandler.ts";
 import { suggestionsRequestHandler } from "./requestHandlers/suggestionsRequestHandler.ts";
 import { videoNegotiationRequestHandler } from "./requestHandlers/video/videoNegotiation.ts";
-import { searchInterpretRequestHandler } from "./requestHandlers/searchInterpretRequestHandler.ts";
+import {
+  searchInterpretRequestHandler,
+  searchWarmRequestHandler,
+} from "./requestHandlers/searchInterpretRequestHandler.ts";
 import {
   searchRequestHandler,
   searchStatusRequestHandler,
@@ -342,6 +345,14 @@ export const createRoutes = ({
       path: "/api/search/interpret",
       shareLink: "forbidden",
       handle: ({ req, res }) => searchInterpretRequestHandler(req, res, { database }),
+    },
+    // Loads the search-filter model when the search box is focused, so the
+    // first search does not wait out a cold load.
+    {
+      method: "POST",
+      path: "/api/search/warm",
+      shareLink: "forbidden",
+      handle: ({ res }) => searchWarmRequestHandler(res),
     },
     {
       method: "GET",

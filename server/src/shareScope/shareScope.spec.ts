@@ -10,6 +10,12 @@ const { resolveShareFilter, ShareScopeError } = await import("./shareScope.ts");
 
 const noExclusions = { getDefaultExclusionFilter: async () => null };
 
+/**
+ * Tokens minted before the search kinds merged name the old sources; these
+ * tests use them on purpose, as live share links still carry them.
+ */
+const legacy = (...sources: string[]) => sources as unknown as ["semantic"];
+
 describe("resolveShareFilter", () => {
   beforeEach(() => {
     embedText.mockReset();
@@ -26,7 +32,7 @@ describe("resolveShareFilter", () => {
   it("shares one in-flight resolution between concurrent requests", async () => {
     let finish: (v: Float32Array) => void = () => {};
     embedText.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    const scope = { filter: {}, semanticQuery: "beach", searchSources: ["image" as const] };
+    const scope = { filter: {}, semanticQuery: "beach", searchSources: legacy("image") };
 
     const results = Array.from({ length: 20 }, () => resolveShareFilter(scope, noExclusions, "t1"));
     finish(new Float32Array([0.5, 0.5]));
@@ -39,7 +45,7 @@ describe("resolveShareFilter", () => {
   it("does not cache a failure", async () => {
     embedText.mockRejectedValueOnce(new Error("worker busy"));
     embedText.mockResolvedValueOnce(new Float32Array([1]));
-    const scope = { filter: {}, semanticQuery: "dogs", searchSources: ["image" as const] };
+    const scope = { filter: {}, semanticQuery: "dogs", searchSources: legacy("image") };
 
     await expect(resolveShareFilter(scope, noExclusions, "t2")).rejects.toThrow("worker busy");
     await expect(resolveShareFilter(scope, noExclusions, "t2")).resolves.toBeTruthy();
@@ -75,7 +81,7 @@ describe("resolveShareFilter", () => {
 
   it("refuses a semantic share whose resolved filter still drops a clause", async () => {
     embedText.mockResolvedValueOnce(new Float32Array([]));
-    const scope = { filter: {}, semanticQuery: "x", searchSources: ["image" as const] };
+    const scope = { filter: {}, semanticQuery: "x", searchSources: legacy("image") };
     await expect(resolveShareFilter(scope, noExclusions, "t3")).rejects.toMatchObject({ statusCode: 403 });
   });
 
@@ -92,5 +98,44 @@ describe("resolveShareFilter", () => {
         { operation: "not", conditions: [{ tags: ["private"] }] },
       ],
     });
+  });
+
+  it("resolves a semantic share to both the image and the audio match", async () => {
+    embedText.mockResolvedValueOnce(new Float32Array([1]));
+    embedTextWithClap.mockResolvedValueOnce(new Float32Array([1]));
+    const filter = await resolveShareFilter(
+      { filter: {}, semanticQuery: "waves", searchSources: ["semantic"] },
+      noExclusions,
+      "t-semantic",
+    );
+    const text = JSON.stringify(filter);
+    expect(text).toContain("semanticImage");
+    expect(text).toContain("semanticAudio");
+    expect(text).not.toContain("transcriptSearch");
+  });
+
+  it("keeps a legacy share to exactly the searches it named", async () => {
+    embedText.mockResolvedValueOnce(new Float32Array([1]));
+    const filter = await resolveShareFilter(
+      { filter: {}, semanticQuery: "waves", searchSources: legacy("image", "transcript") },
+      noExclusions,
+      "t-legacy",
+    );
+    const text = JSON.stringify(filter);
+    expect(text).toContain("semanticImage");
+    expect(text).toContain("transcriptSearch");
+    // Audio was never part of this share; the merge must not add it.
+    expect(text).not.toContain("semanticAudio");
+    expect(embedTextWithClap).not.toHaveBeenCalled();
+  });
+
+  it("keeps a share's text matching to transcripts", async () => {
+    const filter = await resolveShareFilter(
+      { filter: {}, semanticQuery: "waves", searchSources: legacy("caption") },
+      noExclusions,
+      "t-text",
+    );
+    expect(JSON.stringify(filter)).toContain('"transcriptSearch":{"includes":"waves"}');
+    expect(embedText).not.toHaveBeenCalled();
   });
 });

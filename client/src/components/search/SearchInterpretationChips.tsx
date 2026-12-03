@@ -25,6 +25,11 @@ type Props = {
   /** The natural-language query these chips were derived from. */
   query: string;
   chips: InterpretedFilterChip[];
+  /**
+   * The free text still searched once the chips took their words, shown
+   * quoted beside them. Empty when the chips took every word.
+   */
+  remainingText?: string;
   /** People/places the query named that do not exist in this library. */
   ignored: string[];
   /**
@@ -87,6 +92,7 @@ const chipType = (chip: InterpretedFilterChip): { kind: string; icon: ReactEleme
 export const SearchInterpretationChips = ({
   query,
   chips,
+  remainingText,
   ignored,
   onRemoveChip,
   onSwapPerson,
@@ -95,6 +101,7 @@ export const SearchInterpretationChips = ({
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(readMinimized);
   if (chips.length === 0) return null;
+  const remaining = remainingText?.trim();
 
   const toggleMinimized = () => {
     const next = !minimized;
@@ -120,6 +127,7 @@ export const SearchInterpretationChips = ({
         >
           <Sparkle16Filled className={css.badgeIcon} />
           AI search · {chips.length}
+          {remaining ? <> · &ldquo;{remaining}&rdquo;</> : null}
           <ChevronDown16Regular />
         </button>
       </div>
@@ -183,6 +191,16 @@ export const SearchInterpretationChips = ({
           );
         })}
       </div>
+
+      <span className={css.remaining} data-testid="search-remaining-text">
+        {remaining ? (
+          <>
+            searching &ldquo;<span className={css.remainingText}>{remaining}</span>&rdquo;
+          </>
+        ) : (
+          "no text left to search"
+        )}
+      </span>
 
       {picking && onSwapPerson && (
         <div

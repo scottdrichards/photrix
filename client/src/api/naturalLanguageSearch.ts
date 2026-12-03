@@ -1,58 +1,143 @@
-import type { SearchInterpretation } from "@photrix/filter-contract";
+import type { SearchInterpretation, SearchModelWarmup } from "@photrix/filter-contract";
 import { fetchJsonOrThrow } from "./http";
+import { logFailure } from "../logFailure";
 
 /**
  * Client-side deadline for the interpretation.
  *
- * The search bar waits for this answer before it changes the filter at all
- * (feedback #196), so a slow model is a slow search. Deliberately longer than the
- * server's own model deadline (PHOTRIX_NL_SEARCH_TIMEOUT_MS, 12s) so a slow
- * model still returns a usable "no interpretation" answer we can cache, rather
- * than being cut off client-side and re-requested on every submit.
+ * The search bar waits for this answer before it changes the filter (feedback
+ * #196), so a slow model is a slow search. A warm llama3.2:3b on a GPU answers
+ * in well under a second; the server gives the model 3 s
+ * (PHOTRIX_NL_SEARCH_TIMEOUT_MS) and this sits just above it, so a slow model
+ * normally comes back as the server's own "unavailable" answer rather than
+ * being cut off here.
  */
-const TIMEOUT_MS = 20_000;
+export const INTERPRET_TIMEOUT_MS = 4_000;
 
-const NOT_INTERPRETED: SearchInterpretation = { interpreted: false, reason: "error" };
+/**
+ * After the model failed to answer, how long new searches skip waiting for it.
+ * Each of those searches still asks in the background, so the first answer
+ * that does come back ends the skipping early.
+ */
+export const INTERPRET_COOLDOWN_MS = 60_000;
+
+/**
+ * Why there are no filters, as the client sees it: the server's own reasons
+ * plus `timeout` (no answer before INTERPRET_TIMEOUT_MS), `network` (the
+ * request failed) and `skipped` (the model failed recently, so this search did
+ * not wait for it).
+ */
+export type InterpretFailureReason =
+  | Extract<SearchInterpretation, { interpreted: false }>["reason"]
+  | "timeout"
+  | "network"
+  | "skipped";
+
+export type InterpretResult =
+  | Extract<SearchInterpretation, { interpreted: true }>
+  | { interpreted: false; reason: InterpretFailureReason };
+
+/** Reasons that say the model is down or too slow, rather than "no filters here". */
+const TRANSIENT: ReadonlySet<InterpretFailureReason> = new Set([
+  "unavailable",
+  "error",
+  "timeout",
+  "network",
+  "not-on-gpu",
+  "loading",
+]);
+
+export const isInterpretFailure = (reason: InterpretFailureReason): boolean =>
+  TRANSIENT.has(reason) || reason === "skipped";
 
 // Identical queries must not re-hit the model — the search bar re-submits the
 // same text constantly (re-focus, Enter twice, back button). Keyed on the exact
 // trimmed query; the server caches per UTC day on top of this.
-const cache = new Map<string, Promise<SearchInterpretation>>();
+const cache = new Map<string, Promise<InterpretResult>>();
 const CACHE_MAX_ENTRIES = 50;
 
-/**
- * Ask the server to translate a natural-language query into structured filters.
- *
- * Never rejects: every failure (offline, 4xx/5xx, timeout, no local model) turns
- * into `interpreted: false`, because the caller's fallback is to search the
- * typed text as plain semantic text.
- */
-export const interpretSearchQuery = async (
-  query: string,
-): Promise<SearchInterpretation> => {
-  const trimmed = query.trim();
-  if (!trimmed) return { interpreted: false, reason: "empty-query" };
+let failedAt: number | null = null;
 
+/**
+ * When the next warm-up may be sent. A cold model takes tens of seconds to
+ * load, so the search box asks the server to load it as soon as it is used,
+ * and then not again until the model is due to unload.
+ */
+let nextWarmAt = 0;
+
+/** Retry a warm-up that is still loading or failed after this long. */
+export const WARM_RETRY_MS = 30_000;
+/** Warm again this long before the server said the model would unload. */
+const WARM_EARLY_MS = 60_000;
+
+/** Test seam: forget cached answers, any recent failure and the warm-up. */
+export const resetInterpretState = (): void => {
+  cache.clear();
+  failedAt = null;
+  nextWarmAt = 0;
+};
+
+const nextWarmAfter = (answer: SearchModelWarmup, now: number): number => {
+  switch (answer.state) {
+    case "ready":
+      return Math.max(answer.expiresAt - WARM_EARLY_MS, now + WARM_RETRY_MS);
+    case "disabled":
+      return Number.POSITIVE_INFINITY;
+    case "not-on-gpu":
+      return Math.max(answer.retryAt ?? 0, now + WARM_RETRY_MS);
+    case "loading":
+    case "unavailable":
+      return now + WARM_RETRY_MS;
+  }
+};
+
+/**
+ * Ask the server to load the AI filter model ahead of a search. Fire and
+ * forget: the server answers at once and loads in the background, and nothing
+ * waits on this. At most one request per keep-alive window.
+ */
+export const warmSearchModel = (): void => {
+  const now = Date.now();
+  if (now < nextWarmAt) return;
+  nextWarmAt = now + WARM_RETRY_MS;
+  fetchJsonOrThrow<SearchModelWarmup>("/api/search/warm", "warm search model", {
+    method: "POST",
+  })
+    .then((answer) => {
+      nextWarmAt = nextWarmAfter(answer, Date.now());
+    })
+    .catch(logFailure("search-warm-failed", "could not warm the search model"));
+};
+
+const requestInterpretation = (trimmed: string): Promise<InterpretResult> => {
   const cached = cache.get(trimmed);
   if (cached) return cached;
 
-  const pending = (async (): Promise<SearchInterpretation> => {
+  const pending = (async (): Promise<InterpretResult> => {
     try {
-      return await fetchJsonOrThrow<SearchInterpretation>(
+      const result = await fetchJsonOrThrow<SearchInterpretation>(
         "/api/search/interpret",
         "interpret search query",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ q: trimmed }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(INTERPRET_TIMEOUT_MS),
         },
       );
-    } catch {
-      // A network-level failure is transient: forget it so the next submit of
-      // the same query tries again, unlike a stable "no interpretation" answer.
+      if (result.interpreted || !TRANSIENT.has(result.reason)) failedAt = null;
+      else {
+        failedAt = Date.now();
+        cache.delete(trimmed);
+      }
+      return result;
+    } catch (error) {
+      // A failed request is transient: forget it so the next submit of the
+      // same query tries again, unlike a stable "no interpretation" answer.
       cache.delete(trimmed);
-      return NOT_INTERPRETED;
+      failedAt = Date.now();
+      const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+      return { interpreted: false, reason: timedOut ? "timeout" : "network" };
     }
   })();
 
@@ -62,4 +147,28 @@ export const interpretSearchQuery = async (
     if (!oldest.done) cache.delete(oldest.value);
   }
   return pending;
+};
+
+/**
+ * Ask the server to translate a natural-language query into structured filters.
+ *
+ * Never rejects: every failure (offline, 4xx/5xx, timeout, no local model) turns
+ * into `interpreted: false`, because the caller's fallback is to search the
+ * typed text as plain text. Answers within INTERPRET_TIMEOUT_MS at most, and at
+ * once with `skipped` while the model has failed in the last
+ * INTERPRET_COOLDOWN_MS (an answer already cached is still used).
+ */
+export const interpretSearchQuery = async (query: string): Promise<InterpretResult> => {
+  const trimmed = query.trim();
+  if (!trimmed) return { interpreted: false, reason: "empty-query" };
+
+  const cached = cache.get(trimmed);
+  if (cached) return cached;
+
+  if (failedAt !== null && Date.now() - failedAt < INTERPRET_COOLDOWN_MS) {
+    // Probe in the background: if the model is back, the next search uses it.
+    void requestInterpretation(trimmed);
+    return { interpreted: false, reason: "skipped" };
+  }
+  return requestInterpretation(trimmed);
 };

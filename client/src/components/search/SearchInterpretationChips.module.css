@@ -1,11 +1,5 @@
-/* Floats under the search bar (which is position: relative) so the header
-   layout above it is untouched. */
+/* Placed under the search bar by the bar's own `.below` container. */
 .bar {
-  position: absolute;
-  top: calc(100% + var(--space-xxs, 4px));
-  left: 0;
-  right: 0;
-  z-index: 20;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -17,7 +11,18 @@
   box-shadow: var(--shadow-md, 0 4px 12px rgb(0 0 0 / 12%));
   font-size: 0.75rem;
   min-width: 260px;
-  max-width: min(560px, 92vw);
+}
+
+/* What still goes to the search as text, so it is plain which words became
+   filters and which are searched. */
+.remaining {
+  color: var(--text2, #555);
+  overflow-wrap: anywhere;
+}
+
+.remainingText {
+  color: var(--text1, #111);
+  font-weight: 600;
 }
 
 .badge {
@@ -131,7 +136,7 @@
 
 /* Feedback #182: minimized to a pill so it stops covering the filter buttons. */
 .barMinimized {
-  right: auto;
+  align-self: flex-start;
   min-width: 0;
   padding: 0;
   border-radius: 999px;

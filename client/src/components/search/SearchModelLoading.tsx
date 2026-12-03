@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SEARCH_SUB_SOURCES, type SearchSubSource } from "@photrix/filter-contract";
 import {
   fetchSearchStatusDetail,
   type SearchSource,
@@ -12,7 +13,7 @@ const POLL_MS = 1_000;
 /** After this long, stop promising results and say something may be wrong. */
 const GIVE_UP_MS = 3 * 60_000;
 
-const MODEL_NAMES: Partial<Record<SearchSource, string>> = {
+const MODEL_NAMES: Partial<Record<SearchSubSource, string>> = {
   image: "photo search model",
   audio: "audio search model",
 };
@@ -36,11 +37,24 @@ type Props = {
  * which model, how long it has been loading against how long the last load
  * took, and runs the search again by itself the moment the model is ready.
  */
-export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
-  const awaited = (Object.keys(outcome) as SearchSource[]).filter((source) => {
+/**
+ * The model-backed searches a failed outcome is waiting on: those its parts
+ * report as still loading, or every model of the kind when it has no parts.
+ */
+const awaitedParts = (outcome: SearchSourceStatus): SearchSubSource[] =>
+  (Object.keys(outcome) as SearchSource[]).flatMap((source) => {
     const result = outcome[source];
-    return result?.status === "failed" && result.reason === "loading";
+    if (result?.status !== "failed" || result.reason !== "loading") return [];
+    const parts = result.parts;
+    if (!parts) return SEARCH_SUB_SOURCES[source].filter((part) => part in MODEL_NAMES);
+    return (Object.keys(parts) as SearchSubSource[]).filter((part) => {
+      const partOutcome = parts[part];
+      return partOutcome?.status === "failed" && partOutcome.reason === "loading";
+    });
   });
+
+export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
+  const awaited = awaitedParts(outcome);
   const otherFailure = (Object.keys(outcome) as SearchSource[]).some((source) => {
     const result = outcome[source];
     return result?.status === "failed" && result.reason !== "loading";
@@ -62,7 +76,9 @@ export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
     setGaveUp(false);
     setDetail(null);
     if (!awaitedKey) return;
-    const sources = awaitedKey.split(",") as SearchSource[];
+    const parts = awaitedKey.split(",") as SearchSubSource[];
+    const partReady = (next: SearchStatusDetail, part: SearchSubSource) =>
+      (next.parts[part] ?? next.sources.semantic) === "ready";
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const giveUp = setTimeout(() => {
@@ -76,7 +92,7 @@ export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
         .then((next) => {
           if (controller.signal.aborted) return;
           setDetail(next);
-          if (!retried.current && sources.every((source) => next.sources[source] === "ready")) {
+          if (!retried.current && parts.every((part) => partReady(next, part))) {
             retried.current = true;
             onRetryRef.current();
           }
@@ -98,7 +114,7 @@ export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
     };
   }, [awaitedKey]);
 
-  const names = joinNames(awaited.map((source) => MODEL_NAMES[source] ?? source));
+  const names = joinNames(awaited.map((part) => MODEL_NAMES[part] ?? part));
 
   if (awaited.length === 0) {
     return (
@@ -112,14 +128,14 @@ export const SearchModelLoading = ({ outcome, onRetry }: Props) => {
   }
 
   // The longest-running of the awaited loads stands for all of them.
-  const loads = awaited.map((source) => detail?.loads[source] ?? {});
+  const loads = awaited.map((part) => detail?.loads[part] ?? {});
   const serverLoadingForMs = Math.max(0, ...loads.map((load) => load.loadingForMs ?? 0));
   const loadingForMs =
     serverLoadingForMs > 0
       ? Math.max(serverLoadingForMs, Date.now() - waitingSince.current)
       : 0;
   const lastLoadMs = Math.max(0, ...loads.map((load) => load.lastLoadMs ?? 0));
-  const states = awaited.map((source) => detail?.sources[source]);
+  const states = awaited.map((part) => detail?.parts[part] ?? detail?.sources.semantic);
   const notLoading = detail !== null && states.every((state) => state === "cold");
 
   let progressText: string;

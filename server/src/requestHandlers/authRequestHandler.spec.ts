@@ -70,6 +70,7 @@ describe("authShareTokenHandler", () => {
       makeReq(authToken, {
         filter: { rating: { min: 4 } },
         semanticQuery: "sunset beach",
+        // A client from before the kinds merged names an old source.
         searchSources: ["image"],
       }),
       res,
@@ -84,7 +85,7 @@ describe("authShareTokenHandler", () => {
         rating: { min: 4 },
       },
       semanticQuery: "sunset beach",
-      searchSources: ["image"],
+      searchSources: ["semantic"],
       // No PHOTRIX_OLLAMA_URL in tests, so the deterministic facet summary
       // stands in for the generated title.
       description: '"sunset beach" · Only favorites, 4 stars or more',
