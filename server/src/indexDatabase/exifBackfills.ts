@@ -39,10 +39,8 @@ const TAGS_BACKFILL_VERSION = 6;
 export const SCREEN_CAPTURE_BACKFILL_VERSION = 7;
 
 // PRAGMA user_version marking that files were re-queued for the fuller capture
-// metadata read (see requeueCaptureMetadata). 9, not 8: open PR #199's
-// MODERN_CAMERA_FORMATS_BACKFILL_VERSION already claims 8, and has to land
-// first or its migration is skipped.
-export const CAPTURE_METADATA_BACKFILL_VERSION = 9;
+// metadata read (see requeueCaptureMetadata).
+export const CAPTURE_METADATA_BACKFILL_VERSION = 8;
 
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
@@ -159,7 +157,7 @@ export class ExifBackfills {
   }
 
   /**
-   * One-time (PRAGMA user_version 9) re-queue for the fuller capture metadata
+   * One-time (PRAGMA user_version 8) re-queue for the fuller capture metadata
    * read: video location, camera, software and local capture time from
    * container tags and GoPro telemetry; for photos the f-number (never read
    * before), EXIF LensModel, the UTC offset, altitude, software, and the
