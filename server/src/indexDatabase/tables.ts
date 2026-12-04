@@ -27,10 +27,14 @@ export const tables = {
       { name: "created", type: "INTEGER" },
       { name: "modified", type: "INTEGER" },
       { name: "dateTaken", type: "INTEGER" },
+      // Minutes east of UTC at capture, when the file records it. dateTaken is
+      // local wall-clock time stored as if UTC; minus this it is the true instant.
+      { name: "dateTakenOffset", type: "INTEGER" },
       { name: "dimensionsWidth", type: "INTEGER" },
       { name: "dimensionsHeight", type: "INTEGER" },
       { name: "locationLatitude", type: "REAL" },
       { name: "locationLongitude", type: "REAL" },
+      { name: "locationAltitude", type: "REAL" },
       // indexExpression on cameraMake/cameraModel/lens: the filter panel's
       // suggestions dropdown runs SELECT DISTINCT .../GROUP BY over these
       // columns, and without an index that's a full `files` scan — every row
@@ -42,6 +46,8 @@ export const tables = {
       // wildcard) — it just avoids ever touching the main table row.
       { name: "cameraMake", type: "TEXT", indexExpression: true },
       { name: "cameraModel", type: "TEXT", indexExpression: true },
+      // Camera firmware, OS version, editor or encoder that wrote the file.
+      { name: "software", type: "TEXT" },
       { name: "exposureTime", type: "REAL" },
       { name: "aperture", type: "REAL" },
       { name: "iso", type: "INTEGER" },

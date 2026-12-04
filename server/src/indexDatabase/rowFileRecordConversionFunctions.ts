@@ -28,11 +28,13 @@ export const rowToFileRecord = (
     ["created", date],
     ["modified", date],
     ["dateTaken", date],
+    "dateTakenOffset",
     ["regions", json],
     ["personInImage", json],
     "description",
     "cameraMake",
     "cameraModel",
+    "software",
     "exposureTime",
     "aperture",
     "iso",
@@ -60,6 +62,7 @@ export const rowToFileRecord = (
     ["momentClusterPreviewPaths", json],
     "locationLatitude",
     "locationLongitude",
+    "locationAltitude",
     ["infoProcessedAt", processedAtToIso],
     ["exifProcessedAt", processedAtToIso],
     ["imageVariantsGeneratedAt", processedAtToIso],
@@ -151,6 +154,7 @@ export const fileRecordToColumnNamesAndValues = (
       "dateTaken",
       entry.dateTaken instanceof Date ? entry.dateTaken.getTime() : entry.dateTaken,
     );
+    addColumn("dateTakenOffset", entry.dateTakenOffset);
     addColumn("regions", JSON.stringify(entry.regions));
     addColumn("personInImage", JSON.stringify(entry.personInImage));
     addColumn("description", entry.description);
@@ -158,8 +162,10 @@ export const fileRecordToColumnNamesAndValues = (
     addColumn("dimensionsHeight", entry.dimensionHeight);
     addColumn("locationLatitude", entry.locationLatitude);
     addColumn("locationLongitude", entry.locationLongitude);
+    addColumn("locationAltitude", entry.locationAltitude);
     addColumn("cameraMake", entry.cameraMake);
     addColumn("cameraModel", entry.cameraModel);
+    addColumn("software", entry.software);
     addColumn("exposureTime", entry.exposureTime);
     addColumn("aperture", entry.aperture);
     addColumn("iso", entry.iso);

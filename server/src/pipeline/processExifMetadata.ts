@@ -95,11 +95,22 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
             const now = new Date();
             try {
               const exif = await getExifMetadataFromFile(fullPath);
+              const hasRegions = Array.isArray(exif.regions) && exif.regions.length > 0;
+              // Re-saving region faces deletes and re-inserts the file's face
+              // rows, so a re-read (a metadata backfill) that finds the same
+              // regions leaves them alone rather than churn their ids.
+              const previousRegions = hasRegions
+                ? (await database.getFileRecord(relativePath))?.regions
+                : undefined;
               await database.addOrUpdateFileData(entry.relativePath, {
                 ...exif,
                 exifProcessedAt: now.toISOString(),
               });
-              if (Array.isArray(exif.regions) && exif.regions.length > 0) {
+              if (
+                hasRegions &&
+                exif.regions &&
+                JSON.stringify(previousRegions) !== JSON.stringify(exif.regions)
+              ) {
                 await database.faces.saveFacesFromMetadataRegions(
                   entry.relativePath,
                   exif.regions,

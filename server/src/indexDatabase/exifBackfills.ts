@@ -38,6 +38,12 @@ const TAGS_BACKFILL_VERSION = 6;
 // filled for files indexed before it existed (see flagScreenCaptures).
 export const SCREEN_CAPTURE_BACKFILL_VERSION = 7;
 
+// PRAGMA user_version marking that files were re-queued for the fuller capture
+// metadata read (see requeueCaptureMetadata). 9, not 8: open PR #199's
+// MODERN_CAMERA_FORMATS_BACKFILL_VERSION already claims 8, and has to land
+// first or its migration is skipped.
+export const CAPTURE_METADATA_BACKFILL_VERSION = 9;
+
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
  * PRAGMA user_version. They only clear `exifProcessedAt`; nothing is re-read
@@ -59,9 +65,7 @@ export class ExifBackfills {
    * extraction is idempotent for every other field. New files are unaffected.
    */
   async backfillExifDescriptions(): Promise<void> {
-    const versionRow = await this.db.get<{ user_version: number }>(
-      "PRAGMA user_version",
-    );
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
     if ((versionRow?.user_version ?? 0) >= EXIF_DESCRIPTION_BACKFILL_VERSION) return;
 
     const result = await this.db.run(
@@ -88,9 +92,7 @@ export class ExifBackfills {
    * extracted or user-edited in-app.
    */
   async backfillTags(): Promise<void> {
-    const versionRow = await this.db.get<{ user_version: number }>(
-      "PRAGMA user_version",
-    );
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
     if ((versionRow?.user_version ?? 0) >= TAGS_BACKFILL_VERSION) return;
 
     const result = await this.db.run(
@@ -124,9 +126,7 @@ export class ExifBackfills {
    * Rows left NULL are read as "not a capture" by every consumer.
    */
   async flagScreenCaptures(): Promise<void> {
-    const versionRow = await this.db.get<{ user_version: number }>(
-      "PRAGMA user_version",
-    );
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
     if ((versionRow?.user_version ?? 0) >= SCREEN_CAPTURE_BACKFILL_VERSION) return;
 
     const flagged = await this.db.run(
@@ -158,10 +158,36 @@ export class ExifBackfills {
     );
   }
 
-  async backfillHeicEmbeddedVideoDetection(): Promise<void> {
-    const versionRow = await this.db.get<{ user_version: number }>(
-      "PRAGMA user_version",
+  /**
+   * One-time (PRAGMA user_version 9) re-queue for the fuller capture metadata
+   * read: video location, camera, software and local capture time from
+   * container tags and GoPro telemetry; for photos the f-number (never read
+   * before), EXIF LensModel, the UTC offset, altitude, software, and the
+   * digitized date when there is no original one. Every video, and every
+   * image without in-app edits (a re-read would overwrite edited
+   * description/rating/tags with the file's).
+   */
+  async requeueCaptureMetadata(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
+    if ((versionRow?.user_version ?? 0) >= CAPTURE_METADATA_BACKFILL_VERSION) return;
+
+    const result = await this.db.run(
+      `UPDATE files SET exifProcessedAt = NULL
+       WHERE exifProcessedAt IS NOT NULL
+         AND (mimeType LIKE 'video/%'
+           OR (mimeType LIKE 'image/%' AND userMetadataDirtyAt IS NULL))`,
     );
+
+    await this.db.exec(`PRAGMA user_version = ${CAPTURE_METADATA_BACKFILL_VERSION}`);
+    this.invalidateStatusCounts();
+    log.info(
+      { requeued: result?.changes ?? 0 },
+      "Re-queued videos and images for EXIF re-scan to read fuller capture metadata",
+    );
+  }
+
+  async backfillHeicEmbeddedVideoDetection(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
     if ((versionRow?.user_version ?? 0) >= HEIC_EMBEDDED_VIDEO_BACKFILL_VERSION) return;
 
     const result = await this.db.run(

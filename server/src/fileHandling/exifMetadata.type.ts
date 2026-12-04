@@ -16,15 +16,25 @@ export type ExifMetadata = {
    * `rating`/`tags`). See `aiDescription` on {@link AIMetadata} for the
    * machine-generated counterpart. */
   description?: string;
+  /** Local wall-clock capture time, stored as if it were UTC (EXIF has no zone). */
   dateTaken?: Date;
+  /** Minutes east of UTC where it was taken (EXIF OffsetTimeOriginal, a
+   * video's creation date offset, or GoPro GPS time against its clock).
+   * dateTaken minus this is the true instant. */
+  dateTakenOffset?: number;
   dimensionWidth?: number;
   dimensionHeight?: number;
   locationLatitude?: number;
   locationLongitude?: number;
+  /** Meters above sea level (EXIF GPSAltitude, ISO 6709, GoPro GPS). */
+  locationAltitude?: number;
   cameraMake?: string;
   cameraModel?: string;
+  /** What wrote the file: camera firmware, OS version, editor or encoder. */
+  software?: string;
   exposureTime?: string;
-  aperture?: string;
+  /** f-number, e.g. 1.8. */
+  aperture?: number;
   iso?: number;
   focalLength?: string;
   lens?: string;
