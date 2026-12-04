@@ -61,4 +61,19 @@ describe("reconcileMissingMimeTypes", () => {
       expect(await db.files.reconcileMissingMimeTypes()).toBe(0);
     });
   });
+
+  it("types a Canon .HIF indexed with no MIME type as HEIF", async () => {
+    await withTempDb(async (db, sqlite) => {
+      await sqlite.run(
+        "INSERT INTO files (folder, fileName, mimeType, exifProcessedAt) VALUES ('/trip/', 'IMG_0002.HIF', NULL, ?)",
+        Date.UTC(2026, 0, 1),
+      );
+
+      expect(await db.files.reconcileMissingMimeTypes()).toBe(1);
+
+      const heif = await db.getFileRecord("/trip/IMG_0002.HIF");
+      expect(heif?.mimeType).toBe("image/heif");
+      expect(heif?.exifProcessedAt).toBeUndefined();
+    });
+  });
 });

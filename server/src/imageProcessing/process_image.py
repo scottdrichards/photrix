@@ -11,7 +11,29 @@ import os
 register_heif_opener()
 
 RAW_EXTENSIONS = {'.cr3', '.cr2', '.nef', '.arw', '.orf', '.raf', '.srw', '.rw2', '.dng', '.raw'}
-HEIC_EXTENSIONS = {'.heic', '.heif'}
+# `.hif` is Canon's name for the HEIF its cameras write.
+HEIC_EXTENSIONS = {'.heic', '.heif', '.hif'}
+
+# HEIF nclx transfer characteristic 16 is SMPTE ST 2084 (PQ): an HDR photo, as a
+# Canon camera writes in its "HDR PQ" mode (10-bit, BT.2020). Shown as-is, the
+# PQ code values look flat and grey, so these are tone-mapped to SDR sRGB.
+PQ_TRANSFER_CHARACTERISTICS = 16
+_PQ_M1 = 2610 / 16384
+_PQ_M2 = 2523 / 4096 * 128
+_PQ_C1 = 3424 / 4096
+_PQ_C2 = 2413 / 4096 * 32
+_PQ_C3 = 2392 / 4096 * 32
+# ITU-R BT.2408 reference ("graphics") white: the PQ level SDR white maps to.
+SDR_WHITE_NITS = 203.0
+# Highlights up to this level are rolled off into SDR; brighter ones clip.
+HDR_PEAK_NITS = 1000.0
+# Below this (in units of SDR white) the mapping is the identity.
+_TONE_KNEE = 0.75
+_BT2020_TO_BT709 = (
+    (1.6605, -0.5876, -0.0728),
+    (-0.1246, 1.1329, -0.0083),
+    (-0.0182, -0.1006, 1.1187),
+)
 
 
 def _get_exif_orientation(exif_bytes):
@@ -287,15 +309,83 @@ def _open_heic_via_pyav(input_path):
         container.close()
 
 
-def open_image(input_path):
+def _pq_to_srgb8(pq):
+    """PQ-encoded BT.2020 RGB in [0, 1] (float32, HxWx3) to 8-bit sRGB.
+
+    PQ EOTF to linear light in units of SDR white, BT.2020 to BT.709 primaries,
+    then a luminance tone curve: the identity up to _TONE_KNEE, above it an
+    extended-Reinhard roll-off that reaches 1.0 at HDR_PEAK_NITS. Scaling RGB
+    by the luminance ratio keeps hues; the sRGB OETF comes last.
+    """
+    import numpy as np
+    p = np.power(np.clip(pq, 0.0, 1.0), 1.0 / _PQ_M2)
+    lin = np.power(np.maximum(p - _PQ_C1, 0.0) / (_PQ_C2 - _PQ_C3 * p), 1.0 / _PQ_M1)
+    lin *= 10000.0 / SDR_WHITE_NITS
+    lin = np.maximum(lin @ np.asarray(_BT2020_TO_BT709, dtype=np.float32).T, 0.0)
+    lum = lin @ np.asarray((0.2126, 0.7152, 0.0722), dtype=np.float32)
+    knee = _TONE_KNEE
+    d = np.maximum(lum - knee, 0.0) / (1.0 - knee)
+    dw = (HDR_PEAK_NITS / SDR_WHITE_NITS - knee) / (1.0 - knee)
+    mapped = np.where(lum > knee, knee + (1.0 - knee) * d * (1.0 + d / (dw * dw)) / (1.0 + d), lum)
+    scale = np.where(lum > 1e-6, mapped / np.maximum(lum, 1e-6), 0.0)
+    lin = np.clip(lin * scale[..., None], 0.0, 1.0)
+    srgb = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * np.power(lin, 1.0 / 2.4) - 0.055)
+    return (srgb * 255.0 + 0.5).astype(np.uint8)
+
+
+def _open_pq_heif(input_path, max_edge=None):
+    """Decode an HDR (PQ) HEIF tone-mapped to 8-bit sRGB, or return None when
+    the file is not PQ. Only the header is read for a non-PQ file.
+
+    The 16-bit decode is converted in bands of rows so the float working set
+    stays small. With `max_edge`, each band is first box-averaged by the
+    largest integer factor that keeps the long edge >= max_edge; the caller's
+    resize does the rest.
+    """
+    import numpy as np
+    import pillow_heif
+
+    heif = pillow_heif.open_heif(input_path, convert_hdr_to_8bit=False)
+    primary = heif[heif.primary_index]
+    nclx = primary.info.get('nclx_profile') or {}
+    if nclx.get('transfer_characteristics') != PQ_TRANSFER_CHARACTERISTICS:
+        return None
+    pixels = np.asarray(primary)
+    if pixels.ndim != 3 or pixels.shape[2] < 3:
+        return None
+    # pillow_heif left-aligns 10/12-bit samples in 16 bits.
+    full_scale = float(((1 << primary.info.get('bit_depth', 16)) - 1) << (16 - primary.info.get('bit_depth', 16)))
+    h, w = pixels.shape[:2]
+    k = max(1, int(max(h, w) // max_edge)) if max_edge else 1
+    oh, ow = h // k, w // k
+    out = np.empty((oh, ow, 3), dtype=np.uint8)
+    band = max(1, 256 // k)
+    for y in range(0, oh, band):
+        y2 = min(oh, y + band)
+        block = pixels[y * k:y2 * k, :ow * k, :3].astype(np.float32)
+        if k > 1:
+            block = block.reshape(y2 - y, k, ow, k, 3).mean(axis=(1, 3), dtype=np.float32)
+        out[y:y2] = _pq_to_srgb8(block / full_scale)
+    # libheif has already applied the container's rotation and mirror (`irot`/
+    # `imir`), which HEIF makes authoritative. The EXIF orientation describes
+    # the same turn (Canon writes both), so no EXIF is attached: exif_transpose
+    # would rotate a second time.
+    return Image.fromarray(out)
+
+
+def open_image(input_path, max_edge=None):
+    """Open any supported image. `max_edge` (long edge, px) is a hint that the
+    caller needs no more than that; decoders that can use it decode less."""
     ext = os.path.splitext(input_path)[1].lower()
     if ext in RAW_EXTENSIONS:
         import rawpy
-        import numpy as np
         with rawpy.imread(input_path) as raw:
             rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
         return Image.fromarray(rgb)
     if ext in HEIC_EXTENSIONS:
+        img = _open_pq_heif(input_path, max_edge)
+        if img is not None:
+            return img
         img = _open_heic_via_pyav(input_path)
         if img is not None:
             return img
@@ -356,11 +446,11 @@ def process_image(input_path, outputs, quiet=False):
     if not os.path.exists(input_path):
         raise RuntimeError(f"Input file not found: {input_path}")
 
-    img = open_image(input_path)
-    # Hint the (JPEG) decoder to emit only as many pixels as the outputs
-    # need, before any pixels are loaded. No-op for formats/decoders that
-    # don't support draft mode (RAW/HEIC are already fully decoded here).
+    # Hint the decoder to emit only as many pixels as the outputs need, before
+    # any pixels are loaded: JPEG draft mode, and the HDR HEIF tone-map's
+    # pre-shrink. A no-op for other formats (RAW/SDR HEIC decode in full).
     draft_target = _draft_target(outputs)
+    img = open_image(input_path, draft_target)
     if draft_target is not None:
         img.draft('RGB', (draft_target, draft_target))
     with img:

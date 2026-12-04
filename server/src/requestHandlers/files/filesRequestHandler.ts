@@ -3,7 +3,7 @@ import type { Stats } from "fs";
 import { stat } from "fs/promises";
 import path from "path";
 import { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
-import { mimeTypeForFilename } from "../../fileHandling/mimeTypes.ts";
+import { mimeTypeForFilename, NON_WEB_SAFE_IMAGE_MIME_TYPES } from "../../fileHandling/mimeTypes.ts";
 import {
   convertImage,
   convertImageCrop,
@@ -177,11 +177,7 @@ const fileHandler = async (
 
   const needsResize = height !== "original";
   const needsFormatChange =
-    representation === "webSafe" &&
-    (mimeType === "image/heic" ||
-      mimeType === "image/heif" ||
-      mimeType === "image/x-canon-cr2" ||
-      mimeType === "image/x-canon-cr3");
+    representation === "webSafe" && NON_WEB_SAFE_IMAGE_MIME_TYPES.has(mimeType);
   const isImage = mimeType.startsWith("image/");
   const isVideo = mimeType.startsWith("video/");
   // Link-unfurl bots (Teams/Outlook) can't decode WebP and drop the whole

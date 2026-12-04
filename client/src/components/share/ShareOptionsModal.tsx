@@ -60,15 +60,23 @@ const QUALITIES: QualityDef[] = [
   },
 ];
 
-// Mirrors filesRequestHandler.ts's `needsFormatChange` check server-side —
+// Mirrors the server's NON_WEB_SAFE_IMAGE_MIME_TYPES (mimeTypes.ts) —
 // these are the only source formats that `representation=webSafe` actually
 // re-encodes. Anything else (JPEG/PNG/WebP/GIF/...) is already web-safe, so
 // offering a "web-safe" copy of it would just be a no-op download.
 const NON_WEB_SAFE_MIME_TYPES = new Set([
   "image/heic",
   "image/heif",
+  "image/x-raw",
+  "image/x-adobe-dng",
   "image/x-canon-cr2",
   "image/x-canon-cr3",
+  "image/x-nikon-nef",
+  "image/x-sony-arw",
+  "image/x-olympus-orf",
+  "image/x-fujifilm-raf",
+  "image/x-samsung-srw",
+  "image/x-panasonic-rw2",
 ]);
 
 // Below this, "smaller size" wouldn't meaningfully help sharing/messaging,
