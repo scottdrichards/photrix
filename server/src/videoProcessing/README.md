@@ -6,6 +6,8 @@ share exports and the frames the face pass looks at.
 | File | What it owns |
 | --- | --- |
 | `getVideoMetadata.ts` | ffprobe with a timeout; `VideoSourceProfile` (rotation, codec, bit depth, HDR) |
+| `parseIso6709.ts` | the location tag phones write (`+37.8199-122.4783+067.000/`) |
+| `parseGpmf.ts`, `readGoProTelemetry.ts` | a GoPro clip's first good GPS fix and camera name, from its `gpmd` telemetry track |
 | `gpuAcceleration.ts` | which hardware encoder/decoder to use (NVENC, VAAPI, AMF) and its ffmpeg args |
 | `hlsService.ts` | `serveHls`: answers one HLS request (master, variant playlist or segment) as a typed result the handler maps to a response |
 | `hlsEncodeQueue.ts` | claims an encode for a variant and queues it on the orchestrator's blocking queue |

@@ -57,6 +57,7 @@ describe("processExifMetadata", () => {
         }
         return [];
       },
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async (
         relativePath: string,
         data: Record<string, unknown>,
@@ -65,7 +66,10 @@ describe("processExifMetadata", () => {
       },
       getImagesMissingDimensions: () => [],
       faces: {
-        saveFacesFromMetadataRegions: async (relativePath: string, regions: unknown[]) => {
+        saveFacesFromMetadataRegions: async (
+          relativePath: string,
+          regions: unknown[],
+        ) => {
           metadataFaceWrites.push({ relativePath, regions });
         },
       },
@@ -124,6 +128,7 @@ describe("processExifMetadata", () => {
           }));
         };
       })(),
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async () => undefined,
       getImagesMissingDimensions: () => [],
       faces: {
@@ -173,6 +178,7 @@ describe("processExifMetadata", () => {
         { relativePath: "file1.jpg", sizeInBytes: 100 },
         { relativePath: "file2.jpg", sizeInBytes: 100 },
       ],
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async () => undefined,
       getImagesMissingDimensions: () => [],
       faces: {
@@ -220,6 +226,7 @@ describe("processExifMetadata", () => {
         }
         return [];
       },
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async () => {
         missingMediaMetadata = Math.max(0, missingMediaMetadata - 1);
       },
@@ -268,6 +275,7 @@ describe("processExifMetadata", () => {
           return [{ relativePath: "stubborn.jpg", sizeInBytes: 100 }];
         };
       })(),
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async () => {
         metadataPassComplete = true;
       },
@@ -318,6 +326,7 @@ describe("processExifMetadata", () => {
         }
         return [];
       },
+      getFileRecord: async () => undefined,
       addOrUpdateFileData: async (
         relativePath: string,
         data: Record<string, unknown>,
@@ -340,5 +349,52 @@ describe("processExifMetadata", () => {
     expect(getExifMetadataFromFile).not.toHaveBeenCalled();
     expect(updates).toEqual([]);
     expect(removed).toEqual(["copying.jpg"]);
+  });
+
+  it("re-saves region faces only when a re-read finds different regions", async () => {
+    const region = (name: string) => [
+      { name, area: { x: 0.5, y: 0.5, width: 0.2, height: 0.2 } },
+    ];
+    const getExifMetadataFromFile = jest.fn(async (fullPath: string) => ({
+      regions: region(fullPath.endsWith("same.jpg") ? "Ada" : "Grace"),
+    }));
+    jest.unstable_mockModule("../fileHandling/fileUtils.ts", () => ({
+      getExifMetadataFromFile,
+      getFastMediaDimensions: jest.fn().mockResolvedValue(null),
+    }));
+
+    const metadataFaceWrites: string[] = [];
+    let callCount = 0;
+    const db = {
+      storagePath: path.join(os.tmpdir(), "photrix-exif-regions-test"),
+      getStatusCounts: () => ({
+        allEntries: 3,
+        imageEntries: 3,
+        videoEntries: 0,
+        missingMediaMetadata: 3,
+      }),
+      getFilesNeedingMetadataUpdate: () =>
+        ++callCount === 1
+          ? [
+              { relativePath: "same.jpg", sizeInBytes: 100 },
+              { relativePath: "changed.jpg", sizeInBytes: 100 },
+              { relativePath: "new.jpg", sizeInBytes: 100 },
+            ]
+          : [],
+      getFileRecord: async (relativePath: string) =>
+        relativePath === "new.jpg" ? undefined : { regions: region("Ada") },
+      addOrUpdateFileData: async () => undefined,
+      getImagesMissingDimensions: () => [],
+      faces: {
+        saveFacesFromMetadataRegions: async (relativePath: string) => {
+          metadataFaceWrites.push(relativePath);
+        },
+      },
+    } as unknown as IndexDatabase;
+
+    const { processExifMetadata } = await import("./processExifMetadata.ts");
+    await processExifMetadata(db).onComplete();
+
+    expect(metadataFaceWrites.sort()).toEqual(["changed.jpg", "new.jpg"]);
   });
 });
