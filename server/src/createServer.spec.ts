@@ -7,10 +7,11 @@ import path from "node:path";
 import { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "./indexDatabase/openIndexSqlite.ts";
 import { FeedbackStore } from "./feedback/feedbackStore.ts";
+import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import { walkFiles } from "./fileHandling/fileUtils.ts";
 import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
-import { issueShareToken, issueToken } from "./auth/authService.ts";
+import { issueApiToken, issueShareToken, issueToken } from "./auth/authService.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
 
 // Port 0: the OS picks a free port, so this suite can run alongside the others.
@@ -88,6 +89,7 @@ describe("createServer", () => {
       taskOrchestrator: createTaskOrchestrator(database),
       featureFlags: await FeatureFlagStore.load(indexSqlite.sqlite, {}),
       feedback: new FeedbackStore(indexSqlite.sqlite),
+      pushSubscriptions: new PushSubscriptionStore(indexSqlite.sqlite),
     });
     if (!server.listening)
       await new Promise((resolve) => server.once("listening", resolve));
@@ -129,6 +131,50 @@ describe("createServer", () => {
       const response = await request("/nope");
       expect(response.status).toBe(404);
       expect(JSON.parse(response.body)).toEqual({ error: "Not found" });
+    });
+  });
+
+  describe("daily notification subscriptions", () => {
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/device",
+      keys: {
+        p256dh: Buffer.alloc(65, 4).toString("base64url"),
+        auth: Buffer.alloc(16).toString("base64url"),
+      },
+    };
+    const post = (action: string, token?: string, body: unknown = subscription) =>
+      request(`/api/push/${action}`, { method: "POST", body, token });
+
+    beforeEach(() => {
+      overrideConfig({
+        AUTH_PASSWORD: "pw",
+        PHOTRIX_SHARE_TOKEN_SECRET: "x".repeat(32),
+        PHOTRIX_VAPID_PRIVATE_KEY: Buffer.alloc(32, 7).toString("base64url"),
+      });
+    });
+    afterEach(() => overrideConfig({ PHOTRIX_VAPID_PRIVATE_KEY: undefined }));
+
+    it("need a login session: no token, a share link and an API key are all refused", async () => {
+      const share = issueShareToken({ filter: { rating: { min: 5 } } });
+      const apiKey = issueApiToken("admin", "agent").token;
+      for (const action of ["subscribe", "unsubscribe"]) {
+        expect((await post(action)).status).toBe(401);
+        expect((await post(action, share)).status).toBe(403);
+        expect((await post(action, apiKey)).status).toBe(403);
+      }
+      expect((await request("/api/push")).status).toBe(401);
+      expect((await request("/api/push", { token: share })).status).toBe(403);
+    });
+
+    it("accept a browser's subscription and refuse an address that isn't a push service", async () => {
+      const token = issueToken("admin");
+      const { publicKey } = JSON.parse((await request("/api/push", { token })).body);
+      expect(Buffer.from(publicKey, "base64url")).toHaveLength(65);
+      expect((await post("subscribe", token)).status).toBe(200);
+      expect((await post("unsubscribe", token)).status).toBe(200);
+      const lan = { ...subscription, endpoint: "https://127.0.0.1/x" };
+      expect((await post("subscribe", token, lan)).status).toBe(400);
+      expect((await post("subscribe", token, { endpoint: subscription.endpoint })).status).toBe(400);
     });
   });
 

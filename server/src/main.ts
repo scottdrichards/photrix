@@ -31,6 +31,8 @@ import { processFileInfoMetadata } from "./pipeline/processFileInfo.ts";
 import { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "./indexDatabase/openIndexSqlite.ts";
 import { FeedbackStore } from "./feedback/feedbackStore.ts";
+import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
+import { startOnThisDay } from "./onThisDay/startOnThisDay.ts";
 import { processFaceClustering } from "./pipeline/processFaceClustering.ts";
 import { processPlaceNames } from "./pipeline/processPlaceNames.ts";
 import { processMomentClustering } from "./pipeline/processMomentClustering.ts";
@@ -143,12 +145,16 @@ const startServer = async () => {
   // take several seconds. Everything after this line runs with the socket already
   // accepting requests, so existing photos load immediately and the rest warms in
   // behind it.
+  const pushSubscriptions = new PushSubscriptionStore(sqlite);
   const server = createServer(database, mediaRoot, {
     featureFlags,
     feedback: new FeedbackStore(sqlite),
+    pushSubscriptions,
     taskOrchestrator,
   });
   logger.info({ mediaRoot, port: config().server.port }, "Server started");
+
+  const stopOnThisDay = startOnThisDay(database, pushSubscriptions);
 
   // Start the MCP server in-process alongside the main app by default, so AI
   // agents wired to it don't depend on a second process (`npm run mcp`) being
@@ -373,6 +379,7 @@ const startServer = async () => {
 
     stopFileSystemMonitor();
     stopPeriodicRescan();
+    stopOnThisDay();
     // Free the GPU on the way out so the next instance isn't starved by our
     // orphaned, still-VRAM-resident workers.
     shutdownComputeWorkers();

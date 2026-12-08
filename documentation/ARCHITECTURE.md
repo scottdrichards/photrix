@@ -33,6 +33,7 @@ filter), so that file is also the share-link access policy.
 | `GET /api/screensaver`                   | `screensaverRequestHandler.ts`                      | `scripts/dayPhoto/screensaver_pick.py`                                                                   |
 | `/api/settings/…`                        | `settingsRequestHandler.ts`                         | `settings` table                                                                                         |
 | `/api/auth/…`, `/api/account`            | `authRequestHandler.ts`, `accountRequestHandler.ts` | `auth/`                                                                                                  |
+| `/api/push…`                             | `pushRequestHandler.ts`                             | `onThisDay/`: the daily "on this day" notification                                                       |
 | `GET /share`                             | `sharePreviewRequestHandler.ts`                     | `shareDescription/`                                                                                      |
 | `/api/status`, `/api/status/stream`      | `statusRequestHandler.ts`                           | `systemStatus/systemMetrics.ts`, task orchestrator snapshot                                             |
 | `GET /api/network-probe`                 | `networkProbeRequestHandler.ts`                     | bytes for the client's bandwidth measurement                                                             |

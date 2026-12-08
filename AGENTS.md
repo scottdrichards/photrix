@@ -29,6 +29,7 @@ Review these when implicated (paths relative to the repo root).
 | `server/src/imageAnalysis/`, `faceDetection/`, `videoFaceAnalysis/` | the face producers: faces and CLIP for photos, the detector contract, faces in videos |
 | `server/src/imageProcessing/`, `videoProcessing/`, `audioProcessing/` | image conversion, ffmpeg/HLS, Whisper and CLAP |
 | `server/src/auth/`, `shareScope/`, `shareDescription/` | accounts and tokens; what a share link may see; share previews |
+| `server/src/onThisDay/` | the daily "on this day" push notification |
 | `server/src/naturalLanguageSearch/`, `photoCaption/`, `places/` | query interpretation, captions, place names |
 | `server/src/observability/`, `systemStatus/`, `featureFlags/`, `feedback/`, `mcp/` | logs/traces/privacy, status, flags, the feedback queue, the MCP server |
 | `server/src/common/`, `fileHandling/`, `accel/`, `python/` | shared helpers, file/EXIF helpers, accelerator probe, Python interpreter resolution |

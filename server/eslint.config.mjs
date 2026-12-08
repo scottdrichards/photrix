@@ -50,10 +50,12 @@ const modules = withConfig({
   shareDescription: ["observability", "indexDatabase"],
   naturalLanguageSearch: ["observability", "indexDatabase", "shareDescription"],
   photoCaption: ["common", "observability", "shareDescription"],
+  // The daily "on this day" push notification.
+  onThisDay: ["common", "observability", "auth", "indexDatabase"],
   requestHandlers: [
     "common", "observability", "featureFlags", "taskOrchestrator", "auth", "videoProcessing", "fileHandling",
     "faceDetection", "people", "indexDatabase", "imageProcessing", "imageAnalysis", "audioProcessing", "shareDescription",
-    "naturalLanguageSearch", "photoCaption", "systemStatus", "shareScope", "feedback",
+    "naturalLanguageSearch", "photoCaption", "systemStatus", "shareScope", "feedback", "onThisDay",
   ],
   // main.ts, createServer.ts, createRoutes.ts: the composition root.
   "(root)": ["*"],

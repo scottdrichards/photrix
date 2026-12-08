@@ -3,6 +3,7 @@ import type { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
 import type { TaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import type { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import type { FeedbackStore } from "./feedback/feedbackStore.ts";
+import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import type { ShareScope } from "@photrix/filter-contract";
 import type { FilterElement } from "./indexDatabase/indexDatabase.type.ts";
 import { writeJson } from "./common/writeJson.ts";
@@ -47,6 +48,7 @@ import {
 } from "./requestHandlers/searchRequestHandler.ts";
 import { faceIdentifyRequestHandler } from "./requestHandlers/faceIdentifyRequestHandler.ts";
 import { peopleRequestHandler } from "./requestHandlers/peopleRequestHandler.ts";
+import { pushRequestHandler } from "./requestHandlers/pushRequestHandler.ts";
 import { settingsRequestHandler } from "./requestHandlers/settingsRequestHandler.ts";
 import { momentClustersRequestHandler } from "./requestHandlers/momentClustersRequestHandler.ts";
 import { updateFileMetadataHandler } from "./requestHandlers/files/updateMetadataHandler.ts";
@@ -90,6 +92,7 @@ export type RouteDeps = {
   taskOrchestrator: TaskOrchestrator;
   featureFlags: FeatureFlagStore;
   feedback: FeedbackStore;
+  pushSubscriptions: PushSubscriptionStore;
 };
 
 export const matchesRoute = (
@@ -115,6 +118,7 @@ export const createRoutes = ({
   taskOrchestrator,
   featureFlags,
   feedback,
+  pushSubscriptions,
 }: RouteDeps): Route[] => {
   const getCoverage = createCoverageReporter(database.analysis);
 
@@ -168,6 +172,14 @@ export const createRoutes = ({
       path: "/api/account*",
       shareLink: "allowed",
       handle: ({ req, res }) => accountRequestHandler(req, res),
+    },
+
+    // The daily "on this day" notification picks from the whole library, and the
+    // handler itself requires a login session to subscribe.
+    {
+      path: "/api/push*",
+      shareLink: "forbidden",
+      handle: ({ req, res }) => pushRequestHandler(req, res, pushSubscriptions),
     },
 
     // --- Health, status and diagnostics ---

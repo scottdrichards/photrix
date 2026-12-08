@@ -399,6 +399,14 @@ already named differently) and `tighten` proposals (a person whose similarity
 distribution has a removable tail). Nothing is applied; each proposal is acted
 on with a normal `/people/merge` or `/people/cutoff` call.
 
+### Daily "on this day" notification
+
+A login session is required; share links and API keys can't subscribe.
+
+- `GET /push`: `{ "publicKey": "…" }`, or null when `PHOTRIX_VAPID_PRIVATE_KEY` is unset.
+- `POST /push/subscribe`: the browser's `PushSubscription` as JSON (`endpoint`, `keys.p256dh`, `keys.auth`).
+- `POST /push/unsubscribe`: `{ "endpoint": "…" }`.
+
 ## Examples
 
 ### Get all files with basic metadata

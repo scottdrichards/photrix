@@ -31,6 +31,8 @@ import {
 } from "./theme";
 import { probeVideoPlaybackProfile } from "./videoPlaybackProfile";
 import { extractUrlToken, hasAccountSession, initAuth, onUnauthorized } from "./auth";
+import { logFailure } from "./logFailure";
+import { syncPush } from "./push";
 import { FeatureFlagsProvider } from "./featureFlags/FeatureFlagsContext";
 import { AppHeader } from "./AppHeader";
 import { useAppNavigation } from "./useAppNavigation";
@@ -254,6 +256,11 @@ export default function App() {
     void initAuth().then((ok) => setAuthState(ok ? "authenticated" : "unauthenticated"));
     onUnauthorized(() => setAuthState("unauthenticated"));
   }, []);
+
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    syncPush().catch(logFailure("push.sync.failed", "Could not re-register for notifications"));
+  }, [authState]);
 
   if (authState === "loading") return null;
 

@@ -328,6 +328,12 @@ export const validateToken = (token: string): boolean => {
 export const getSessionUsername = (token: string): string | null =>
   tokens.get(token)?.username ?? null;
 
+/** Whether a login session still exists and hasn't expired. Unlike validateToken, doesn't extend it. */
+export const isSessionActive = (token: string): boolean => {
+  const session = tokens.get(token);
+  return session !== undefined && Date.now() - session.lastSeenAt <= sessionExpiryMs();
+};
+
 // Resolves the account that owns a session OR an API key. Share tokens carry no
 // owner. Used where a credential acts for its owner (minting share links) but
 // must not reach account management, which stays session-only.

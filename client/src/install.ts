@@ -36,7 +36,10 @@ const isStandalone = (): boolean => {
   if (typeof window === "undefined") return false;
   const displayModeStandalone =
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(display-mode: standalone)").matches;
+    // The second is an installed desktop window that hides its title bar.
+    ["standalone", "window-controls-overlay"].some(
+      (mode) => window.matchMedia(`(display-mode: ${mode})`).matches,
+    );
   const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return displayModeStandalone || iosStandalone;
 };

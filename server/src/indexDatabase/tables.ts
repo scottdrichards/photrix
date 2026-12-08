@@ -638,6 +638,19 @@ export const tables = {
     ],
     compositeIndexes: [],
   },
+  // Devices subscribed to the daily "on this day" notification (onThisDay/).
+  push_subscriptions: {
+    columns: [
+      { name: "endpoint", type: "TEXT", isPrimaryKey: true },
+      { name: "p256dh", type: "TEXT" },
+      { name: "auth", type: "TEXT" },
+      // The sign-in that subscribed; the subscription ends with it.
+      { name: "sessionToken", type: "TEXT" },
+      // Local date (2026-03-09) of the last notification, claimed before sending.
+      { name: "lastSentOn", type: "TEXT" },
+    ],
+    compositeIndexes: [],
+  },
   feedback: {
     columns: [
       { name: "id", type: "INTEGER", isPrimaryKey: true },
