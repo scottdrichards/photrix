@@ -22,6 +22,7 @@ import { bindRequestAbortSignal, isAbortError } from "./common/requestAbort.ts";
 import { sharePreviewRequestHandler } from "./requestHandlers/sharePreviewRequestHandler.ts";
 import type { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import type { FeedbackStore } from "./feedback/feedbackStore.ts";
+import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import { createRoutes, matchesRoute, type ApiRequest } from "./createRoutes.ts";
 import { config } from "./config/config.ts";
 
@@ -38,6 +39,7 @@ type ServerOptions = {
   taskOrchestrator: TaskOrchestrator;
   featureFlags: FeatureFlagStore;
   feedback: FeedbackStore;
+  pushSubscriptions: PushSubscriptionStore;
 };
 
 /** A request header's value, or its first value when repeated. */
@@ -95,6 +97,7 @@ export const createServer = (
     taskOrchestrator,
     featureFlags: options.featureFlags,
     feedback: options.feedback,
+    pushSubscriptions: options.pushSubscriptions,
   });
 
   const handleRequest = async (req: ApiRequest, res: http.ServerResponse) => {

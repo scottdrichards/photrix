@@ -24,6 +24,7 @@ import css from "./AccountPanel.module.css";
 import type { Theme } from "../../theme";
 import { ThemeToggle } from "./ThemeToggle";
 import { InstallAppSection } from "./InstallAppSection";
+import { OnThisDaySection } from "./OnThisDaySection";
 import { syncDialogOpenState } from "../syncDialogOpenState";
 
 type Props = {
@@ -200,6 +201,13 @@ export const AccountPanel = ({ isOpen, onDismiss, theme, followsSystem, onThemeT
         </section>
 
         <InstallAppSection
+          sectionClassName={css.section}
+          titleClassName={css.sectionTitle}
+          hintClassName={css.hint}
+        />
+
+        <OnThisDaySection
+          isOpen={isOpen}
           sectionClassName={css.section}
           titleClassName={css.sectionTitle}
           hintClassName={css.hint}

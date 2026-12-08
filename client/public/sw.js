@@ -6,8 +6,10 @@
 // always come from the network, and the app shell can never be served stale
 // after a deploy. Only top-level navigations are intercepted; every other
 // request goes straight to the network without touching this worker.
+//
+// It also shows the daily "on this day" notification (server/src/onThisDay).
 
-const CACHE = "photrix-offline-v2";
+const CACHE = "photrix-offline-v3";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -53,4 +55,22 @@ self.addEventListener("fetch", (event) => {
       }
     })(),
   );
+});
+
+// The wording lives here and names nobody, since it shows on the lock screen.
+// The push itself carries only the link that opens the photo.
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    self.registration.showNotification("Photrix", {
+      body: "Check out this photo from the past on this day",
+      icon: "/icons/icon-192.png",
+      tag: "on-this-day",
+      data: event.data?.json(),
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(event.notification.data?.url ?? "/"));
 });

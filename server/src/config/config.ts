@@ -189,6 +189,39 @@ const read = (env: Env, role: Role) => {
     }),
   };
 
+  r.section(
+    "Notifications",
+    "The installed app can get one push notification a day, at 9:00, about a photo taken on this day in an earlier year.",
+  );
+  const push = {
+    vapidPrivateKey: r.custom(
+      "PHOTRIX_VAPID_PRIVATE_KEY",
+      {
+        help: "Turns notifications on. The VAPID private key they are signed with, base64url; the public key is derived from it. Generate a pair with `bun run --filter server web-push generate-vapid-keys`. Changing it stops a device's notifications until its app is next opened.",
+        secret: true,
+      },
+      (raw) =>
+        /^[\w-]{43}$/.test(raw)
+          ? { value: raw }
+          : { error: "must be a 32-byte key in base64url (43 characters)" },
+    ),
+    vapidSubject: r.text("PHOTRIX_VAPID_SUBJECT", "mailto:admin@example.com", {
+      help: "Contact sent to the browsers' push services (Google, Apple, Mozilla, Microsoft) with each notification: a mailto: or https: URL.",
+    }),
+    timeZone:
+      r.custom(
+        "PHOTRIX_TIME_ZONE",
+        {
+          help: "IANA time zone that decides what day it is and when it is 9:00. Defaults to the system's.",
+          example: "America/New_York",
+        },
+        (raw) =>
+          Intl.supportedValuesOf("timeZone").includes(raw) || raw === "UTC"
+            ? { value: raw }
+            : { error: "must be an IANA time zone" },
+      ) ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+
   r.section("Search");
   const timeoutMs = r.ms("PHOTRIX_SEARCH_TIMEOUT_MS", 15_000, {
     help: "How long a search, or resolving a semantic share link, waits on any one source (CLIP, CLAP, transcripts) before answering without it (ms).",
@@ -429,6 +462,7 @@ const read = (env: Env, role: Role) => {
       db,
       server,
       auth,
+      push,
       search,
       shareScope,
       ollama,
