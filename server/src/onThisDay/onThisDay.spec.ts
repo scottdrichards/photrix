@@ -7,6 +7,7 @@ import { withTempDb } from "../indexDatabase/withTempDb.fixture.ts";
 import { isPushServiceEndpoint } from "./isPushServiceEndpoint.ts";
 import { localClock } from "./localClock.ts";
 import { pickOnThisDayPhoto } from "./pickOnThisDayPhoto.ts";
+import { PUSH_IMAGE_HEIGHTS, pushImageUrl, verifyPushImageUrl } from "./pushImageUrl.ts";
 import { PushSubscriptionStore } from "./pushSubscriptionStore.ts";
 import { sendOnThisDay } from "./startOnThisDay.ts";
 import { vapidKeys } from "./vapidKeys.ts";
@@ -93,6 +94,19 @@ describe("pickOnThisDayPhoto", () => {
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBeNull();
     }));
 
+  it("leaves out a person the owner hides by default, by name tag or by face", () =>
+    withTempDb(async (db) => {
+      await addPhoto(db, "tagged.jpg", "2020-03-09T12:00:00Z", { rating: 5, tags: ["Me", "Pat Example"] });
+      await addPhoto(db, "other.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
+      expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/tagged.jpg");
+      // The shape the People page writes, widened to the keyword tag.
+      await db.setDefaultExclusionFilter({
+        operation: "or",
+        conditions: [{ faceCluster: 12345 }, { tags: "Pat Example" }],
+      });
+      expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/other.jpg");
+    }));
+
   it("doesn't treat 1 March as 29 February in other years", () =>
     withTempDb(async (db) => {
       await addPhoto(db, "march.jpg", "2023-03-01T12:00:00Z");
@@ -100,6 +114,37 @@ describe("pickOnThisDayPhoto", () => {
       await addPhoto(db, "leap.jpg", "2024-02-29T12:00:00Z");
       expect(await pickOnThisDayPhoto(db, "2028-02-29")).toBe("/leap.jpg");
     }));
+});
+
+describe("pushImageUrl", () => {
+  const params = (link: string | null) => new URL(link ?? "", "https://photos.example").searchParams;
+
+  it("grants one photo, for a day", () => {
+    const link = params(pushImageUrl("/a.jpg", "image", nineAm));
+    expect(verifyPushImageUrl(link, nineAm)).toEqual({ path: "/a.jpg", height: 640 });
+    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 23 * 3_600_000))).not.toBeNull();
+    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 24 * 3_600_000))).toBeNull();
+  });
+
+  it("refuses an altered link, an unknown size and a folder", () => {
+    const link = params(pushImageUrl("/a.jpg", "icon", nineAm));
+    for (const [name, value] of [["path", "/b.jpg"], ["expires", "99999999999999"], ["sig", "x"]]) {
+      const altered = new URLSearchParams(link);
+      altered.set(name, value);
+      expect(verifyPushImageUrl(altered, nineAm)).toBeNull();
+    }
+    const original = new URLSearchParams(link);
+    original.set("size", "original");
+    expect(verifyPushImageUrl(original, nineAm)?.height).toBe(160);
+    expect(verifyPushImageUrl(params(pushImageUrl("/a/", "icon", nineAm)), nineAm)).toBeNull();
+  });
+
+  it("is off, and no link verifies, without a VAPID key", () => {
+    const link = params(pushImageUrl("/a.jpg", "icon", nineAm));
+    overrideConfig({ PHOTRIX_VAPID_PRIVATE_KEY: undefined });
+    expect(pushImageUrl("/a.jpg", "icon", nineAm)).toBeNull();
+    expect(verifyPushImageUrl(link, nineAm)).toBeNull();
+  });
 });
 
 describe("sendOnThisDay", () => {
@@ -126,7 +171,17 @@ describe("sendOnThisDay", () => {
       expect(send).toHaveBeenCalledTimes(1);
       const [subscription, payload] = send.mock.calls[0];
       expect(subscription).toEqual({ endpoint, keys: { p256dh: "p", auth: "a" } });
-      expect(JSON.parse(String(payload))).toEqual({ url: "/?preview=%2Ftrip%2Fa+%26+b.jpg" });
+      const message = JSON.parse(String(payload)) as { url: string; image: string; icon: string };
+      expect(message.url).toBe("/?preview=%2Ftrip%2Fa+%26+b.jpg");
+      // The picture comes as small signed copies the browser can fetch without signing in.
+      for (const [size, link] of [["image", message.image], ["icon", message.icon]] as const) {
+        const { pathname, searchParams } = new URL(link, "https://photos.example");
+        expect(pathname).toBe("/api/push/image");
+        expect(verifyPushImageUrl(searchParams, nineAm)).toEqual({
+          path: "/trip/a & b.jpg",
+          height: PUSH_IMAGE_HEIGHTS[size],
+        });
+      }
     }));
 
   it("sends nothing on a day without a photo, or while notifications are off", () =>

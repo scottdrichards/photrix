@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "./indexDatabase/openIndexSqlite.ts";
 import { FeedbackStore } from "./feedback/feedbackStore.ts";
 import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
+import { pushImageUrl } from "./onThisDay/pushImageUrl.ts";
 import { walkFiles } from "./fileHandling/fileUtils.ts";
 import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
@@ -175,6 +176,23 @@ describe("createServer", () => {
       const lan = { ...subscription, endpoint: "https://127.0.0.1/x" };
       expect((await post("subscribe", token, lan)).status).toBe(400);
       expect((await post("subscribe", token, { endpoint: subscription.endpoint })).status).toBe(400);
+    });
+
+    it("serve a notification's picture from its signed link alone, and nothing else", async () => {
+      copyFileSync(
+        path.join(process.cwd(), "exampleFolder", "Misc", "no_metadata.jpg"),
+        path.join(mediaRoot, "subFolder", "photo.jpg"),
+      );
+      const link = pushImageUrl("/subFolder/photo.jpg", "icon", new Date());
+      if (!link) throw new Error("notifications are on in this suite");
+      const picture = await request(link);
+      expect(picture.status).toBe(200);
+      expect(picture.headers["content-type"]).toBe("image/jpeg");
+
+      const forged = new URL(link, "http://localhost");
+      forged.searchParams.set("path", "/subFolder/child.jpg");
+      expect((await request(forged.pathname + forged.search)).status).toBe(403);
+      expect((await request("/api/push/image?path=%2FsubFolder%2Fphoto.jpg")).status).toBe(403);
     });
   });
 

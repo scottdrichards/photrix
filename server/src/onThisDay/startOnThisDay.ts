@@ -7,6 +7,7 @@ import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
 import { localClock } from "./localClock.ts";
 import { pickOnThisDayPhoto } from "./pickOnThisDayPhoto.ts";
+import { pushImageUrl } from "./pushImageUrl.ts";
 import type { PushSubscriptionStore } from "./pushSubscriptionStore.ts";
 import { vapidKeys } from "./vapidKeys.ts";
 
@@ -41,7 +42,15 @@ export const sendOnThisDay = async (
   if (due.length === 0) return;
   // Every account sees the whole library, so one pick suits every device.
   const path = await pickOnThisDayPhoto(database, date);
-  const payload = path && JSON.stringify({ url: `/?${new URLSearchParams({ preview: path })}` });
+  // The picture travels as a signed link, not in the payload, which push
+  // services cap at about 4 KB.
+  const payload =
+    path &&
+    JSON.stringify({
+      url: `/?${new URLSearchParams({ preview: path })}`,
+      image: pushImageUrl(path, "image", now),
+      icon: pushImageUrl(path, "icon", now),
+    });
 
   await Promise.all(
     due.map(async ({ endpoint, p256dh, auth }) => {

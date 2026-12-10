@@ -20,6 +20,8 @@ import { resolveShareFilter, ShareScopeError } from "./shareScope/shareScope.ts"
 import { FilterCompileError } from "./indexDatabase/filterToSQL.ts";
 import { bindRequestAbortSignal, isAbortError } from "./common/requestAbort.ts";
 import { sharePreviewRequestHandler } from "./requestHandlers/sharePreviewRequestHandler.ts";
+import { pushImageRequestHandler } from "./requestHandlers/pushImageRequestHandler.ts";
+import { PUSH_IMAGE_PATH } from "./onThisDay/pushImageUrl.ts";
 import type { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import type { FeedbackStore } from "./feedback/feedbackStore.ts";
 import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
@@ -121,6 +123,13 @@ export const createServer = (
     // itself, so it runs before the auth gate.
     if (req.method === "GET" && pathname === "/share") {
       await sharePreviewRequestHandler(req, res, database);
+      return;
+    }
+
+    // A notification's picture: the browser fetches it without the app's
+    // token, so its signed link is checked instead of the auth gate.
+    if (req.method === "GET" && pathname === PUSH_IMAGE_PATH) {
+      await pushImageRequestHandler(req, res, { database, storageRoot: storagePath, taskOrchestrator });
       return;
     }
 
