@@ -40,7 +40,7 @@ export type RenderPushImage = (relativePath: string, height: StandardHeight) => 
  * first few would render, or notifications are off: a notification without the
  * picture is not worth sending.
  */
-export const buildOnThisDayMessage = async (
+const buildOnThisDayMessage = async (
   database: Parameters<typeof pickOnThisDayPhotos>[0],
   date: string,
   now: Date,
@@ -70,10 +70,10 @@ export const buildOnThisDayMessage = async (
   return null;
 };
 
-export type PushOutcome = "sent" | "gone" | "retry" | "failed";
+type PushOutcome = "sent" | "gone" | "retry" | "failed";
 
 /** Sends `payload` to one device. Never throws; says what became of it. */
-export const pushOnThisDay = async (
+const pushOnThisDay = async (
   { endpoint, p256dh, auth }: Pick<PushSubscriptionRow, "endpoint" | "p256dh" | "auth">,
   payload: string,
   send: Send = webpush.sendNotification.bind(webpush),
