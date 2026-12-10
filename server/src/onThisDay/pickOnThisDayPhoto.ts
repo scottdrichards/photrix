@@ -3,26 +3,25 @@ import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FINALISTS = 10;
 
+type Library = Pick<IndexDatabase, "getDateRange" | "getDefaultExclusionFilter" | "queryFiles">;
+
 /**
- * A photo taken on `date`'s month and day in an earlier year, as its
- * relativePath, or null when there is none. Picked at random from the ten best:
- * highest star rating, then best faces. Screenshots, videos and whatever the
- * owner hides by default never qualify.
+ * Photos taken on `date`'s month and day in an earlier year, as relativePaths
+ * in random order, best first: up to ten of the highest star rating, preferring
+ * the best faces. Empty when there are none. Screenshots, videos and whatever
+ * the owner hides by default never qualify.
  */
-export const pickOnThisDayPhoto = async (
-  database: Pick<IndexDatabase, "getDateRange" | "getDefaultExclusionFilter" | "queryFiles">,
-  date: string,
-): Promise<string | null> => {
+export const pickOnThisDayPhotos = async (database: Library, date: string): Promise<string[]> => {
   const [year, month, day] = date.split("-").map(Number);
   const { minDate } = await database.getDateRange({});
-  if (!minDate) return null;
+  if (!minDate) return [];
   const firstYear = minDate.getUTCFullYear();
   // dateTaken is the camera's wall clock stored as if it were UTC, so a UTC day
   // is the day on the photo. 29 February only exists in leap years.
   const days = Array.from({ length: Math.max(0, year - firstYear) }, (_, i) =>
     Date.UTC(firstYear + i, month - 1, day),
   ).filter((start) => new Date(start).getUTCDate() === day);
-  if (days.length === 0) return null;
+  if (days.length === 0) return [];
 
   const hidden = await database.getDefaultExclusionFilter();
   const { items } = await database.queryFiles<["rating", "photoQualityScore", "isScreenCapture"]>({
@@ -52,6 +51,14 @@ export const pickOnThisDayPhoto = async (
   const finalists = photos
     .filter((photo) => (photo.rating ?? 0) === (photos[0].rating ?? 0))
     .slice(0, FINALISTS);
-  const winner = finalists[Math.floor(Math.random() * finalists.length)];
-  return winner ? winner.folder + winner.fileName : null;
+  // Fisher-Yates: every finalist equally likely to come first.
+  for (let i = finalists.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [finalists[i], finalists[j]] = [finalists[j], finalists[i]];
+  }
+  return finalists.map((photo) => photo.folder + photo.fileName);
 };
+
+/** One photo from `pickOnThisDayPhotos`, or null when there is none. */
+export const pickOnThisDayPhoto = async (database: Library, date: string): Promise<string | null> =>
+  (await pickOnThisDayPhotos(database, date))[0] ?? null;

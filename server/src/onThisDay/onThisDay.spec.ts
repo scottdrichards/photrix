@@ -4,14 +4,16 @@ import { issueToken, revokeToken } from "../auth/authService.ts";
 import { overrideConfig } from "../config/config.fixture.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { withTempDb } from "../indexDatabase/withTempDb.fixture.ts";
-import { isPushServiceEndpoint } from "./isPushServiceEndpoint.ts";
+import { isApplePushEndpoint, isPushServiceEndpoint } from "./isPushServiceEndpoint.ts";
 import { localClock } from "./localClock.ts";
-import { pickOnThisDayPhoto } from "./pickOnThisDayPhoto.ts";
+import { pickOnThisDayPhoto, pickOnThisDayPhotos } from "./pickOnThisDayPhoto.ts";
+import { PUSH_IMAGE_HEIGHTS, pushImageUrl, verifyPushImageUrl } from "./pushImageUrl.ts";
 import { PushSubscriptionStore } from "./pushSubscriptionStore.ts";
-import { sendOnThisDay } from "./startOnThisDay.ts";
+import { type RenderPushImage, sendOnThisDay } from "./startOnThisDay.ts";
 import { vapidKeys } from "./vapidKeys.ts";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/device";
+const appleEndpoint = "https://web.push.apple.com/device";
 // 9:00 on 9 March 2026 in New York (daylight time: UTC-4).
 const nineAm = new Date("2026-03-09T13:00:00Z");
 
@@ -29,6 +31,12 @@ const addPhoto = async (
     ...data,
   });
 };
+
+/** Stands in for rendering the picture's two copies; fails for the paths given. */
+const mockRender = (...broken: string[]) =>
+  jest.fn<RenderPushImage>(async (path) => {
+    if (broken.includes(path)) throw new Error("cannot decode");
+  });
 
 const mockSend = () =>
   jest.fn<typeof webpush.sendNotification>(async () => ({ statusCode: 201, body: "", headers: {} }));
@@ -68,6 +76,14 @@ describe("isPushServiceEndpoint", () => {
     "https://127.0.0.1/x",
     "nonsense",
   ])("refuses %s", (url) => expect(isPushServiceEndpoint(url)).toBe(false));
+
+  it("tells Apple's push service, which can't show the photo, from the rest", () => {
+    expect(isApplePushEndpoint("https://web.push.apple.com/abc")).toBe(true);
+    expect(isApplePushEndpoint("https://api.push.apple.com/abc")).toBe(true);
+    expect(isApplePushEndpoint(endpoint)).toBe(false);
+    expect(isApplePushEndpoint("https://evilpush.apple.com.example/x")).toBe(false);
+    expect(isApplePushEndpoint("nonsense")).toBe(false);
+  });
 });
 
 describe("pickOnThisDayPhoto", () => {
@@ -93,6 +109,29 @@ describe("pickOnThisDayPhoto", () => {
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBeNull();
     }));
 
+  it("leaves out a person the owner hides by default, by name tag or by face", () =>
+    withTempDb(async (db) => {
+      await addPhoto(db, "tagged.jpg", "2020-03-09T12:00:00Z", { rating: 5, tags: ["Me", "Pat Example"] });
+      await addPhoto(db, "other.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
+      expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/tagged.jpg");
+      // The shape the People page writes, widened to the keyword tag.
+      await db.setDefaultExclusionFilter({
+        operation: "or",
+        conditions: [{ faceCluster: 12345 }, { tags: "Pat Example" }],
+      });
+      expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/other.jpg");
+    }));
+
+  it("offers every top-rated finalist, up to ten, in random order", () =>
+    withTempDb(async (db) => {
+      for (let i = 0; i < 12; i++) await addPhoto(db, `best/${i}.jpg`, "2020-03-09T12:00:00Z", { rating: 5 });
+      await addPhoto(db, "lower.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
+      const picks = await pickOnThisDayPhotos(db, "2026-03-09");
+      expect(picks).toHaveLength(10);
+      expect(new Set(picks).size).toBe(10);
+      expect(picks.every((pick) => pick.startsWith("/best/"))).toBe(true);
+    }));
+
   it("doesn't treat 1 March as 29 February in other years", () =>
     withTempDb(async (db) => {
       await addPhoto(db, "march.jpg", "2023-03-01T12:00:00Z");
@@ -100,6 +139,37 @@ describe("pickOnThisDayPhoto", () => {
       await addPhoto(db, "leap.jpg", "2024-02-29T12:00:00Z");
       expect(await pickOnThisDayPhoto(db, "2028-02-29")).toBe("/leap.jpg");
     }));
+});
+
+describe("pushImageUrl", () => {
+  const params = (link: string | null) => new URL(link ?? "", "https://photos.example").searchParams;
+
+  it("grants one photo, for a day", () => {
+    const link = params(pushImageUrl("/a.jpg", "image", nineAm));
+    expect(verifyPushImageUrl(link, nineAm)).toEqual({ path: "/a.jpg", height: 640 });
+    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 23 * 3_600_000))).not.toBeNull();
+    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 24 * 3_600_000))).toBeNull();
+  });
+
+  it("refuses an altered link, an unknown size and a folder", () => {
+    const link = params(pushImageUrl("/a.jpg", "icon", nineAm));
+    for (const [name, value] of [["path", "/b.jpg"], ["expires", "99999999999999"], ["sig", "x"]]) {
+      const altered = new URLSearchParams(link);
+      altered.set(name, value);
+      expect(verifyPushImageUrl(altered, nineAm)).toBeNull();
+    }
+    const original = new URLSearchParams(link);
+    original.set("size", "original");
+    expect(verifyPushImageUrl(original, nineAm)?.height).toBe(160);
+    expect(verifyPushImageUrl(params(pushImageUrl("/a/", "icon", nineAm)), nineAm)).toBeNull();
+  });
+
+  it("is off, and no link verifies, without a VAPID key", () => {
+    const link = params(pushImageUrl("/a.jpg", "icon", nineAm));
+    overrideConfig({ PHOTRIX_VAPID_PRIVATE_KEY: undefined });
+    expect(pushImageUrl("/a.jpg", "icon", nineAm)).toBeNull();
+    expect(verifyPushImageUrl(link, nineAm)).toBeNull();
+  });
 });
 
 describe("sendOnThisDay", () => {
@@ -114,28 +184,96 @@ describe("sendOnThisDay", () => {
       await test({ db, store, sessionToken });
     });
 
+  const render = mockRender();
+
   it("sends once a day, between 9:00 and noon, even after a restart", () =>
     withDevice(async ({ db, store }) => {
       const send = mockSend();
-      await sendOnThisDay(db, store, new Date("2026-03-09T12:59:00Z"), send);
-      await sendOnThisDay(db, store, new Date("2026-03-09T16:00:00Z"), send);
+      await sendOnThisDay(db, store, new Date("2026-03-09T12:59:00Z"), render, send);
+      await sendOnThisDay(db, store, new Date("2026-03-09T16:00:00Z"), render, send);
       expect(send).not.toHaveBeenCalled();
 
-      await sendOnThisDay(db, store, nineAm, send);
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).toHaveBeenCalledTimes(1);
       const [subscription, payload] = send.mock.calls[0];
       expect(subscription).toEqual({ endpoint, keys: { p256dh: "p", auth: "a" } });
-      expect(JSON.parse(String(payload))).toEqual({ url: "/?preview=%2Ftrip%2Fa+%26+b.jpg" });
+      const message = JSON.parse(String(payload)) as { url: string; image: string; icon: string };
+      expect(message.url).toBe("/?preview=%2Ftrip%2Fa+%26+b.jpg");
+      // The picture comes as small signed copies the browser can fetch without signing in.
+      for (const [size, link] of [["image", message.image], ["icon", message.icon]] as const) {
+        const { pathname, searchParams } = new URL(link, "https://photos.example");
+        expect(pathname).toBe("/api/push/image");
+        expect(verifyPushImageUrl(searchParams, nineAm)).toEqual({
+          path: "/trip/a & b.jpg",
+          height: PUSH_IMAGE_HEIGHTS[size],
+        });
+      }
+    }));
+
+  it("renders the picture before sending it", () =>
+    withDevice(async ({ db, store }) => {
+      const send = mockSend();
+      const rendering = mockRender();
+      await sendOnThisDay(db, store, nineAm, rendering, send);
+      expect(rendering.mock.calls).toEqual(
+        expect.arrayContaining([
+          ["/trip/a & b.jpg", 640],
+          ["/trip/a & b.jpg", 160],
+        ]),
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+    }));
+
+  it("tries another photo when the first won't render", () =>
+    withDevice(async ({ db, store }) => {
+      // Same rating, so the two are finalists in random order.
+      await addPhoto(db, "other.jpg", "2021-03-09T12:00:00Z");
+      const send = mockSend();
+      let broken: string | undefined;
+      const rendering = jest.fn<RenderPushImage>(async (path) => {
+        broken ??= path;
+        if (path === broken) throw new Error("cannot decode");
+      });
+      await sendOnThisDay(db, store, nineAm, rendering, send);
+      expect(send).toHaveBeenCalledTimes(1);
+      const message = JSON.parse(String(send.mock.calls[0][1])) as { url: string };
+      const sent = new URLSearchParams(message.url.slice(2)).get("preview");
+      expect(["/trip/a & b.jpg", "/other.jpg"]).toContain(sent);
+      expect(sent).not.toBe(broken);
+    }));
+
+  it("skips the day, rather than sending no picture, when no photo will render", () =>
+    withDevice(async ({ db, store }) => {
+      const send = mockSend();
+      const broken = mockRender("/trip/a & b.jpg");
+      await sendOnThisDay(db, store, nineAm, broken, send);
+      expect(send).not.toHaveBeenCalled();
+      // The day is closed, so it isn't retried every minute until noon.
+      const tries = broken.mock.calls.length;
+      await sendOnThisDay(db, store, nineAm, broken, send);
+      expect(broken.mock.calls).toHaveLength(tries);
+      expect(await store.due("2026-03-09")).toEqual([]);
+    }));
+
+  it("sends nothing to Safari, which can't show the photo, once a day", () =>
+    withDevice(async ({ db, store, sessionToken }) => {
+      await store.save({ endpoint: appleEndpoint, p256dh: "p", auth: "a", sessionToken }, null);
+      const send = mockSend();
+      await sendOnThisDay(db, store, nineAm, render, send);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].endpoint).toBe(endpoint);
+      expect(await store.due("2026-03-09")).toEqual([]);
     }));
 
   it("sends nothing on a day without a photo, or while notifications are off", () =>
     withDevice(async ({ db, store }) => {
       const send = mockSend();
-      await sendOnThisDay(db, store, new Date("2026-03-10T13:00:00Z"), send);
+      await sendOnThisDay(db, store, new Date("2026-03-10T13:00:00Z"), render, send);
+      expect(await store.due("2026-03-10")).toEqual([]);
       overrideConfig({ PHOTRIX_VAPID_PRIVATE_KEY: undefined });
       expect(vapidKeys()).toBeNull();
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).not.toHaveBeenCalled();
     }));
 
@@ -143,7 +281,7 @@ describe("sendOnThisDay", () => {
     withDevice(async ({ db, store, sessionToken }) => {
       const send = mockSend();
       await revokeToken(sessionToken);
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).not.toHaveBeenCalled();
       expect(await store.due("2026-03-09")).toEqual([]);
     }));
@@ -151,7 +289,7 @@ describe("sendOnThisDay", () => {
   it.each([404, 410])("forgets a device the push service reports gone (%i)", (statusCode) =>
     withDevice(async ({ db, store }) => {
       const send = mockSend().mockRejectedValue(Object.assign(new Error("gone"), { statusCode }));
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(await store.due("2099-01-01")).toEqual([]);
     }),
   );
@@ -165,8 +303,8 @@ describe("sendOnThisDay", () => {
   ])("after %j, two checks make %i attempt(s)", (failure, attempts) =>
     withDevice(async ({ db, store }) => {
       const send = mockSend().mockRejectedValue(Object.assign(new Error("failed"), failure));
-      await sendOnThisDay(db, store, nineAm, send);
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).toHaveBeenCalledTimes(attempts);
       expect(await store.due("2099-01-01")).toHaveLength(1);
     }),
@@ -175,10 +313,10 @@ describe("sendOnThisDay", () => {
   it("keeps a device's day when it registers again", () =>
     withDevice(async ({ db, store }) => {
       const send = mockSend();
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       const sessionToken = issueToken("alice");
       await store.save({ endpoint, p256dh: "p", auth: "a", sessionToken }, null);
-      await sendOnThisDay(db, store, nineAm, send);
+      await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).toHaveBeenCalledTimes(1);
     }));
 });

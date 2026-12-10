@@ -12,3 +12,10 @@ export const isPushServiceEndpoint = (endpoint: string): boolean => {
   const { protocol, hostname, port, username, password } = new URL(endpoint);
   return protocol === "https:" && !port && !username && !password && PUSH_HOSTS.test(hostname);
 };
+
+/**
+ * Whether `endpoint` is Apple's push service (Safari on iOS, iPadOS and macOS).
+ * Safari ignores a notification's `image` and `icon`, so it can't show the photo.
+ */
+export const isApplePushEndpoint = (endpoint: string): boolean =>
+  URL.canParse(endpoint) && /(^|\.)push\.apple\.com$/.test(new URL(endpoint).hostname);
