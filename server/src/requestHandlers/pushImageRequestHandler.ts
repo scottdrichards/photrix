@@ -1,6 +1,10 @@
+import { stat } from "node:fs/promises";
 import type http from "node:http";
+import path from "node:path";
 import { writeJson } from "../common/writeJson.ts";
+import { convertImage } from "../imageProcessing/convertImage.ts";
 import { verifyPushImageUrl } from "../onThisDay/pushImageUrl.ts";
+import type { RenderPushImage } from "../onThisDay/startOnThisDay.ts";
 import { filesEndpointRequestHandler } from "./files/filesRequestHandler.ts";
 
 type Options = Omit<Parameters<typeof filesEndpointRequestHandler>[2], "shareFilter">;
@@ -31,3 +35,19 @@ export const pushImageRequestHandler = async (
   })}`;
   await filesEndpointRequestHandler(req, res, options);
 };
+
+/**
+ * Makes, ahead of time, the same cached JPEG copy the handler above serves, for
+ * the photo in `storageRoot` at `relativePath`. Throws when the photo can't be
+ * rendered, so the sender can skip it rather than push a notification whose
+ * picture won't load.
+ */
+export const renderPushImage =
+  (storageRoot: string): RenderPushImage =>
+  async (relativePath, height) => {
+    const copy = await convertImage(path.join(storageRoot, relativePath), height, {
+      priority: "background",
+      format: "jpeg",
+    });
+    if ((await stat(copy)).size === 0) throw new Error("The rendered copy is empty");
+  };

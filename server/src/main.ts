@@ -64,6 +64,7 @@ import {
   shutdownImageConversionWorkers,
 } from "./imageProcessing/convertImage.ts";
 import { startMcpServer } from "./mcp/mcpServer.ts";
+import { renderPushImage } from "./requestHandlers/pushImageRequestHandler.ts";
 import {
   processThumbnailBackfill,
   readThumbnailBackfillLimits,
@@ -154,7 +155,7 @@ const startServer = async () => {
   });
   logger.info({ mediaRoot, port: config().server.port }, "Server started");
 
-  const stopOnThisDay = startOnThisDay(database, pushSubscriptions);
+  const stopOnThisDay = startOnThisDay(database, pushSubscriptions, renderPushImage(mediaRoot));
 
   // Start the MCP server in-process alongside the main app by default, so AI
   // agents wired to it don't depend on a second process (`npm run mcp`) being

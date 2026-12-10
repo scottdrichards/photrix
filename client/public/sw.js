@@ -62,15 +62,30 @@ self.addEventListener("fetch", (event) => {
 // links to small copies of it: `image`, the large picture (Chrome and Edge on
 // Android and desktop), and `icon`, the thumbnail beside the text (Firefox too).
 // The browser fetches both itself without the app's sign-in token, which is
-// why they are signed. Safari on iOS shows neither, only the app icon; a
-// failed fetch shows the notification without the picture.
+// why they are signed.
+//
+// The notification exists to show the photo, so one without it is not shown.
+// The server makes sure of that: it renders the picture before sending, skips a
+// day it can't, and sends nothing to Safari, which ignores `image`. This guard
+// only covers a payload from somewhere else (an older server, DevTools' "Push"
+// button). Browsers expect every push to show a notification: Chrome may show
+// its own "This site has been updated in the background" instead, and Safari
+// may end the subscription after a few silent pushes. That is the price of
+// "no picture, no notification", and it is never paid while the server sends
+// only pushes that have a picture.
 self.addEventListener("push", (event) => {
-  const data = event.data?.json() ?? {};
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch (error) {
+    console.warn("Photrix: ignoring a push that isn't JSON", error);
+  }
+  if (typeof data.image !== "string" || !data.image) return;
   event.waitUntil(
     self.registration.showNotification("Photrix", {
       body: "Check out this photo from the past on this day",
       icon: data.icon ?? "/icons/icon-192.png",
-      ...(data.image ? { image: data.image } : {}),
+      image: data.image,
       tag: "on-this-day",
       data,
     }),
