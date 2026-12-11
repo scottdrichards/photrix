@@ -28,6 +28,9 @@ const addPhoto = async (
     dateTaken: new Date(dateTaken),
     mimeType: "image/jpeg",
     exifProcessedAt: "2026-01-01T00:00:00.000Z",
+    // Fabricated camera, so these fixtures read as camera photos.
+    cameraMake: "Example",
+    cameraModel: "Model 1",
     ...data,
   });
 };
@@ -99,6 +102,30 @@ describe("pickOnThisDayPhoto", () => {
       await addPhoto(db, "plain.jpg", "2021-03-09T12:00:00Z");
       await addPhoto(db, "trip/best.jpg", "2019-03-09T23:59:59Z", { rating: 4 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/trip/best.jpg");
+    }));
+
+  it("leaves out a saved image: no camera make or model and no named person", () =>
+    withTempDb(async (db) => {
+      const embedding = new Float64Array(128);
+      embedding[0] = 1;
+      const noCamera = { cameraMake: null, cameraModel: null };
+      await addPhoto(db, "flyer.jpg", "2020-03-09T12:00:00Z", { rating: 5, ...noCamera });
+      await addPhoto(db, "model-only.jpg", "2020-03-09T12:00:00Z", { rating: 2, cameraMake: null });
+      await addPhoto(db, "shared.jpg", "2020-03-09T12:00:00Z", { rating: 3, ...noCamera });
+      await addPhoto(db, "unnamed.jpg", "2020-03-09T12:00:00Z", { rating: 4, ...noCamera });
+      for (const path of ["shared.jpg", "unnamed.jpg"]) {
+        await db.faces.saveFaceDetectionResult(path, [
+          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+        ]);
+      }
+      // Faces without a name do not rescue a no-camera image.
+      expect(await pickOnThisDayPhotos(db, "2026-03-09")).toEqual(["/model-only.jpg"]);
+
+      const { clusters } = await db.faceClusters.queryFaceClusters({ filter: {} });
+      await db.faceClusters.renameCluster(clusters[0].id, "Pat Example");
+      // Both faces share one cluster, so both no-camera photos with faces now
+      // count; the flyer has no face and stays out.
+      expect(await pickOnThisDayPhotos(db, "2026-03-09")).toEqual(["/unnamed.jpg"]);
     }));
 
   it("leaves out what the owner hides by default", () =>

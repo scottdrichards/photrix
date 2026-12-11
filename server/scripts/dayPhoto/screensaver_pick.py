@@ -5,7 +5,8 @@ wall-calendar screensaver, reading photrix's local sqlite index directly
 (read-only). Models day_photo_pick.py's schema use.
 
 Each candidate image (mimeType LIKE 'image/%', dateTaken within the window, not
-flagged isScreenCapture) gets
+flagged isScreenCapture, and not a no-camera image without a named person: see
+pick_rules.py) gets
 a weight that is the PRODUCT of three tunable factors, so all three matter:
 
   recency = 1 + REC_STRENGTH * (1 - age_days/window)      # newer heavier
@@ -29,6 +30,9 @@ import os
 import json
 import random
 from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pick_rules import NO_CAMERA_SQL, is_unattributed_saved_image  # noqa: E402
 
 DB_PATH = os.environ.get("PHOTRIX_INDEX_DB", "/home/dev/photrix/server/.cache/index.db")
 TARGET_NAMES = ["Scott", "Sarah", "Alice", "Amelia"]
@@ -70,8 +74,8 @@ def main():
     target_ids = get_target_person_ids(conn)
 
     files = conn.execute(
-        """
-        SELECT folder, fileName, rating, dateTaken
+        f"""
+        SELECT folder, fileName, rating, dateTaken, {NO_CAMERA_SQL} AS noCamera
         FROM files
         WHERE dateTaken >= ? AND dateTaken < ?
           AND mimeType LIKE 'image/%'
@@ -97,6 +101,9 @@ def main():
             for name, pid in target_ids.items():
                 if fr["personId"] == pid:
                     present.add(name)
+
+        if is_unattributed_saved_image(f["noCamera"], len(present)):
+            continue
 
         age_days = (now_ms - f["dateTaken"]) / 86400_000
         age_frac = min(max(age_days / window_days, 0.0), 1.0)
