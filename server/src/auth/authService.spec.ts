@@ -117,6 +117,7 @@ describe("canonical usernames", () => {
     raw.exec("CREATE TABLE auth_sessions (token TEXT PRIMARY KEY, username TEXT, createdAt INTEGER, ip TEXT, lastSeenAt INTEGER)");
     raw.exec("CREATE TABLE api_tokens (token TEXT PRIMARY KEY, username TEXT, name TEXT, createdAt INTEGER, lastUsedAt INTEGER)");
     raw.exec("CREATE TABLE share_links (token TEXT PRIMARY KEY, username TEXT, label TEXT, createdAt INTEGER, revokedAt INTEGER)");
+    raw.exec("CREATE TABLE share_link_selections (token TEXT PRIMARY KEY, paths TEXT)");
     raw.exec("CREATE TABLE webauthn_credentials (credentialId TEXT PRIMARY KEY, username TEXT, publicKey TEXT, counter INTEGER, transports TEXT, name TEXT, createdAt INTEGER)");
     const now = Date.now();
     raw.prepare("INSERT INTO auth_sessions VALUES ('s1','Admin',?,NULL,?)").run(now, now);

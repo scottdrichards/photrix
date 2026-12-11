@@ -4,7 +4,8 @@ import type { PhotoItem } from "../../api";
 import css from "./ShareOptionsModal.module.css";
 import { logFailure } from "../../logFailure";
 import { attempt } from "../../result";
-import { mintShareLink } from "../../api/share";
+import { mintSelectionLink } from "../../api/share";
+import { copyToClipboard } from "../../copyToClipboard";
 import { ShareLinkModal } from "./ShareLinkModal";
 import { fitsOneShare, WEB_SHARE_MAX_FILES } from "./webShareLimits";
 
@@ -149,11 +150,31 @@ const triggerDownload = (url: string, filename: string) => {
   document.body.removeChild(a);
 };
 
+/** "photo", "videos", "items": what a set of files is called in the sheet's wording. */
+const nounFor = (photos: PhotoItem[], count = photos.length): string => {
+  const videos = photos.filter((photo) => photo.mediaType === "video").length;
+  const singular = count === 1;
+  if (photos.length > 0 && videos === photos.length) return singular ? "video" : "videos";
+  if (videos === 0) return singular ? "photo" : "photos";
+  return singular ? "item" : "items";
+};
+
+/** The promise a selection link makes, in the sheet and in the link dialog. */
+const fixedLinkNote = (photos: PhotoItem[], count = photos.length): string =>
+  count === 1
+    ? `Only this ${nounFor(photos, 1)}. Nothing new is ever added to the link.`
+    : `Only these ${count.toLocaleString()} ${nounFor(photos, count)}. Nothing new is ever added to the link.`;
+
 type Props = {
   photos: PhotoItem[];
   mode?: ShareAction;
   onClose: () => void;
   portalRoot?: Element | DocumentFragment | null;
+  /**
+   * Offer "Copy link" to exactly these files. False for a share-link visitor,
+   * who can't mint links of their own but can still send the files.
+   */
+  canLink?: boolean;
 };
 
 export const ShareOptionsModal: React.FC<Props> = ({
@@ -161,11 +182,12 @@ export const ShareOptionsModal: React.FC<Props> = ({
   mode = "share",
   onClose,
   portalRoot,
+  canLink = true,
 }) => {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preparedAction, setPreparedAction] = useState<PreparedAction | null>(null);
-  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; copied: boolean; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const portalTarget = portalRoot ?? document.body;
 
@@ -226,22 +248,30 @@ export const ShareOptionsModal: React.FC<Props> = ({
     }
   };
 
-  // A link to exactly these files, for a selection too big to share as files.
+  // A link to exactly these files: the first choice for a selection, and the
+  // way out when it is too big to share as files. The server keeps the list,
+  // so the URL stays short however many files there are.
   const shareAsLink = async () => {
     setError(null);
     setProgress("Creating link…");
-    const result = await attempt(
-      mintShareLink({ filter: { relativePath: photos.map((photo) => photo.path) } }),
-    );
-    setProgress(null);
+    const result = await attempt(mintSelectionLink(photos.map((photo) => photo.path)));
     if (!result.ok) {
+      setProgress(null);
       logFailure("share.selectionLink.failed", "Could not create a link to the selection")(
         result.error,
       );
-      setError("Couldn't create a link. Try Download instead.");
+      setError("Couldn't create a link. Try sending the files instead.");
       return;
     }
-    setLinkUrl(result.value);
+    // Copy straight away; the link dialog offers Copy again from a fresh tap
+    // in case the browser refuses a copy made after a network round trip.
+    const copied = await attempt(copyToClipboard(result.value.url));
+    setProgress(null);
+    setLink({
+      url: result.value.url,
+      copied: copied.ok && copied.value,
+      count: result.value.count ?? photos.length,
+    });
   };
 
   const handlePreparedAction = async () => {
@@ -459,9 +489,20 @@ export const ShareOptionsModal: React.FC<Props> = ({
     return q.imageDesc;
   };
 
-  if (linkUrl) {
-    return <ShareLinkModal url={linkUrl} copied={false} onClose={onClose} portalRoot={portalRoot} />;
+  if (link) {
+    return (
+      <ShareLinkModal
+        url={link.url}
+        copied={link.copied}
+        onClose={onClose}
+        portalRoot={portalRoot}
+        title={link.count === 1 ? `Link to 1 ${nounFor(photos, 1)}` : `Link to ${link.count.toLocaleString()} ${nounFor(photos, link.count)}`}
+        note={fixedLinkNote(photos, link.count)}
+      />
+    );
   }
+
+  const offersLink = mode === "share" && canLink;
 
   return createPortal(
     <div
@@ -533,6 +574,18 @@ export const ShareOptionsModal: React.FC<Props> = ({
           </div>
         ) : (
           <div className={css.options}>
+            {offersLink && (
+              <>
+                <button
+                  className={`${css.option} ${css.optionPrimary}`}
+                  onClick={() => void shareAsLink()}
+                >
+                  <span className={css.optionLabel}>Copy link</span>
+                  <span className={css.optionDesc}>{fixedLinkNote(photos)}</span>
+                </button>
+                <h4 className={css.sectionLabel}>Send files</h4>
+              </>
+            )}
             {visibleQualities.map((q) => (
               <button
                 key={q.id}

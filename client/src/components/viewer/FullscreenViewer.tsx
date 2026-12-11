@@ -194,6 +194,7 @@ export function FullscreenViewer() {
               photos={[photo]}
               mode={exportMode}
               portalRoot={dialogRef.current}
+              canLink={!READ_ONLY}
               onClose={() => setExportMode(null)}
             />
           )}

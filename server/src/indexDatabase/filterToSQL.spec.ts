@@ -80,6 +80,27 @@ describe("filterToSQL", () => {
     expect(result).toEqual({ where: "1 = 0", params: [] });
   });
 
+  it("matches a list of exact files as (folder, fileName) pairs the path index can answer", () => {
+    const result = filterToSQL({ relativePath: ["/Trip/a.jpg", "b.jpg", "/x/y/z.mov"] });
+
+    expect(result.where).toBe("(folder, fileName) IN (VALUES (?, ?), (?, ?), (?, ?))");
+    expect(result.params).toEqual(["/Trip/", "a.jpg", "/", "b.jpg", "/x/y/", "z.mov"]);
+  });
+
+  it("compiles a selection of thousands of files, past SQLite's expression-depth limit", () => {
+    const raw = new Database(":memory:");
+    raw.exec("CREATE TABLE files (folder TEXT, fileName TEXT)");
+    raw.exec("CREATE UNIQUE INDEX idx_files_path ON files(folder, fileName)");
+    raw.prepare("INSERT INTO files VALUES ('/a/', 'f2500.jpg'), ('/a/', 'other.jpg')").run();
+    const paths = Array.from({ length: 5_000 }, (_, i) => `/a/f${i}.jpg`);
+    const { where, params } = filterToSQL({ relativePath: paths });
+
+    const rows = raw.prepare(`SELECT fileName FROM files WHERE ${where}`).all(...params);
+
+    expect(rows).toEqual([{ fileName: "f2500.jpg" }]);
+    raw.close();
+  });
+
   it("builds glob search with LIKE", () => {
     const result = filterToSQL({ fileName: { glob: "IMG_*.jpg" } });
     expect(result.where).toBe("fileName LIKE ?");

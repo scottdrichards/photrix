@@ -6,6 +6,10 @@ import { StarRating } from "../StarRating";
 import { TagEditor } from "../TagEditor";
 import css from "./SelectionActionBar.module.css";
 import { useMetadataSave } from "../selection/useMetadataSave";
+import { isSharedView } from "../../hooks/useShareFilter";
+
+// A share-link visitor can send the files but can't mint links of their own.
+const SHARED_VIEW = isSharedView();
 
 /**
  * Floating bar shown while items are checked in selection mode. Applies a star
@@ -74,6 +78,7 @@ export function SelectionActionBar() {
         <ShareOptionsModal
           photos={selectedPhotos}
           mode={exportMode}
+          canLink={!SHARED_VIEW}
           onClose={() => setExportMode(null)}
         />
       )}

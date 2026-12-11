@@ -21,7 +21,13 @@ import { SearchModelLoading } from "../search/SearchModelLoading";
 import { TopRailPortal } from "../TopRailPortal";
 import { ViewToggle } from "../ViewToggle";
 import { photoViewTransitionName, runWithViewTransition } from "../viewTransition";
+import { isSelectionShareView } from "../../hooks/useShareFilter";
 import css from "./ThumbnailGrid.module.css";
+
+// A link to chosen photos is a flat set: every file the owner picked, no
+// stacks, no view switcher or sort to reach anything else. Read once, like
+// share mode itself.
+const SELECTION_SHARE = isSelectionShareView();
 
 const PAGE_SIZE = 200;
 /**
@@ -53,7 +59,9 @@ type ThumbnailGridProps = {
 
 const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: ThumbnailGridProps) => {
   const { filter } = useFilter();
-  const { setItems } = useSelectionContext();
+  const { setItems, selectByPath } = useSelectionContext();
+  // A link to one photo opens straight into it, once.
+  const autoOpenedRef = useRef(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{
     items: PhotoItem[];
@@ -194,6 +202,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           pageSize: PAGE_SIZE,
           signal: abortController.signal,
           ...filterOptions,
+          ...(SELECTION_SHARE ? { collapseMomentClusters: false } : {}),
         });
 
     fetchPromise
@@ -253,6 +262,14 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   useEffect(() => {
     setItems(data?.items ?? []);
   }, [data, setItems]);
+
+  useEffect(() => {
+    if (!SELECTION_SHARE || autoOpenedRef.current) return;
+    const only = data?.total === 1 ? data.items[0] : undefined;
+    if (!only) return;
+    autoOpenedRef.current = true;
+    selectByPath(only.path);
+  }, [data, selectByPath]);
 
   useEffect(() => {
     onTotalChange?.(data?.total ?? null, data?.totalIsLowerBound === true);
@@ -334,16 +351,18 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
 
   return (
     <>
-      <TopRailPortal>
-        <ViewToggle view={view} onViewChange={onViewChange} />
-      </TopRailPortal>
+      {!SELECTION_SHARE && (
+        <TopRailPortal>
+          <ViewToggle view={view} onViewChange={onViewChange} />
+        </TopRailPortal>
+      )}
       {/* Feedback #122/#123: used to live in-flow in .statusRow above the
           grid, pushing every tile down whenever it was visible. A user
           comment then found that sharing the view-toggle pill's floating
           dock made the two stack (rather than sit in a row) and broke
           SortControl's clicks outright, so it now gets its own dock,
           pinned to the bottom-right — see SortDockPortal. */}
-      <SortDockPortal>{data && <SortControl />}</SortDockPortal>
+      {!SELECTION_SHARE && <SortDockPortal>{data && <SortControl />}</SortDockPortal>}
       {error ? <h3>{error}</h3> : null}
       {data ? (
         <div className={css.statusRow} aria-live="polite">

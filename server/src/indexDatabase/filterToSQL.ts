@@ -5,7 +5,7 @@ import type {
   Range,
 } from "./indexDatabase.type.ts";
 import { encodeEmbedding } from "./embeddingCodec.ts";
-import { normalizeFolderPath } from "./utils/pathUtils.ts";
+import { normalizeFolderPath, splitPath } from "./utils/pathUtils.ts";
 import { escapeLikeLiteral } from "./utils/sqlUtils.ts";
 import { folderSubtreeSQL } from "./utils/folderSubtreeSQL.ts";
 import { tables } from "./tables.ts";
@@ -462,6 +462,17 @@ const constraintToSQL = (
         return {
           where: allValuesMustMatch,
           params: constraint,
+        };
+      }
+      // A list of exact files (a selection share link is one). Matched as
+      // (folder, fileName) pairs, so the unique path index answers it: the
+      // `(folder || fileName) = ? OR …` chain below scans every row per term,
+      // and past ~1000 terms exceeds SQLite's expression-depth limit.
+      if (fieldName === "relativePath") {
+        const pairs = (constraint as string[]).map(splitPath);
+        return {
+          where: `(folder, fileName) IN (VALUES ${pairs.map(() => "(?, ?)").join(", ")})`,
+          params: pairs.flatMap(({ folder, fileName }) => [folder, fileName]),
         };
       }
       // Multiple string constraints

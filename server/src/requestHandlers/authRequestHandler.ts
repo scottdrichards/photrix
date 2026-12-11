@@ -8,6 +8,7 @@ import {
   getSessionUsername,
   getTokenOwner,
   isShareToken,
+  issueSelectionLink,
   issueShareToken,
   issueToken,
   recordShareLink,
@@ -34,6 +35,7 @@ import { LoginThrottledError, throttleLogin } from "../auth/loginThrottle.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts";
 import { generateShareDescription } from "../shareDescription/generateShareDescription.ts";
+import { selectionLabel } from "../shareDescription/selectionLabel.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { readJsonRequest } from "../common/readBody.ts";
 
@@ -211,6 +213,76 @@ export const authShareTokenHandler = async (
   recordShareLink(owner, shareToken, label);
 
   writeJson(res, 200, { token: shareToken });
+};
+
+/**
+ * The most files one selection link may hold. Each is a bound pair in the
+ * query that enforces the link, and SQLite allows 32,766 parameters.
+ */
+const MAX_SELECTION_LINK_FILES = 5_000;
+
+/**
+ * Mints a selection link: a short id for exactly the given files, stored
+ * server-side. Unlike a filter link it never grows: files added to the library
+ * later are not in it, whatever they look like. Paths the index doesn't have
+ * are dropped; a selection with none left is refused.
+ */
+export const authShareSelectionHandler = async (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  database: Pick<IndexDatabase, "queryFiles">,
+): Promise<void> => {
+  const token = extractToken(
+    req.headers["authorization"],
+    new URL(req.url ?? "/", "http://localhost").searchParams.get("token"),
+  );
+  if (!token || !validateToken(token)) {
+    writeJson(res, 401, { error: "Unauthorized" });
+    return;
+  }
+  // Same rules as a filter link: a share link can't mint another, and every
+  // link has an owner who can list and revoke it.
+  const owner = isShareToken(token) ? null : getTokenOwner(token);
+  if (!owner) {
+    writeJson(res, 403, { error: "Forbidden" });
+    return;
+  }
+
+  const body = await readJsonRequest<{ paths?: unknown }>(req, res);
+  if (!body) return;
+  const { paths } = body;
+  if (
+    !Array.isArray(paths) ||
+    paths.length === 0 ||
+    !paths.every((p): p is string => typeof p === "string" && p.trim().length > 0)
+  ) {
+    writeJson(res, 400, { error: "paths must be a non-empty list of file paths" });
+    return;
+  }
+  const requested = [...new Set(paths)];
+  if (requested.length > MAX_SELECTION_LINK_FILES) {
+    writeJson(res, 400, {
+      error: `A link can hold at most ${MAX_SELECTION_LINK_FILES.toLocaleString("en-US")} files`,
+    });
+    return;
+  }
+
+  const { items } = await database.queryFiles({
+    filter: { relativePath: requested },
+    metadata: ["mimeType", "dateTaken", "created", "locationLatitude", "locationLongitude"],
+    pageSize: requested.length,
+    collapseMomentClusters: false,
+  });
+  if (items.length === 0) {
+    writeJson(res, 400, { error: "None of these files are in the library" });
+    return;
+  }
+
+  // Store the index's own spelling of each path, so enforcement matches it exactly.
+  const stored = items.map((item) => `${item.folder}${item.fileName}`);
+  const label = selectionLabel(items);
+  const linkToken = await issueSelectionLink(owner, stored, label);
+  writeJson(res, 200, { token: linkToken, label, count: stored.length });
 };
 
 // --- Passkey endpoints ---

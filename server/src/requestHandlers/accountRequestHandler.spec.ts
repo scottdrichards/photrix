@@ -17,6 +17,7 @@ const makeTestDb = (raw = new Database(":memory:")): AsyncSqlite => {
   raw.exec(
     "CREATE TABLE share_links (token TEXT PRIMARY KEY, username TEXT, label TEXT, createdAt INTEGER, revokedAt INTEGER)",
   );
+  raw.exec("CREATE TABLE share_link_selections (token TEXT PRIMARY KEY, paths TEXT)");
   raw.exec(
     "CREATE TABLE auth_sessions (token TEXT PRIMARY KEY, username TEXT, createdAt INTEGER, ip TEXT, lastSeenAt INTEGER)",
   );

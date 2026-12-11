@@ -216,6 +216,12 @@ export type ShareScope<TFilter = unknown> = {
    * uncompilable scope can never widen into the whole library.
    */
   wholeLibrary?: boolean;
+  /**
+   * A selection link: `filter` is exactly the files the owner picked, stored
+   * server-side under the link's id. Set by the server only, never accepted
+   * from a client. Nothing added to the library later ever enters it.
+   */
+  selection?: boolean;
   /** Human-readable label embedded for link-preview generation. */
   description?: string;
 };

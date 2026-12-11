@@ -19,7 +19,9 @@ import { FilterProvider, useFilter } from "./components/filter/FilterContext";
 import { SelectionProvider, useSelectionContext } from "./components/selection/SelectionContext";
 import { usePageTitle } from "./hooks/usePageTitle";
 import { setSelectionBadge, setViewerThemeColor } from "./appChrome";
-import { isSharedView } from "./hooks/useShareFilter";
+import { isSelectionShareView, isSharedView } from "./hooks/useShareFilter";
+import { fetchShareInfo } from "./api/share";
+import { attempt } from "./result";
 import {
   applyTheme,
   getStoredThemeOverride,
@@ -49,6 +51,8 @@ extractUrlToken();
 const NEAR_TOP_THRESHOLD_PX = 24;
 
 const sharedView = isSharedView();
+// A link to chosen photos rather than to a view: a flat set with no browsing.
+const selectionShare = isSelectionShareView();
 // Whether a real account session exists underneath this share view — read before
 // any request can disturb it, same as sharedView.
 const ownsAccountSession = hasAccountSession();
@@ -98,6 +102,25 @@ const AppContent = ({ theme, followsSystem, onThemeToggle }: AppContentProps) =>
     if (view !== "library") setResultCount(null);
   }, [view]);
 
+  // A selection link's title ("12 photos · Jun 12 – 14, 2024"), made by the
+  // server when the link was created.
+  const [shareLabel, setShareLabel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectionShare) return;
+    const abort = new AbortController();
+    void attempt(fetchShareInfo(abort.signal)).then((info) => {
+      if (info.ok) setShareLabel(info.value.label);
+      else if (!abort.signal.aborted) {
+        logFailure("share.info.failed", "Could not read the share link's title")(info.error);
+      }
+    });
+    return () => abort.abort();
+  }, []);
+  // Declared after usePageTitle's effects, so it has the last word on the tab title.
+  useEffect(() => {
+    if (shareLabel) document.title = `${shareLabel} – Photrix`;
+  }, [shareLabel, resultCount, filter]);
+
   useEffect(() => {
     if (sharedView) return;
     void probeVideoPlaybackProfile();
@@ -141,6 +164,8 @@ const AppContent = ({ theme, followsSystem, onThemeToggle }: AppContentProps) =>
         <div className={cx(css.topRail, isStatusOpen ? css.topRailStatusOpen : undefined)}>
           <AppHeader
             sharedView={sharedView}
+            selectionShare={selectionShare}
+            shareLabel={shareLabel}
             ownsAccountSession={ownsAccountSession}
             viewDescription={viewDescription}
             resultCount={resultCount}

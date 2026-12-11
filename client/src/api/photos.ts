@@ -79,6 +79,7 @@ export const fetchPhotos = async ({
   lensFilter,
   expandToFolder,
   sortBy,
+  collapseMomentClusters,
 }: FetchPhotosOptions = {}): Promise<FetchPhotosResult> => {
   const params = new URLSearchParams();
   params.set("metadata", Array.from(metadata).join(","));
@@ -87,6 +88,7 @@ export const fetchPhotos = async ({
   if (includeSubfolders) params.set("includeSubfolders", "true");
   if (expandToFolder) params.set("expandToFolder", "true");
   if (sortBy) params.set("sort", serializeSort(sortBy));
+  if (collapseMomentClusters === false) params.set("collapseMomentClusters", "false");
 
   const filterParam = filtersToParam(buildFilters({
     ratingFilter,

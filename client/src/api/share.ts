@@ -34,14 +34,46 @@ export const fetchShareScopeCount = async (
 
 export type { ShareScope };
 
-/** Mint a share link for `shareScope` and return its URL. */
-export const mintShareLink = async (shareScope: unknown): Promise<string> => {
-  const res = await fetch("/api/auth/share-token", {
+export type SelectionLink = {
+  url: string;
+  /** "12 photos · Jun 12 – 14, 2024 · Los Angeles", made by the server without a model. */
+  label: string;
+  /** How many of the paths the server found and put in the link. */
+  count: number;
+};
+
+/**
+ * Mint a link to exactly these files. The server stores the list and the URL
+ * carries only a short id, so the link is the same length for 1 file or 1,000,
+ * and nothing added to the library later ever appears in it.
+ */
+export const mintSelectionLink = async (paths: string[]): Promise<SelectionLink> => {
+  const res = await fetch("/api/auth/share-selection", {
     method: "POST",
     headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify(shareScope),
+    body: JSON.stringify({ paths }),
   });
-  if (!res.ok) throw new Error("Failed to issue share token");
-  const { token } = (await res.json()) as { token: string };
-  return buildShareUrl(token);
+  if (!res.ok) throw new Error("Failed to create a selection link");
+  const { token, label, count } = (await res.json()) as {
+    token: string;
+    label: string;
+    count: number;
+  };
+  return { url: buildShareUrl(token), label, count };
+};
+
+export type ShareInfo = {
+  /** `null` for a signed-in owner, who holds no share link. */
+  kind: "selection" | "view" | null;
+  label: string | null;
+};
+
+/** What kind of share link this page was opened from, and its title. */
+export const fetchShareInfo = async (signal?: AbortSignal): Promise<ShareInfo> => {
+  const res = await fetch("/api/share-info", {
+    headers: getAuthHeaders(),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) throw new Error("Failed to read the share link");
+  return (await res.json()) as ShareInfo;
 };

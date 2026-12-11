@@ -5,12 +5,17 @@ import { Filter } from "./components/filter/Filter";
 import { SearchBar } from "./components/search/SearchBar";
 import { Wordmark } from "./components/Wordmark";
 import { ShareButton } from "./ShareButton";
+import { DownloadAllButton } from "./DownloadAllButton";
 import type { Theme } from "./theme";
 
 const numberFormatter = new Intl.NumberFormat();
 
 type AppHeaderProps = {
   sharedView: boolean;
+  /** Opened from a link to chosen photos: no search, filters or re-sharing. */
+  selectionShare?: boolean;
+  /** That link's title, once known. */
+  shareLabel?: string | null;
   /** A signed-in owner is viewing their own share link. */
   ownsAccountSession: boolean;
   viewDescription: string | null;
@@ -27,6 +32,8 @@ type AppHeaderProps = {
 /** The brand row (title, tagline, actions) and the search row under it. */
 export const AppHeader = ({
   sharedView,
+  selectionShare = false,
+  shareLabel = null,
   ownsAccountSession,
   viewDescription,
   resultCount,
@@ -44,7 +51,14 @@ export const AppHeader = ({
         {sharedView ? <Wordmark /> : <a className={css.homeLink} href="/"><Wordmark /></a>}
       </h2>
       <small>
-        {sharedView ? (
+        {selectionShare ? (
+          <span data-testid="share-title">
+            {shareLabel ??
+              (resultCount != null
+                ? `${numberFormatter.format(resultCount)} shared photo${resultCount === 1 ? "" : "s"}`
+                : "Shared photos")}
+          </span>
+        ) : sharedView ? (
           "Shared view"
         ) : viewDescription ? (
           // Feedback #85/#103: fold the current view's generated
@@ -91,7 +105,11 @@ export const AppHeader = ({
           className={css.headerThemeToggle}
         />
       )}
-      <ShareButton />
+      {selectionShare ? (
+        <DownloadAllButton total={resultCount} labelClassName={css.btnLabel} />
+      ) : (
+        <ShareButton />
+      )}
       {/* Global entry point, deliberately rendered in every view
           including a shared link — the previous entry point was a
           Ctrl/Cmd+P keyboard shortcut explicitly disabled in shared
@@ -139,11 +157,13 @@ export const AppHeader = ({
 
     {/* Search and filters get their own row at every width, so the
         brand/utility row above never has to wrap around them. */}
-    <div className={css.searchRow}>
-      <SearchBar />
-      <div className={css.filterSlot}>
-        <Filter />
+    {!selectionShare && (
+      <div className={css.searchRow}>
+        <SearchBar />
+        <div className={css.filterSlot}>
+          <Filter />
+        </div>
       </div>
-    </div>
+    )}
   </header>
 );
