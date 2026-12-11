@@ -16,6 +16,7 @@ import { createCoverageReporter } from "./requestHandlers/analysisCoverage.ts";
 import {
   authLoginHandler,
   authLogoutHandler,
+  authShareSelectionHandler,
   authShareTokenHandler,
   passkeyAuthenticationOptionsHandler,
   passkeyAuthenticationVerifyHandler,
@@ -143,6 +144,13 @@ export const createRoutes = ({
       shareLink: "allowed",
       handle: ({ req, res }) => authShareTokenHandler(req, res, database),
     },
+    // A link to exactly the posted files; see authShareSelectionHandler.
+    {
+      method: "POST",
+      path: "/api/auth/share-selection",
+      shareLink: "allowed",
+      handle: ({ req, res }) => authShareSelectionHandler(req, res, database),
+    },
     {
       method: "POST",
       path: "/api/auth/passkey/registration-options",
@@ -180,6 +188,20 @@ export const createRoutes = ({
       path: "/api/push*",
       shareLink: "forbidden",
       handle: ({ req, res }) => pushRequestHandler(req, res, pushSubscriptions),
+    },
+
+    // What kind of share link the caller holds, so a recipient's page can lay
+    // itself out: a fixed selection or a live view. Reveals only the link's
+    // own label; a signed-in session gets `{ kind: null }`.
+    {
+      method: "GET",
+      path: "/api/share-info",
+      shareLink: "allowed",
+      handle: ({ res, shareScope }) =>
+        writeJson(res, 200, {
+          kind: shareScope ? (shareScope.selection ? "selection" : "view") : null,
+          label: shareScope?.description ?? null,
+        }),
     },
 
     // --- Health, status and diagnostics ---

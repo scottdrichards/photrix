@@ -186,3 +186,16 @@
   justify-content: center;
   margin-block-start: var(--space-xs);
 }
+
+.optionPrimary {
+  border-color: var(--brand);
+}
+
+.sectionLabel {
+  margin: var(--space-s) 0 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--fg2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

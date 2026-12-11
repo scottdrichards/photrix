@@ -625,6 +625,17 @@ export const tables = {
     ],
     compositeIndexes: [],
   },
+  // The files a selection link grants, one row per link (its share_links token).
+  // A selection link is fixed: it sees exactly these paths and nothing added
+  // later, unlike a filter link, whose scope is re-evaluated on every request.
+  // `paths` is a JSON array of relativePaths. Revoking goes through share_links.
+  share_link_selections: {
+    columns: [
+      { name: "token", type: "TEXT", isPrimaryKey: true },
+      { name: "paths", type: "TEXT" },
+    ],
+    compositeIndexes: [],
+  },
   /**
    * Single-user key/value app settings (feedback #95's default exclusion
    * filter and future preferences). One row per key; `value` is a JSON

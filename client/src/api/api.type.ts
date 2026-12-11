@@ -230,6 +230,11 @@ export interface FetchPhotosOptions {
   expandToFolder?: boolean;
   /** Result ordering; omit for the server default (newest first). */
   sortBy?: SortOption;
+  /**
+   * False lists every burst member as its own tile instead of one stack. A
+   * link to chosen photos shows each one the owner picked.
+   */
+  collapseMomentClusters?: boolean;
 }
 
 export type FetchFoldersOptions = Omit<

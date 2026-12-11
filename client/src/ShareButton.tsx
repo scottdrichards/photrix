@@ -4,7 +4,9 @@ import css from "./App.module.css";
 import { buildShareScope, fetchShareScopeCount, LARGE_SHARE_THRESHOLD } from "./api";
 import { LargeShareWarningModal } from "./components/share/LargeShareWarningModal";
 import { ShareLinkModal } from "./components/share/ShareLinkModal";
+import { ShareOptionsModal } from "./components/share/ShareOptionsModal";
 import { useFilter } from "./components/filter/FilterContext";
+import { useSelectionContext } from "./components/selection/SelectionContext";
 import { getAuthHeaders } from "./auth";
 import { copyToClipboard } from "./copyToClipboard";
 import { buildShareUrl } from "./hooks/useShareFilter";
@@ -17,6 +19,12 @@ const SHARE_FAILED_MESSAGE_MS = 4_000;
 
 export const ShareButton = () => {
   const { filter } = useFilter();
+  const { selectionMode, checkedPaths, items } = useSelectionContext();
+  // With photos checked, Share means those photos (a fixed link, or the files);
+  // with none, it means the view, as a live link.
+  const [selectionSheetOpen, setSelectionSheetOpen] = useState(false);
+  const checkedPhotos =
+    selectionMode && checkedPaths.size > 0 ? items.filter((item) => checkedPaths.has(item.path)) : [];
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [modal, setModal] = useState<ShareModalState>(null);
@@ -57,6 +65,10 @@ export const ShareButton = () => {
 
   const handleShare = async () => {
     if (loading) return;
+    if (checkedPhotos.length > 0) {
+      setSelectionSheetOpen(true);
+      return;
+    }
     setLoading(true);
     try {
 
@@ -111,7 +123,13 @@ export const ShareButton = () => {
   return (
     <>
       <button
-        title={isUnscoped ? "Share your whole library" : "Share current view"}
+        title={
+          checkedPhotos.length > 0
+            ? "Share selected"
+            : isUnscoped
+              ? "Share your whole library"
+              : "Share current view"
+        }
         className="btn btn-subtle"
         onClick={() => void handleShare()}
         disabled={loading}
@@ -129,6 +147,10 @@ export const ShareButton = () => {
           onConfirm={() => void confirmLarge()}
           onCancel={() => setPendingLarge(null)}
         />
+      )}
+
+      {selectionSheetOpen && checkedPhotos.length > 0 && (
+        <ShareOptionsModal photos={checkedPhotos} onClose={() => setSelectionSheetOpen(false)} />
       )}
 
       {modal && (

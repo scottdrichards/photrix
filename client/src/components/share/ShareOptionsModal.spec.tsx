@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PhotoItem } from "../../api";
 import { ShareOptionsModal } from "./ShareOptionsModal";
 
@@ -325,7 +325,7 @@ describe("ShareOptionsModal", () => {
       const fetchMock = vi.fn((url: string) =>
         Promise.resolve({
           ok: true,
-          json: async () => ({ token: "tok123" }),
+          json: async () => ({ token: "photrix-sel-v1.tok123", label: "12 photos", count: 12 }),
           blob: async () => new Blob(["image"], { type: "image/jpeg" }),
           url,
         } as unknown as Response),
@@ -341,11 +341,12 @@ describe("ShareOptionsModal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Share link" }));
 
       expect(await screen.findByDisplayValue(/tok123/)).toBeInTheDocument();
+      expect(screen.getByText(/Only these 12 photos/)).toBeInTheDocument();
       expect(shareMock).not.toHaveBeenCalled();
       const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-      expect(url).toBe("/api/auth/share-token");
-      const scope = JSON.parse(String(init.body)) as { filter: { relativePath: string[] } };
-      expect(scope.filter.relativePath).toEqual(manyPhotos(12).map((photo) => photo.path));
+      expect(url).toBe("/api/auth/share-selection");
+      const body = JSON.parse(String(init.body)) as { paths: string[] };
+      expect(body.paths).toEqual(manyPhotos(12).map((photo) => photo.path));
     });
 
     it("downloads instead when asked, straight from each file's URL", async () => {
@@ -407,6 +408,50 @@ describe("ShareOptionsModal", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Share link" }));
 
       expect(await screen.findByText(/Couldn't create a link/)).toBeInTheDocument();
+    });
+  });
+
+  describe("a link to the selection", () => {
+    it("is offered first, above sending the files, and says it is fixed", () => {
+      render(<ShareOptionsModal photos={[createPhoto(), createPhoto({ path: "a/2.heic" })]} onClose={vi.fn()} />);
+
+      const buttons = screen.getAllByRole("button");
+      expect(buttons[0]).toHaveTextContent(/^Copy link/);
+      expect(buttons[0]).toHaveTextContent("Only these 2 photos. Nothing new is ever added to the link.");
+      expect(screen.getByRole("heading", { name: "Send files" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Original/ })).toBeInTheDocument();
+    });
+
+    it("mints a short link to exactly these files and opens the link dialog", async () => {
+      const fetchMock = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: async () => ({ token: "photrix-sel-v1.abc", label: "1 photo · Jun 12, 2024", count: 1 }),
+        } as unknown as Response),
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      render(<ShareOptionsModal photos={[createPhoto()]} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Copy link/ }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Link to 1 photo" });
+      expect(within(dialog).getByDisplayValue(/token=photrix-sel-v1\.abc/)).toBeInTheDocument();
+      expect(screen.getByText("Only this photo. Nothing new is ever added to the link.")).toBeInTheDocument();
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/auth/share-selection");
+      expect(JSON.parse(String(init.body))).toEqual({ paths: ["a/1.heic"] });
+    });
+
+    it("isn't offered to a share-link visitor, nor when downloading", () => {
+      const { unmount } = render(
+        <ShareOptionsModal photos={[createPhoto()]} canLink={false} onClose={vi.fn()} />,
+      );
+      expect(screen.queryByRole("button", { name: /^Copy link/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Send files" })).not.toBeInTheDocument();
+      unmount();
+
+      render(<ShareOptionsModal photos={[createPhoto()]} mode="download" onClose={vi.fn()} />);
+      expect(screen.queryByRole("button", { name: /^Copy link/ })).not.toBeInTheDocument();
     });
   });
 

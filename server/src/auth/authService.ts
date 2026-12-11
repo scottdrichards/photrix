@@ -85,6 +85,15 @@ const apiTokens = new Map<string, ApiTokenData>();
 const revokedShareTokens = new Set<string>();
 const SHARE_TOKEN_PREFIX = "photrix-share-v1";
 
+// A selection link: a short random id whose files live in the database
+// (share_link_selections), not in the URL. A filter link encrypts its whole
+// scope into the token, so a link to N chosen files grew with N. The id is all
+// the URL carries; the list is loaded into memory at startup and on minting, so
+// checking a request costs no query. Revoking drops it from the map.
+const SELECTION_TOKEN_PREFIX = "photrix-sel-v1";
+type SelectionLink = { paths: string[]; label: string };
+const selectionLinks = new Map<string, SelectionLink>();
+
 let db: AsyncSqlite | null = null;
 
 const USERNAME_TABLES = [
@@ -162,6 +171,27 @@ export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
   );
   for (const row of revokedRows) {
     revokedShareTokens.add(tokenDigest(row.token));
+  }
+
+  // Live selection links. A revoked one is never loaded, so it can't come back.
+  const selectionRows = await db.all<{ token: string; paths: string; label: string | null }>(
+    `SELECT s.token, s.paths, l.label FROM share_link_selections s
+       JOIN share_links l ON l.token = s.token
+      WHERE l.revokedAt IS NULL`,
+  );
+  selectionLinks.clear();
+  for (const row of selectionRows) {
+    const paths = parseSelectionPaths(row.paths);
+    if (paths.length > 0) selectionLinks.set(row.token, { paths, label: row.label ?? "" });
+  }
+};
+
+const parseSelectionPaths = (raw: string): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
   }
 };
 
@@ -249,10 +279,62 @@ export const issueShareToken = (shareScope: ShareScope<unknown>): string => {
   ].join(".");
 };
 
-export const getShareScope = (token: string): ShareScope<unknown> | null =>
-  decodeShareScopePayload(token);
+const isSelectionToken = (token: string): boolean =>
+  token.startsWith(`${SELECTION_TOKEN_PREFIX}.`);
 
-export const isShareToken = (token: string): boolean => isStatelessShareToken(token);
+/**
+ * Mints a selection link: a fixed list of files, stored server-side under a
+ * short random id. Persisted before it is returned, because unlike a stateless
+ * filter token the row *is* the link: a link whose row failed to write would
+ * work until the next restart and then silently die.
+ */
+export const issueSelectionLink = async (
+  username: string,
+  paths: string[],
+  label: string,
+): Promise<string> => {
+  const token = `${SELECTION_TOKEN_PREFIX}.${randomBytes(16).toString("base64url")}`;
+  const owner = canonicalUsername(username);
+  if (db) {
+    await db.run("INSERT INTO share_link_selections (token, paths) VALUES (?, ?)", [
+      token,
+      JSON.stringify(paths),
+    ]);
+    await db.run(
+      "INSERT INTO share_links (token, username, label, createdAt, revokedAt) VALUES (?, ?, ?, ?, NULL)",
+      [token, owner, label, Date.now()],
+    );
+  }
+  selectionLinks.set(token, { paths: [...paths], label });
+  return token;
+};
+
+/**
+ * What a share token may see, or null when it isn't a live share token.
+ * A selection link resolves to exactly its stored files (`selection: true`);
+ * a filter link decodes its encrypted scope.
+ */
+export const getShareScope = (token: string): ShareScope<unknown> | null => {
+  if (isSelectionToken(token)) {
+    if (revokedShareTokens.has(tokenDigest(token))) return null;
+    const link = selectionLinks.get(token);
+    if (!link) return null;
+    return {
+      filter: { relativePath: link.paths },
+      selection: true,
+      ...(link.label ? { description: link.label } : {}),
+    };
+  }
+  return decodeShareScopePayload(token);
+};
+
+export const isShareToken = (token: string): boolean =>
+  isStatelessShareToken(token) || isSelectionToken(token);
+
+const forgetRevokedShareToken = (token: string): void => {
+  revokedShareTokens.add(tokenDigest(token));
+  selectionLinks.delete(token);
+};
 
 export const validateCredentials = async (
   username: string,
@@ -319,7 +401,7 @@ export const validateToken = (token: string): boolean => {
     touchApiToken(token);
     return true;
   }
-  return decodeShareScopePayload(token) !== null;
+  return getShareScope(token) !== null;
 };
 
 // Resolves the username for an *interactive* login session only — API tokens and
@@ -433,7 +515,7 @@ export const revokeShareLink = async (
   token: string,
 ): Promise<boolean> => {
   if (!db) {
-    revokedShareTokens.add(tokenDigest(token));
+    forgetRevokedShareToken(token);
     return true;
   }
   const rows = await db.all<{ token: string }>(
@@ -446,7 +528,7 @@ export const revokeShareLink = async (
     token,
     username,
   ]);
-  revokedShareTokens.add(tokenDigest(token));
+  forgetRevokedShareToken(token);
   return true;
 };
 
@@ -462,7 +544,7 @@ export const revokeAllShareLinksForUser = async (username: string): Promise<numb
     [now, username],
   );
   for (const row of active) {
-    revokedShareTokens.add(tokenDigest(row.token));
+    forgetRevokedShareToken(row.token);
   }
   return active.length;
 };
@@ -519,7 +601,7 @@ export const revokeToken = async (token: string): Promise<void> => {
   sessionLastTouched.delete(token);
   // Held in memory only: a share token revoked here is live again after a
   // restart. (Share links are revoked durably through revokeShareLink.)
-  if (isStatelessShareToken(token)) {
+  if (isShareToken(token)) {
     revokedShareTokens.add(tokenDigest(token));
   }
 };
