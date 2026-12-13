@@ -23,7 +23,11 @@
 }
 
 /* Fill and outline are stacked: the fill is the saved rating, the outline is
-   the hover/keyboard preview. Hover never changes the fill. */
+   the hover/keyboard preview. Hover never changes the fill.
+   Deliberately no :hover or plain :focus rules: mobile browsers keep both on
+   the last-tapped star, so they would light it up on the next photo. The
+   preview is driven by data-preview, which only non-touch pointers and
+   keyboard focus set. */
 .glyph {
   position: relative;
   display: inline-block;

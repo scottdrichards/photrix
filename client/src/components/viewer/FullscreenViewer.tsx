@@ -372,6 +372,9 @@ export function FullscreenViewer() {
                 // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
                 <div className={css.taggingBar} onClick={(e) => e.stopPropagation()}>
                   <StarRating
+                    // One instance per photo: preview/focus state from the last
+                    // photo (e.g. the star just tapped) must not carry over.
+                    key={photo.path}
                     value={currentRating}
                     onChange={(rating) => persistTagging({ rating })}
                     label="Star rating"
