@@ -713,6 +713,31 @@ describe("FullscreenViewer", () => {
     expect(setSelected).toHaveBeenCalledWith(null);
   });
 
+  it("starts each photo with a fresh star rating, no preview carried over", () => {
+    const items = [
+      createPhoto({ path: "a/0.jpg", name: "0.jpg" }),
+      createPhoto({ path: "a/1.jpg", name: "1.jpg" }),
+    ];
+    const selection = (selected: PhotoItem) => ({
+      items,
+      selected,
+      selectionMode: false,
+      setSelected: vi.fn(),
+      selectNext: vi.fn(),
+      selectPrevious: vi.fn(),
+    });
+    useSelectionContextMock.mockReturnValue(selection(items[0]));
+    const { rerender } = render(<FullscreenViewer />);
+
+    const star3 = () => screen.getByRole("button", { name: "3 stars" });
+    fireEvent.pointerEnter(star3(), { pointerType: "mouse" });
+    expect(star3()).toHaveAttribute("data-preview");
+
+    useSelectionContextMock.mockReturnValue(selection(items[1]));
+    rerender(<FullscreenViewer />);
+    expect(star3()).not.toHaveAttribute("data-preview");
+  });
+
   it("handles swipe gestures for next and previous", () => {
     const selectNext = vi.fn();
     const selectPrevious = vi.fn();
