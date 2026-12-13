@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PhotoItem } from "../../api";
+import { buildViewerImageUrl, pickViewerHeight } from "../../api/photoItem";
 import { formatProgressLabel, useProgressiveImageFetch } from "./useProgressiveImageFetch";
 import { Spinner } from "../../Spinner";
 import type { EditStyle } from "./photoEdit/editAdj";
@@ -34,10 +35,34 @@ const readAspect = (item: PhotoItem | null | undefined): number => {
   return 1;
 };
 
-// Neighbours only need to look right during the swipe, so use the mid-size
-// preview (or the poster thumbnail for videos) rather than the full asset.
-const neighborSrc = (item: PhotoItem): string =>
-  item.mediaType === "video" ? item.thumbnailUrl : item.previewUrl;
+/**
+ * The photo at the size this screen shows it, from the window and the photo's
+ * own proportions: on a phone 1080 or 1440 px rather than 2160 (see
+ * pickViewerHeight). Measured from the window, not the pane, so opening the
+ * info panel doesn't re-fetch the photo at another size.
+ */
+const viewerUrlFor = (item: PhotoItem): string => {
+  const aspect = readAspect(item);
+  const fitW = Math.min(window.innerWidth, window.innerHeight * aspect);
+  const longEdge = Math.max(fitW, fitW / aspect);
+  return buildViewerImageUrl(item, pickViewerHeight(longEdge, window.devicePixelRatio || 1));
+};
+
+// Viewer-size URLs a neighbour pane has finished loading. The underlay paints
+// one of these under the photo a swipe lands on, rather than dropping to the
+// blurrier grid thumbnail. Only URLs known to be loaded: an underlay layer
+// that is still downloading is a second request and a second decode.
+const loadedViewerUrls = new Set<string>();
+const rememberLoaded = (url: string) => {
+  if (loadedViewerUrls.size > 200) loadedViewerUrls.clear();
+  loadedViewerUrls.add(url);
+};
+
+// Neighbours only need to look right during the swipe. Until the open photo
+// has shown they get the grid thumbnail, which is already loaded, so they
+// don't compete with it for the link or the server's conversion slots.
+const neighborSrc = (item: PhotoItem, openPhotoShown: boolean): string =>
+  item.mediaType === "video" || !openPhotoShown ? item.thumbnailUrl : viewerUrlFor(item);
 
 type GestureMode = "idle" | "swipe" | "pan" | "pinch";
 
@@ -140,7 +165,15 @@ export function SwipePhotoViewer({
   // a stable object URL — it must NOT be swapped back to the plain remote URL
   // afterwards, or the browser would silently re-fetch the same image a
   // second time right after finishing the first.
-  const fullImageFetch = useProgressiveImageFetch(photo.fullUrl);
+  //
+  // Fetched at the size this screen needs (viewerUrlFor), not the 2160 px
+  // `fullUrl`: on a phone that was 2-4x the bytes and decoded pixels.
+  const viewerUrl = useMemo(() => viewerUrlFor(photo), [photo]);
+  const fullImageFetch = useProgressiveImageFetch(viewerUrl);
+  // Zooming in wants more pixels than the screen-sized image has, so the
+  // 2160 px image is layered over it once the user zooms, and kept for this photo.
+  const [hiResWanted, setHiResWanted] = useState(false);
+  const [hiResShown, setHiResShown] = useState(false);
 
   // Reset all interaction state whenever the centre photo changes.
   useEffect(() => {
@@ -152,7 +185,15 @@ export function SwipePhotoViewer({
     gesture.current.mode = "idle";
     pendingCommit.current = null;
     setUnderlayRetired(false);
+    setHiResWanted(false);
+    setHiResShown(false);
   }, [photo.path]);
+
+  useEffect(() => {
+    if (zoom.scale > 1.05) setHiResWanted(true);
+  }, [zoom.scale]);
+  const hiResUrl =
+    hiResWanted && fullImageLoaded && photo.fullUrl !== viewerUrl ? photo.fullUrl : undefined;
 
   useEffect(() => {
     if (!fullImageLoaded) {
@@ -413,9 +454,11 @@ export function SwipePhotoViewer({
     <div className={css.pane} key={key} data-role="pane">
       {item && pane.w > 0 && (
         <img
-          src={neighborSrc(item)}
+          src={neighborSrc(item, fullImageLoaded)}
           alt=""
           aria-hidden="true"
+          decoding="async"
+          onLoad={(e) => rememberLoaded(e.currentTarget.currentSrc || e.currentTarget.src)}
           className={css.neighborImage}
           style={{ width: fit(readAspect(item)).w, height: fit(readAspect(item)).h }}
           draggable={false}
@@ -443,11 +486,18 @@ export function SwipePhotoViewer({
               className={css.thumb}
               aria-hidden="true"
               style={{
-                // The mid-size preview over the grid thumbnail: whichever is
-                // already cached shows. The swipe neighbours render that same
-                // preview, so stepping to the next photo doesn't drop to the
-                // blurrier grid thumbnail first.
-                backgroundImage: `url("${photo.previewUrl}"), url("${photo.thumbnailUrl}")`,
+                // What the grid already loaded: the 320 px tile over the micro
+                // one, under the viewer-size image when a swipe neighbour has
+                // loaded it. Never a layer still to be downloaded: that was the
+                // 2160 px image fetched and decoded a second time on open.
+                backgroundImage: [
+                  loadedViewerUrls.has(viewerUrl) ? viewerUrl : null,
+                  photo.thumbnailUrl,
+                  photo.microThumbnailUrl,
+                ]
+                  .filter((url): url is string => Boolean(url))
+                  .map((url) => `url("${url}")`)
+                  .join(", "),
                 opacity: underlayRetired ? 0 : 1,
               }}
             />
@@ -456,6 +506,7 @@ export function SwipePhotoViewer({
               alt={photo.name}
               data-role="image"
               className={css.image}
+              decoding="async"
               draggable={false}
               onTransitionEnd={(e) => {
                 if (e.propertyName === "opacity" && fullImageLoaded) setUnderlayRetired(true);
@@ -481,6 +532,31 @@ export function SwipePhotoViewer({
                 ...(editStyle?.clipPath ? { clipPath: editStyle.clipPath } : {}),
               }}
             />
+            {hiResUrl && (
+              <img
+                src={hiResUrl}
+                alt=""
+                aria-hidden="true"
+                className={css.hiResImage}
+                decoding="async"
+                draggable={false}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  const show = () => {
+                    if (img.isConnected) setHiResShown(true);
+                  };
+                  if (typeof img.decode === "function") img.decode().then(show, show);
+                  else show();
+                }}
+                style={{
+                  opacity: hiResShown ? 1 : 0,
+                  transition: `opacity ${IMAGE_FADE_MS}ms ease-out`,
+                  ...(editStyle?.filter ? { filter: editStyle.filter } : {}),
+                  ...(editStyle?.transform ? { transform: editStyle.transform } : {}),
+                  ...(editStyle?.clipPath ? { clipPath: editStyle.clipPath } : {}),
+                }}
+              />
+            )}
             {!fullImageLoaded && (
               // Feedback: a slow-loading photo used to sit as a plain gray box
               // with no indication anything was happening. Shows as soon as the

@@ -1,13 +1,6 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useState, ReactNode, useEffect, useRef } from "react";
 import type { PhotoItem } from "../../api";
-import { runWithViewTransition } from "../viewTransition";
+import { photoViewTransitionName, runWithViewTransition } from "../viewTransition";
 
 export type PhotoMetadataOverride = {
   rating?: number | null;
@@ -110,8 +103,18 @@ export const SelectionProvider = ({ children }: { children: ReactNode }) => {
   // shared element expanding/collapsing into place instead of a hard cut —
   // see components/viewTransition.ts and FullscreenViewer's use of the same
   // per-photo name on its media element.
+  // Only the photo being opened or closed takes part in the transition (see
+  // runWithViewTransition): on close that is the one still selected.
+  const selectedPathRef = useRef(selectedPath);
+  useEffect(() => {
+    selectedPathRef.current = selectedPath;
+  }, [selectedPath]);
   const setSelected = useCallback((photo: PhotoItem | null) => {
-    runWithViewTransition(() => setSelectedPath(photo?.path ?? null));
+    const morphing = photo?.path ?? selectedPathRef.current;
+    runWithViewTransition(
+      () => setSelectedPath(photo?.path ?? null),
+      morphing ? photoViewTransitionName(morphing) : undefined,
+    );
   }, []);
 
   const selectByPath = useCallback((path: string | null, item?: PhotoItem) => {

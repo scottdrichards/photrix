@@ -6,7 +6,6 @@ import { syncDialogOpenState } from "../syncDialogOpenState";
 /** What opening the viewer does to the page around it: the dialog, scrolling, the grid behind, the next photos. */
 export const useViewerChrome = (
   photo: PhotoItem | null,
-  items: PhotoItem[],
   dialogRef: RefObject<HTMLDialogElement | null>,
 ) => {
   // While the viewer is open, the grid behind it must not keep animating a
@@ -22,25 +21,10 @@ export const useViewerChrome = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(photo)]);
 
-  // Prefetch adjacent images so arrow-key navigation feels instant.
-  useEffect(() => {
-    if (!photo) return;
-    const idx = items.findIndex((item) => item.path === photo.path);
-    const neighbors = [items[idx - 1], items[idx + 1]].filter(
-      (item) => item?.mediaType === "photo",
-    );
-    const links: HTMLLinkElement[] = neighbors.map((item) => {
-      const link = document.createElement("link");
-      link.rel = "prefetch";
-      link.as = "image";
-      link.href = item.previewUrl;
-      document.head.appendChild(link);
-      return link;
-    });
-    return () => {
-      links.forEach((link) => link.remove());
-    };
-  }, [photo, items]);
+  // No prefetch here: SwipePhotoViewer's neighbour panes load the previous and
+  // next photo at the viewer size once the open photo has shown. Prefetching
+  // them at open competed with the photo being opened for the link and for
+  // the server's two conversion slots.
 
   useEffect(() => {
     const dialog = dialogRef.current;

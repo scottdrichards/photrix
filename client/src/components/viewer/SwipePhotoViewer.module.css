@@ -64,6 +64,18 @@
   display: block;
 }
 
+/* The 2160 px image, layered over the screen-sized one once the user zooms. */
+.hiResImage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
 .neighborImage {
   object-fit: contain;
   display: block;
