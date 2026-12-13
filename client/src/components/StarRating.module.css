@@ -10,20 +10,64 @@
   justify-content: center;
   padding: 2px;
   border: none;
+  border-radius: 4px;
   background: transparent;
   cursor: pointer;
   line-height: 0;
   color: inherit;
 }
 
-.filled {
+.star:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 1px;
+}
+
+/* Fill and outline are stacked: the fill is the saved rating, the outline is
+   the hover/keyboard preview. Hover never changes the fill. */
+.glyph {
+  position: relative;
+  display: inline-block;
+}
+
+.fill,
+.outline {
+  position: absolute;
+  inset: 0;
+}
+
+.fill {
   color: #ffc94f;
 }
 
-.empty {
+.outline {
   color: rgba(255, 255, 255, 0.55);
+  transition:
+    color 80ms ease,
+    filter 80ms ease;
 }
 
-.star:hover .empty {
-  color: rgba(255, 201, 79, 0.8);
+.star[data-filled] .outline {
+  color: #d9a227;
+}
+
+.outline path {
+  stroke: currentColor;
+  stroke-width: 0;
+  stroke-linejoin: round;
+}
+
+/* Preview: stars 1..hovered get a bright, thicker outline. */
+.star[data-preview] .outline {
+  color: #fff;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.55));
+}
+
+.star[data-preview] .outline path {
+  stroke-width: 1.1px;
+}
+
+/* Hovering the saved rating previews clearing it. */
+.star[data-preview="clear"] .outline {
+  color: #ff6b6b;
+  filter: drop-shadow(0 0 2px rgba(255, 107, 107, 0.6));
 }
