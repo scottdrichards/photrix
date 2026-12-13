@@ -71,7 +71,7 @@ export function FullscreenViewer() {
   const playbackOperationIdRef = useRef<string | null>(null);
 
   const openFolder = useFolderOpen(photo, setSelected);
-  useViewerChrome(photo, items, dialogRef);
+  useViewerChrome(photo, dialogRef);
 
   const [photoAspectRatio, setPhotoAspectRatio] = useState(1);
   const [fullImageLoaded, setFullImageLoaded] = useState(false);

@@ -15,6 +15,7 @@ describe("parseToStandardHeight", () => {
   it("rounds up to the next standard height", () => {
     expect(parseToStandardHeight("161")).toBe(320);
     expect(parseToStandardHeight("500")).toBe(640);
+    expect(parseToStandardHeight("1300")).toBe(1440);
   });
 
   it("falls back to original when larger than known sizes", () => {
