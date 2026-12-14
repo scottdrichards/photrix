@@ -6,7 +6,7 @@ import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { getNormalizedLoad } from "../taskOrchestrator/systemLoad.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { generateVideoThumbnail } from "../videoProcessing/videoUtils.ts";
 import { convertImageToMultipleSizes, IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { convertEmbeddedThumbnail } from "./embeddedThumbnail.ts";

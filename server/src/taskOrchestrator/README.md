@@ -7,8 +7,13 @@ the backlog still makes steady progress.**
 
 Files:
 
-- `taskOrchestrator.ts` — the scheduler: queues, the resource model, the
-  pressure/duty-cycle backoff, and the run loop.
+- `taskOrchestrator.ts` — the scheduler: queues, user-activity leases, the
+  pressure/duty-cycle backoff, the run loop, and why a task is held up.
+- `taskTypes.ts` — the shared shapes: queues, resources, tasks and runners.
+- `taskResources.ts` — the resource model: per-type budgets and whether a task
+  fits alongside what is running.
+- `taskStatusCache.ts` — reads each running task's progress for the status view,
+  falling back to its last report when a read is slow.
 - `taskController.ts` — a tiny pause/resume/cancel state machine that an
   individual long-running task (a "runner") uses at its own chunk boundaries.
 - `systemLoad.ts` — the dynamic load gate (`isSystemOverloaded`) based on the

@@ -5,8 +5,23 @@ import type {
 import { getLogger } from "../observability/logger.ts";
 import { recordServerDiagnosticEvent } from "../observability/diagnosticsStore.ts";
 import { isSystemOverloaded, getAvailableMemoryMB } from "./systemLoad.ts";
-import { attempt } from "../common/result.ts";
 import { config } from "../config/config.ts";
+import type {
+  QueueType,
+  Resources,
+  RunningTask,
+  Task,
+  TaskPriority,
+  TaskType,
+} from "./taskTypes.ts";
+import {
+  canRunTask,
+  checkInResources,
+  checkoutResources,
+  getResourceRequirements,
+  unmetResources,
+} from "./taskResources.ts";
+import { createTaskStatusCache } from "./taskStatusCache.ts";
 
 const log = getLogger("TaskOrchestrator");
 
@@ -26,93 +41,12 @@ const ACTIVITY_COOLDOWN_MS = 2_000;
 // Well above the HTTP server's 5-minute requestTimeout; long-lived holders (HLS
 // playback) refresh their lease while in use. PHOTRIX_USER_LEASE_MAX_MS.
 
-type QueueType = "blocking" | "implied" | "background";
-// cpu/gpu/disk/network are notional fractions (0–1) tracked as reservations.
-// memoryMB is checked against actual OS available memory (MemAvailable on Linux)
-// minus already-reserved MB, so the system never over-commits RAM.
-type Resources = "gpu" | "cpu" | "disk" | "network" | "memoryMB";
-
-type TaskType =
-  | "videoConversion"
-  | "mediaMetadata"
-  | "diskInfo"
-  | "imageAnalysis"
-  | "audioTranscription"
-  | "audioEmbedding";
-
-// Default notional fractions of each resource's capacity (cap 1.0), keyed by
-// task type. They exist to bound how much heavy work runs at once and are
-// deliberately conservative so the box is not oversubscribed; the real-load gate
-// below is the dynamic backstop.
-//
-// Some types intentionally have no entry and default to no reservation because
-// they don't use this static table: audio tasks pass explicit `resources` (their
-// GPU/CPU split depends on CUDA availability, decided at runtime in main.ts), and
-// video encodes run on the blocking queue, which bypasses the budget entirely.
-const RESOURCE_BUDGETS: Partial<Record<TaskType, Partial<Record<Resources, number>>>> = {
-  mediaMetadata: { disk: 0.5 },
-  diskInfo: { disk: 0.5 },
-  // Heavy combined pass (decode + face detection + CLIP). The dominant
-  // background CPU consumer; leaves only a sliver so a single user-triggered
-  // image conversion can still slip alongside it. When CUDA is present the
-  // face (ONNX) and CLIP (torch) models run on the GPU, so it claims a GPU
-  // share too: without it the budget saw image analysis as CPU-only and let
-  // it become a third resident GPU model on top of both audio workers,
-  // exhausting an 8 GB card's VRAM (cudaErrorMemoryAllocation). At gpu: 0.5,
-  // any two of the three GPU workers may run concurrently but the third is
-  // gated until one frees VRAM.
-  imageAnalysis: { cpu: 0.75, gpu: 0.5, memoryMB: 2500 },
-};
-
-const getResourceRequirements = (type?: TaskType): Partial<Record<Resources, number>> =>
-  (type && RESOURCE_BUDGETS[type]) || {};
-
-export type TaskRunner = {
-  onComplete: () => Promise<void>;
-  pause?: () => void;
-  resume?: () => Promise<void>;
-  cancel?: () => void;
-  getStatus?: () => Promise<
-    Partial<{
-      state: "running" | "paused" | "cancelled" | "complete";
-      itemsProcessed: number;
-      total: number;
-      portionComplete: number;
-      description: string;
-      /** See BackgroundTaskStatus.etaMs. */
-      etaMs: number;
-    }>
-  >;
-};
-
-// "high" priority background tasks (e.g. the filesystem scan) keep running
-// under system load and only yield to in-flight user requests, never to the
-// load-based backoff. Defaults to "normal".
-type TaskPriority = "high" | "normal";
-
-export type Task = {
-  name: string;
-  start: () => TaskRunner;
-  type?: TaskType;
-  resources?: Partial<Record<Resources, number>>;
-  priority?: TaskPriority;
-};
-
 // One holder of user activity (an in-flight request, a playback session, the
 // startup warmup). release() is idempotent; refresh() pushes out the expiry for
 // holders that legitimately outlive PHOTRIX_USER_LEASE_MAX_MS.
 type UserActivityLease = {
   release: () => void;
   refresh: () => void;
-};
-
-type RunningTask = {
-  name: string;
-  type?: TaskType;
-  queue: QueueType;
-  priority: TaskPriority;
-  runner: TaskRunner;
-  requirements: Partial<Record<Resources, number>>;
 };
 
 export type TaskOrchestrator = {
@@ -146,69 +80,9 @@ export type TaskOrchestrator = {
   };
 };
 
-/** The resources a task can't get right now; empty when it can start. */
-const unmetResources = (
-  state: Record<Resources, number>,
-  requirements: Partial<Record<Resources, number>>,
-  availableMemoryMB: () => number,
-): Resources[] =>
-  (Object.entries(requirements) as Array<[Resources, number | undefined]>)
-    .filter(([resource, amount]) => {
-      if (amount == null) return false;
-      // Compare against live OS memory minus what's already reserved, so the
-      // system never over-commits RAM across concurrent ML workers.
-      if (resource === "memoryMB") return availableMemoryMB() - state.memoryMB < amount;
-      return state[resource] + amount > 1;
-    })
-    .map(([resource]) => resource);
-
-const canRunTask = (
-  state: Record<Resources, number>,
-  requirements: Partial<Record<Resources, number>>,
-  availableMemoryMB: () => number,
-): boolean => unmetResources(state, requirements, availableMemoryMB).length === 0;
-
-const checkoutResources = (
-  state: Record<Resources, number>,
-  requirements: Partial<Record<Resources, number>>,
-) => {
-  Object.entries(requirements).forEach(([resource, amount]) => {
-    state[resource as Resources] += amount ?? 0;
-  });
-};
-
-const checkInResources = (
-  state: Record<Resources, number>,
-  requirements: Partial<Record<Resources, number>>,
-) => {
-  Object.entries(requirements).forEach(([resource, amount]) => {
-    state[resource as Resources] = Math.max(
-      state[resource as Resources] - (amount ?? 0),
-      0,
-    );
-  });
-};
-
 const logTaskEvent = (event: string, queue: QueueType, name: string) => {
   log.info({ queue, task: name }, event);
 };
-
-const normalizeProgressValue = (value: number | undefined) => {
-  if (value == null || !Number.isFinite(value)) {
-    return undefined;
-  }
-  return Math.max(0, Math.min(1, value));
-};
-
-// A task's getStatus() may query the DB or a worker; cap how long a single
-// status poll will wait on it so one slow/stuck task can't freeze every poller.
-// On timeout the orchestrator reuses the task's last known status instead of
-// surfacing an error (see readActiveTaskStatus).
-const STATUS_TIMEOUT_MS = 2_000;
-
-// Sentinel: this poll's read didn't finish in time (or failed); fall back to the
-// last known status rather than blocking or showing an error.
-const STATUS_NOT_READY = Symbol("status-not-ready");
 
 type TaskOrchestratorOptions = {
   // Injectable for tests/determinism. Default to real wall-clock and load.
@@ -264,16 +138,6 @@ export const createTaskOrchestrator = (
   };
 
   const runningTasks = new Set<RunningTask>();
-
-  // Last status we successfully read for each active task, keyed by status id.
-  // A task's getStatus() can momentarily be slow (the DB is busy indexing), and
-  // we'd rather show its most recent real progress than a transient error, so a
-  // slow/failed read falls back to this instead of surfacing a timeout.
-  const lastKnownStatus = new Map<string, BackgroundTaskStatus>();
-  // getStatus() calls still in flight, keyed by status id. A slow read is reused
-  // across polls instead of launching another (so they can't pile up), and when
-  // it eventually resolves it refreshes lastKnownStatus for the next poll.
-  const statusInflight = new Map<string, Promise<BackgroundTaskStatus>>();
 
   let sleeping: Promise<void> | null = null;
   let wakeUp: (() => void) | null = null;
@@ -526,77 +390,7 @@ export const createTaskOrchestrator = (
     return holdup ? { ...rest, holdup } : rest;
   };
 
-  const bareRunningStatus = (task: RunningTask): BackgroundTaskStatus => ({
-    id: `${task.queue}:${task.name}`,
-    name: task.name,
-    queue: task.queue as Extract<QueueType, "background" | "implied">,
-    state: "running",
-  });
-
-  // Read one active task's status without ever blocking the whole payload or
-  // surfacing a transient error. A getStatus() call still running from an
-  // earlier poll is reused rather than duplicated; whenever one resolves it
-  // refreshes lastKnownStatus. If the read is slower than STATUS_TIMEOUT_MS (or
-  // fails), we return the last value we have instead of a timeout.
-  const readActiveTaskStatus = async (
-    task: RunningTask,
-  ): Promise<BackgroundTaskStatus> => {
-    const { name, queue, runner } = task;
-    const id = `${queue}:${name}`;
-
-    if (!runner.getStatus) {
-      const bare = bareRunningStatus(task);
-      lastKnownStatus.set(id, bare);
-      return bare;
-    }
-
-    let inflight = statusInflight.get(id);
-    if (!inflight) {
-      const getStatus = runner.getStatus;
-      inflight = (async () => {
-        const status = (await getStatus()) ?? {};
-        const portionComplete = normalizeProgressValue(status.portionComplete);
-        const built = {
-          id,
-          name,
-          queue,
-          state: status.state ?? "running",
-          ...(status.itemsProcessed != null
-            ? { itemsProcessed: status.itemsProcessed }
-            : {}),
-          ...(status.total != null ? { total: status.total } : {}),
-          ...(portionComplete != null ? { portionComplete } : {}),
-          ...(status.description ? { description: status.description } : {}),
-          ...(status.etaMs != null && Number.isFinite(status.etaMs)
-            ? { etaMs: Math.max(0, status.etaMs) }
-            : {}),
-        } as BackgroundTaskStatus;
-        lastKnownStatus.set(id, built);
-        return built;
-      })();
-      const tracked = inflight;
-      statusInflight.set(id, tracked);
-      // Keep the entry until it settles so later polls reuse it. Callers await
-      // `tracked` and get its error; this bookkeeping only needs to know it settled.
-      void attempt(tracked).then(() => {
-        if (statusInflight.get(id) === tracked) statusInflight.delete(id);
-      });
-    }
-
-    const raced = await Promise.race([
-      inflight.then(
-        (value) => value,
-        () => STATUS_NOT_READY,
-      ),
-      new Promise<typeof STATUS_NOT_READY>((resolve) => {
-        const timer = setTimeout(() => resolve(STATUS_NOT_READY), STATUS_TIMEOUT_MS);
-        timer.unref?.();
-      }),
-    ]);
-
-    if (typeof raced !== "symbol") return raced;
-    return lastKnownStatus.get(id) ?? bareRunningStatus(task);
-  };
+  const statusCache = createTaskStatusCache();
 
   const getBackgroundTaskStatus = async (): Promise<BackgroundTaskStatus[]> => {
     const activeTasks = [...runningTasks].filter(
@@ -607,20 +401,13 @@ export const createTaskOrchestrator = (
     // task's own status: it changes the moment a request starts or ends.
     const normalizedActiveStatuses = await Promise.all(
       activeTasks.map(async (task) =>
-        withHoldup(await readActiveTaskStatus(task), runningHoldup(task)),
+        withHoldup(await statusCache.read(task), runningHoldup(task)),
       ),
     );
 
-    // Drop bookkeeping for tasks that are no longer active so the maps can't
-    // grow without bound across the process lifetime. (An entry still in flight
-    // for an active task self-removes when it settles, so it's left alone here.)
-    const activeIds = new Set(activeTasks.map(({ name, queue }) => `${queue}:${name}`));
-    for (const id of lastKnownStatus.keys()) {
-      if (!activeIds.has(id)) lastKnownStatus.delete(id);
-    }
-    for (const id of statusInflight.keys()) {
-      if (!activeIds.has(id)) statusInflight.delete(id);
-    }
+    statusCache.forgetAllBut(
+      new Set(activeTasks.map(({ name, queue }) => `${queue}:${name}`)),
+    );
 
     const queuedStatuses = (["background", "implied"] as const).flatMap((queue) =>
       queues[queue].map((task, index) => {

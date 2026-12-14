@@ -7,7 +7,7 @@ import { recordServerDiagnosticEvent } from "../observability/diagnosticsStore.t
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import type { AnalysisStore, QueuedVideoAnalysis, VideoFaceCostInputs } from "../indexDatabase/analysisStore.ts";
 import type { FaceStore } from "../people/store/faceStore.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { isWorkerEvictedError } from "../taskOrchestrator/computeWorkers.ts";
 import type { AnalyzeImage } from "../imageAnalysis/processImageAnalysis.ts";
