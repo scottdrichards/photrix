@@ -13,6 +13,7 @@ import { walkFiles } from "./fileHandling/fileUtils.ts";
 import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import { issueApiToken, issueShareToken, issueToken } from "./auth/authService.ts";
+import { resetLoginThrottle } from "./auth/loginThrottle.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
 
 // Port 0: the OS picks a free port, so this suite can run alongside the others.
@@ -37,11 +38,17 @@ describe("createServer", () => {
       method = "GET",
       body,
       token,
-    }: { method?: string; body?: unknown; token?: string } = {},
+      headers: extraHeaders = {},
+    }: {
+      method?: string;
+      body?: unknown;
+      token?: string;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<Response> =>
     new Promise((resolve, reject) => {
       const { port } = server.address() as AddressInfo;
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = { ...extraHeaders };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (token) headers["Authorization"] = `Bearer ${token}`;
       const req = http.request(
@@ -270,6 +277,21 @@ describe("createServer", () => {
 
     it("leaves /api/health public", async () => {
       expect((await request("/api/health")).status).toBe(200);
+    });
+
+    it("keeps refusing password guesses for one account when each claims a new X-Forwarded-For", async () => {
+      resetLoginThrottle();
+      const guess = (n: number) =>
+        request("/api/auth/login", {
+          method: "POST",
+          body: { username: "admin", password: `wrong-${n}` },
+          headers: { "X-Forwarded-For": `203.0.113.${n}` },
+        });
+      for (let n = 0; n < 10; n++) expect((await guess(n)).status).toBe(401);
+      const refused = await guess(10);
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+      resetLoginThrottle();
     });
 
     it("accepts a signed-in session", async () => {

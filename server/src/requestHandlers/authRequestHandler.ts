@@ -55,7 +55,7 @@ export const authLoginHandler = async (
   const clientIp = clientIpFromRequest(req);
   let token: string | null;
   try {
-    token = await throttleLogin(clientIp, () =>
+    token = await throttleLogin(clientIp, username, () =>
       validateCredentials(username, password, clientIp),
     );
   } catch (error) {

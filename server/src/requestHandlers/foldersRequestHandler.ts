@@ -8,6 +8,9 @@ import {
   type ShareFolderRoot,
 } from "../shareScope/shareFolderScope.ts";
 import { combineFilters } from "../shareScope/shareScope.ts";
+import { getLogger } from "../observability/logger.ts";
+
+const log = getLogger("foldersRequestHandler");
 
 type Options = {
   database: IndexDatabase;
@@ -57,12 +60,9 @@ export const foldersRequestHandler = async (
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ folders }));
   } catch (error) {
+    // The message stays in the log: it can name absolute paths or SQL.
+    log.error({ err: error }, "Folder query failed");
     res.writeHead(500, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: "Internal server error",
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
+    res.end(JSON.stringify({ error: "Internal server error" }));
   }
 };

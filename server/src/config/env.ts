@@ -172,6 +172,9 @@ export const createEnvReader = (env: Env) => {
     /** A whole number >= 1; 0 means the default. */
     count: (name: string, fallback: number, doc: Doc) =>
       number(name, fallback, { ...doc, integer: true, min: 1 }),
+    /** A whole number >= 0, where 0 is a real value. */
+    countOrZero: (name: string, fallback: number, doc: Doc) =>
+      number(name, fallback, { ...doc, integer: true, zero: "value" }),
     /** A positive number; 0 or a negative value means the default. */
     positive: (name: string, fallback: number, doc: Doc) =>
       number(name, fallback, {

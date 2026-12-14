@@ -342,9 +342,10 @@ export const validateCredentials = async (
   ip: string | null = null,
 ): Promise<string | null> => {
   const storedHash = getAccounts().get(username.toLowerCase());
-  if (!storedHash) return null;
+  // Hash even for an unknown username: returning before the ~50 ms hash told
+  // anyone timing the response which usernames exist.
   const inputHash = await hashPasswordAsync(password);
-  if (!timingSafeEqual(storedHash, inputHash)) return null;
+  if (!storedHash || !timingSafeEqual(storedHash, inputHash)) return null;
   return issueToken(canonicalUsername(username), ip);
 };
 

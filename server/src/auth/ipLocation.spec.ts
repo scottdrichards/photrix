@@ -1,5 +1,7 @@
-import { describe, expect, it } from "@jest/globals";
-import { classifyIp, compareSessionsForList } from "./ipLocation.ts";
+import { afterEach, describe, expect, it } from "@jest/globals";
+import type http from "node:http";
+import { overrideConfig } from "../config/config.fixture.ts";
+import { classifyIp, clientIpFromRequest, compareSessionsForList } from "./ipLocation.ts";
 
 describe("classifyIp", () => {
   it("labels private IPv4 ranges as local network", () => {
@@ -56,5 +58,49 @@ describe("compareSessionsForList", () => {
       "server",
       "unknown",
     ]);
+  });
+});
+
+describe("clientIpFromRequest", () => {
+  const requestFrom = (socketIp: string, forwardedFor?: string) =>
+    ({
+      headers: forwardedFor === undefined ? {} : { "x-forwarded-for": forwardedFor },
+      socket: { remoteAddress: socketIp },
+    }) as unknown as http.IncomingMessage;
+
+  afterEach(() => {
+    overrideConfig({ PHOTRIX_TRUSTED_PROXY_HOPS: undefined });
+  });
+
+  it("takes the entry the one proxy appended, not one the client wrote in front of it", () => {
+    expect(clientIpFromRequest(requestFrom("127.0.0.1", "6.6.6.6, 203.0.113.7"))).toBe(
+      "203.0.113.7",
+    );
+  });
+
+  it("counts back past each trusted proxy", () => {
+    overrideConfig({ PHOTRIX_TRUSTED_PROXY_HOPS: "2" });
+    expect(
+      clientIpFromRequest(requestFrom("127.0.0.1", "6.6.6.6, 203.0.113.7, 198.51.100.2")),
+    ).toBe("203.0.113.7");
+  });
+
+  it("uses the leftmost entry when fewer proxies appended than configured", () => {
+    overrideConfig({ PHOTRIX_TRUSTED_PROXY_HOPS: "3" });
+    expect(clientIpFromRequest(requestFrom("127.0.0.1", "203.0.113.7, 198.51.100.2"))).toBe(
+      "203.0.113.7",
+    );
+  });
+
+  it("ignores the header when no proxy is trusted", () => {
+    overrideConfig({ PHOTRIX_TRUSTED_PROXY_HOPS: "0" });
+    expect(clientIpFromRequest(requestFrom("198.51.100.9", "203.0.113.7"))).toBe(
+      "198.51.100.9",
+    );
+  });
+
+  it("falls back to the connection's address when there is no header", () => {
+    expect(clientIpFromRequest(requestFrom("198.51.100.9"))).toBe("198.51.100.9");
+    expect(clientIpFromRequest(requestFrom("198.51.100.9", " , "))).toBe("198.51.100.9");
   });
 });
