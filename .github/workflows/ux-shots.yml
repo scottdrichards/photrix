@@ -1,0 +1,49 @@
+# Throwaway: lives only on the ux-shots branch. Takes screenshots and pushes
+# them to a ux-screenshots/run-N branch. Never merge.
+name: UX screenshots
+on:
+  push:
+    branches: [ux-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - working-directory: e2e
+        run: bunx playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: A library big enough to fill a tall screen
+        run: |
+          mkdir -p server/.ux-media/Generated
+          cp -r server/exampleFolder/. server/.ux-media/
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x360:rate=1 -frames:v 300 -q:v 6 server/.ux-media/Generated/wide_%04d.jpg
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=360x480:rate=1 -frames:v 200 -q:v 6 server/.ux-media/Generated/tall_%04d.jpg
+          i=0; for f in server/.ux-media/Generated/*.jpg; do i=$((i+1)); touch -d "2021-01-01 00:00:00 UTC + $i hours" "$f"; done
+          ls server/.ux-media/Generated | wc -l
+      - working-directory: e2e
+        run: bunx playwright test --config playwright.ux.config.ts
+        env:
+          CI: "true"
+          UX_MEDIA_ROOT: ./.ux-media
+          UX_MIN_TILES: "200"
+          UX_AFTER: ${{ contains(github.event.head_commit.message, '[after]') && '1' || '' }}
+      - name: Push the screenshots to their own branch
+        if: always()
+        run: |
+          set -e
+          mkdir -p /tmp/out && cp -r e2e/ux-shots-out/. /tmp/out/ 2>/dev/null || true
+          git config user.name "ux-shots" && git config user.email "ux-shots@users.noreply.github.com"
+          git checkout --orphan out
+          git rm -rq --cached . && git clean -fdxq -e node_modules
+          cp -r /tmp/out/. .
+          git add -A
+          git commit -qm "Screenshots for run ${{ github.run_number }}"
+          git push origin "HEAD:refs/heads/ux-screenshots/run-${{ github.run_number }}"
