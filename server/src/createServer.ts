@@ -17,6 +17,7 @@ import {
   validateToken,
 } from "./auth/authService.ts";
 import { resolveShareFilter, ShareScopeError } from "./shareScope/shareScope.ts";
+import { takeShareLinkRequest } from "./shareScope/shareLinkLimit.ts";
 import { FilterCompileError } from "./indexDatabase/filterToSQL.ts";
 import { bindRequestAbortSignal, isAbortError } from "./common/requestAbort.ts";
 import { sharePreviewRequestHandler } from "./requestHandlers/sharePreviewRequestHandler.ts";
@@ -175,6 +176,14 @@ export const createServer = (
     if (shareScope && route.shareLink === "forbidden") {
       writeJson(res, 403, { error: "Forbidden" });
       return;
+    }
+    if (shareScope && token && route.shareLinkLimit) {
+      const retryAfter = takeShareLinkRequest(token, route.path, route.shareLinkLimit);
+      if (retryAfter !== null) {
+        res.setHeader("Retry-After", String(retryAfter));
+        writeJson(res, 429, { error: "Too many requests from this shared link" });
+        return;
+      }
     }
     if (shareScope && route.shareLink === "scoped") {
       try {

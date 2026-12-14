@@ -6,21 +6,14 @@ import { readJsonRequest } from "../../common/readBody.ts";
 /**
  * PATCH /api/files/{path} — update the user-editable tagging fields (star
  * `rating`, freeform `tags`, and free-text `description`) on a single file.
- * Read-only share views are rejected; only the local/authenticated owner can
- * tag.
+ * Share links never reach it: the route is forbidden to them.
  */
 export const updateFileMetadataHandler = async (
   req: http.IncomingMessage,
   subPath: string,
   res: http.ServerResponse,
   database: IndexDatabase,
-  shareFilter: unknown,
 ): Promise<void> => {
-  if (shareFilter) {
-    writeJson(res, 403, { error: "Tagging is not permitted in a shared view" });
-    return;
-  }
-
   const body = await readJsonRequest<unknown>(req, res, { maxBytes: 64 * 1024, ifEmpty: {} });
   if (!body) return;
 
