@@ -33,18 +33,38 @@ import { generateShareDescription } from "../shareDescription/generateShareDescr
 import { selectionLabel } from "../shareDescription/selectionLabel.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { readJsonRequest } from "../common/readBody.ts";
+import { readValidatedJson } from "../common/readValidatedJson.ts";
+import { z } from "zod";
+
+// Caps on what a caller may send. Each is far above any real value; they keep
+// one request from handing a password hash, a description model or a query
+// planner something unbounded.
+const MAX_USERNAME_LENGTH = 200;
+const MAX_PASSWORD_LENGTH = 1024;
+const MAX_SEMANTIC_QUERY_LENGTH = 1000;
+const MAX_LABEL_LENGTH = 200;
+const MAX_PATH_LENGTH = 4096;
+/** Small bodies only: a sign-in, a passkey response or a logout. */
+const SMALL_BODY_BYTES = 64 * 1024;
+
+const LOGIN = "username and password required";
+const loginBody = z.object(
+  {
+    username: z.string({ error: LOGIN }).max(MAX_USERNAME_LENGTH),
+    password: z.string({ error: LOGIN }).max(MAX_PASSWORD_LENGTH),
+  },
+  { error: LOGIN },
+);
 
 export const authLoginHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ) => {
-  const body = await readJsonRequest<{ username?: unknown; password?: unknown }>(req, res);
+  const body = await readValidatedJson(req, res, loginBody, {
+    withPath: false,
+    maxBytes: SMALL_BODY_BYTES,
+  });
   if (!body) return;
-
-  if (typeof body.username !== "string" || typeof body.password !== "string") {
-    writeJson(res, 400, { error: "username and password required" });
-    return;
-  }
 
   const { username, password } = body;
   const clientIp = clientIpFromRequest(req);
@@ -69,6 +89,28 @@ export const authLoginHandler = async (
   writeJson(res, 200, { token });
 };
 
+const FILTER_REQUIRED = "filter is required when issuing a share token";
+/** Only the fields a share uses; anything else the client sends is dropped. */
+const shareTokenBody = z.object(
+  {
+    // A share token without a filter would be indistinguishable from full
+    // access; require a non-null filter so the share is always scoped.
+    filter: z.custom<NonNullable<unknown>>((filter) => filter != null, FILTER_REQUIRED),
+    semanticQuery: z
+      .string({ error: "semanticQuery must be text" })
+      .max(MAX_SEMANTIC_QUERY_LENGTH, `semanticQuery is longer than ${MAX_SEMANTIC_QUERY_LENGTH} characters`)
+      .optional(),
+    // Checked against the known sources below, with its own message.
+    searchSources: z.unknown().optional(),
+    wholeLibrary: z.unknown().optional(),
+    label: z
+      .string({ error: "label must be text" })
+      .max(MAX_LABEL_LENGTH, `label is longer than ${MAX_LABEL_LENGTH} characters`)
+      .optional(),
+  },
+  { error: FILTER_REQUIRED },
+);
+
 // Issues a share token tied to a specific filter.
 // `owner` is the account the link is recorded under, so it can be listed,
 // expired and revoked; the route's `auth: "owner"` resolves it, and a share link
@@ -81,15 +123,8 @@ export const authShareTokenHandler = async (
   owner: string,
 ): Promise<void> => {
   const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const body = await readJsonRequest<ShareScope<unknown>>(req, res);
+  const body = await readValidatedJson(req, res, shareTokenBody, { withPath: false });
   if (!body) return;
-
-  // A share token without a filter would be indistinguishable from full access;
-  // require a non-null filter so the share is always scoped.
-  if (body.filter == null) {
-    writeJson(res, 400, { error: "filter is required when issuing a share token" });
-    return;
-  }
 
   const semanticQuery = body.semanticQuery?.trim();
   // Feedback #187: sharing everything is allowed, but only when asked for by
@@ -170,10 +205,9 @@ export const authShareTokenHandler = async (
   // A caller-supplied label wins; otherwise a locally hosted model names the
   // collection from the filter so link previews read like an album title
   // instead of "Filtered view".
-  const rawLabel = (body as { label?: unknown }).label;
   const label =
-    typeof rawLabel === "string" && rawLabel.trim()
-      ? rawLabel.trim()
+    body.label?.trim()
+      ? body.label.trim()
       : wholeLibrary
         ? "All photos"
         : await generateShareDescription({
@@ -196,6 +230,25 @@ export const authShareTokenHandler = async (
  */
 const MAX_SELECTION_LINK_FILES = 5_000;
 
+const PATHS = "paths must be a non-empty list of file paths";
+const selectionBody = z.object(
+  {
+    // The cap on the raw list is loose (duplicates are allowed); the real one is
+    // MAX_SELECTION_LINK_FILES, after duplicates are dropped.
+    paths: z
+      .array(
+        z
+          .string({ error: PATHS })
+          .max(MAX_PATH_LENGTH, `A path is longer than ${MAX_PATH_LENGTH} characters`)
+          .refine((path) => path.trim().length > 0, PATHS),
+        { error: PATHS },
+      )
+      .min(1, PATHS)
+      .max(MAX_SELECTION_LINK_FILES * 4, PATHS),
+  },
+  { error: PATHS },
+);
+
 /**
  * Mints a selection link: a short id for exactly the given files, stored
  * server-side. Unlike a filter link it never grows: files added to the library
@@ -208,19 +261,9 @@ export const authShareSelectionHandler = async (
   database: Pick<IndexDatabase, "queryFiles">,
   owner: string,
 ): Promise<void> => {
-
-  const body = await readJsonRequest<{ paths?: unknown }>(req, res);
+  const body = await readValidatedJson(req, res, selectionBody, { withPath: false });
   if (!body) return;
-  const { paths } = body;
-  if (
-    !Array.isArray(paths) ||
-    paths.length === 0 ||
-    !paths.every((p): p is string => typeof p === "string" && p.trim().length > 0)
-  ) {
-    writeJson(res, 400, { error: "paths must be a non-empty list of file paths" });
-    return;
-  }
-  const requested = [...new Set(paths)];
+  const requested = [...new Set(body.paths)];
   if (requested.length > MAX_SELECTION_LINK_FILES) {
     writeJson(res, 400, {
       error: `A link can hold at most ${MAX_SELECTION_LINK_FILES.toLocaleString("en-US")} files`,
@@ -248,6 +291,16 @@ export const authShareSelectionHandler = async (
 
 // --- Passkey endpoints ---
 
+const PASSKEY = "sessionId and response required";
+/** The WebAuthn response is checked by the passkey library; here it only has to be an object. */
+const passkeyVerifyBody = z.object(
+  {
+    sessionId: z.string({ error: PASSKEY }).min(1).max(200),
+    response: z.looseObject({}, { error: PASSKEY }),
+  },
+  { error: PASSKEY },
+);
+
 // The passkey is always for the signed-in account, `username`. The route's
 // `auth: "session"` resolves it: a share link or API key may not add a
 // sign-in method.
@@ -274,13 +327,11 @@ export const passkeyRegistrationVerifyHandler = async (
     return;
   }
 
-  const body = await readJsonRequest<{ sessionId?: unknown; response?: unknown }>(req, res);
+  const body = await readValidatedJson(req, res, passkeyVerifyBody, {
+    withPath: false,
+    maxBytes: SMALL_BODY_BYTES,
+  });
   if (!body) return;
-
-  if (typeof body.sessionId !== "string" || !body.response) {
-    writeJson(res, 400, { error: "sessionId and response required" });
-    return;
-  }
 
   const ok = await verifyPasskeyRegistration(body.sessionId, body.response as never, username);
   if (!ok) {
@@ -313,13 +364,11 @@ export const passkeyAuthenticationVerifyHandler = async (
     return;
   }
 
-  const body = await readJsonRequest<{ sessionId?: unknown; response?: unknown }>(req, res);
+  const body = await readValidatedJson(req, res, passkeyVerifyBody, {
+    withPath: false,
+    maxBytes: SMALL_BODY_BYTES,
+  });
   if (!body) return;
-
-  if (typeof body.sessionId !== "string" || !body.response) {
-    writeJson(res, 400, { error: "sessionId and response required" });
-    return;
-  }
 
   const username = await verifyPasskeyAuthentication(
     body.sessionId,
@@ -338,7 +387,9 @@ export const authLogoutHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ) => {
-  const body = await readJsonRequest<{ token?: unknown }>(req, res);
+  const body = await readJsonRequest<{ token?: unknown }>(req, res, {
+    maxBytes: SMALL_BODY_BYTES,
+  });
   if (!body) return;
 
   if (typeof body.token === "string") {

@@ -353,3 +353,75 @@ describe("passkey registration", () => {
     expect(verifyPasskeyRegistration).toHaveBeenCalledWith("s1", { id: "x" }, "alice");
   });
 });
+
+// Bodies are checked before anything else runs, so a malformed one is a 400
+// with a reason rather than a 500 or work done on bad input.
+describe("auth request bodies", () => {
+  const errorOf = async (
+    run: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>,
+    body: unknown,
+  ) => {
+    const { res, getStatus, getJson } = createJsonResponse();
+    await run(makeReq("unused", body), res);
+    return { status: getStatus(), error: (getJson() as { error?: string }).error };
+  };
+
+  it.each([
+    [{ semanticQuery: "dogs" }, "filter is required when issuing a share token"],
+    [{ filter: null }, "filter is required when issuing a share token"],
+    [{ filter: {}, semanticQuery: 5 }, "semanticQuery must be text"],
+    [{ filter: {}, semanticQuery: "x".repeat(1001) }, "semanticQuery is longer than 1000 characters"],
+    [{ filter: { folder: "a" }, label: 5 }, "label must be text"],
+    [{ filter: { folder: "a" }, label: "x".repeat(201) }, "label is longer than 200 characters"],
+  ])("refuses a share token body %j", async (body, error) => {
+    const { authShareTokenHandler } = await import("./authRequestHandler.ts");
+    const result = await errorOf((req, res) => authShareTokenHandler(req, res, fakeDatabase, "alice"), body);
+    expect(result).toEqual({ status: 400, error });
+  });
+
+  it.each([
+    [{}, "paths must be a non-empty list of file paths"],
+    [{ paths: [] }, "paths must be a non-empty list of file paths"],
+    [{ paths: ["a.jpg", "  "] }, "paths must be a non-empty list of file paths"],
+    [{ paths: ["a.jpg", 3] }, "paths must be a non-empty list of file paths"],
+    [{ paths: ["x".repeat(4097)] }, "A path is longer than 4096 characters"],
+  ])("refuses a selection body %j", async (body, error) => {
+    const { authShareSelectionHandler } = await import("./authRequestHandler.ts");
+    const queryFiles = jest.fn();
+    const result = await errorOf(
+      (req, res) => authShareSelectionHandler(req, res, { queryFiles } as never, "alice"),
+      body,
+    );
+    expect(result).toEqual({ status: 400, error });
+    expect(queryFiles).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ username: "alice" }],
+    [{ username: "alice", password: 5 }],
+    [{ username: "alice", password: "x".repeat(1025) }],
+    [{ username: "x".repeat(201), password: "pw" }],
+  ])("refuses a login body %j before checking any password", async (body) => {
+    const { authLoginHandler } = await import("./authRequestHandler.ts");
+    const result = await errorOf(authLoginHandler, body);
+    expect(result).toEqual({ status: 400, error: "username and password required" });
+  });
+
+  it.each([
+    [{ sessionId: "s1" }],
+    [{ sessionId: "s1", response: "x" }],
+    [{ sessionId: "", response: {} }],
+  ])("refuses a passkey sign-in body %j", async (body) => {
+    jest.unstable_mockModule("../auth/passkeyService.ts", () => ({
+      isPasskeySupported: () => true,
+      isPublicOriginConfigured: () => true,
+      generatePasskeyRegistrationOptions: jest.fn(),
+      verifyPasskeyRegistration: jest.fn(),
+      generatePasskeyAuthenticationOptions: jest.fn(),
+      verifyPasskeyAuthentication: jest.fn(),
+    }));
+    const { passkeyAuthenticationVerifyHandler } = await import("./authRequestHandler.ts");
+    const result = await errorOf(passkeyAuthenticationVerifyHandler, body);
+    expect(result).toEqual({ status: 400, error: "sessionId and response required" });
+  });
+});
