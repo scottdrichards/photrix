@@ -57,7 +57,8 @@ are declared in `indexDatabase/tables.ts`.
 | `clustering/pca.ts` | 3D PCA of cluster centroids |
 | `clustering/clusterLayout.ts` | the People layout's pure steps: PCA points, centroid normalisation, year labels |
 | `clustering/clusterDetailVideoShare.ts` | how many video faces a capped person page must show |
-| `review/faceReview.ts` | `suggestCutoff`, `scoreAnomalies`, `planOptimization` |
+| `review/faceReview.ts` | `suggestCutoff`, `scoreAnomalies`: one person's cut line and anomaly flags |
+| `review/planOptimization.ts` | `planOptimization`, `planSplit`: library-wide merge, tighten and split proposals |
 
 ### identify/
 
