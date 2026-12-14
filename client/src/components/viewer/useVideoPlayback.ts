@@ -19,33 +19,21 @@ import {
   type BottleneckReport,
   type SegmentSample,
 } from "./playbackBottleneck";
-import { readStorage, writeStorage } from "../../storage";
+import {
+  applyMediaSourceDuration,
+  attachHlsErrorRecovery,
+  createDurationCapturingLoader,
+  responseOf,
+} from "./hlsStreamSetup";
+import { createPlaybackStats, playbackSummaryData, type PlaybackStats } from "./playbackSummary";
+import {
+  pickLevelForHeight,
+  readPreferredVideoHeight,
+  writePreferredVideoHeight,
+} from "./videoQualityPreference";
 import { playVideo } from "../playVideo";
-import { attemptSync } from "../../result";
 import type { RefObject } from "react";
 import type { PhotoItem } from "../../api";
-
-type DefaultLoader = InstanceType<typeof Hls.DefaultConfig.loader>;
-type DefaultLoadArgs = Parameters<DefaultLoader["load"]>;
-
-type HlsNetworkDetails = {
-  xhr?: XMLHttpRequest;
-};
-
-// hls.js's XHR loader hands back the XMLHttpRequest itself as `networkDetails`;
-// accept a `{ xhr }` wrapper too.
-type ResponseHeaders = Pick<XMLHttpRequest, "getResponseHeader">;
-const responseOf = (networkDetails: unknown): ResponseHeaders | undefined => {
-  if (typeof networkDetails !== "object" || networkDetails === null) return undefined;
-  if (typeof (networkDetails as XMLHttpRequest).getResponseHeader === "function") {
-    return networkDetails as XMLHttpRequest;
-  }
-  return (networkDetails as HlsNetworkDetails).xhr;
-};
-
-type HlsMediaWithSource = HTMLMediaElement & {
-  mediaSource?: MediaSource & { updating?: boolean };
-};
 
 // pause() and load() don't throw: removing src and reloading is what cancels
 // the in-flight range request.
@@ -61,32 +49,6 @@ type VideoStatus = "hls" | "direct" | null;
 // adaptive HLS. Long enough to ride out a brief buffering blip, short enough that a
 // genuinely under-provisioned link recovers quickly.
 const DIRECT_STALL_FALLBACK_MS = 3000;
-
-// The video quality the user last picked, as a height ("auto" or absent means
-// ABR). Stored by height, not level index, because each video has its own
-// ladder of variants.
-const VIDEO_QUALITY_KEY = "photrix.videoQuality";
-
-const readPreferredVideoHeight = (): number | null => {
-  const height = Number(readStorage(VIDEO_QUALITY_KEY));
-  return Number.isFinite(height) && height > 0 ? height : null;
-};
-
-const writePreferredVideoHeight = (height: number | null): void =>
-  writeStorage(VIDEO_QUALITY_KEY, height ? String(height) : "auto");
-
-// The tallest variant at or below the preferred height, else the shortest one,
-// so a 1080p preference still applies to a video whose top rung is 720p.
-const pickLevelForHeight = (levels: { height: number }[], preferred: number): number => {
-  let best = -1;
-  levels.forEach((level, index) => {
-    if (level.height <= preferred && (best < 0 || level.height > levels[best].height)) {
-      best = index;
-    }
-  });
-  if (best >= 0) return best;
-  return levels.reduce((low, level, index) => (level.height < levels[low].height ? index : low), 0);
-};
 
 type VideoPlaybackOptions = {
   photo: PhotoItem | null;
@@ -128,17 +90,7 @@ export const useVideoPlayback = ({
   const lastDataAtRef = useRef(0);
   const [retryNonce, setRetryNonce] = useState(0);
   // Per-attempt numbers for the `video.playback.summary` diagnostics event.
-  const playbackStatsRef = useRef<{
-    startedAt: number;
-    mode: string | null;
-    reason: string | null;
-    firstFrameAt: number | null;
-    stalls: number;
-    stalledMs: number;
-    stallStartedAt: number | null;
-    levelSwitches: number;
-    bottleneckMs: Record<BottleneckReport["kind"], number>;
-  } | null>(null);
+  const playbackStatsRef = useRef<PlaybackStats | null>(null);
   // Why playback is buffering, while it is (feedback #178); null otherwise.
   const [bottleneck, setBottleneck] = useState<BottleneckReport | null>(null);
   // Re-judges the bottleneck; set by the load effect for the current attempt,
@@ -206,17 +158,7 @@ export const useVideoPlayback = ({
     setActiveLevelHeight(null);
     setPlayback({ phase: "measuring", since: Date.now() });
     lastDataAtRef.current = 0;
-    const stats = {
-      startedAt: Date.now(),
-      mode: null as string | null,
-      reason: null as string | null,
-      firstFrameAt: null as number | null,
-      stalls: 0,
-      stalledMs: 0,
-      stallStartedAt: null as number | null,
-      levelSwitches: 0,
-      bottleneckMs: { network: 0, encoder: 0 },
-    };
+    const stats = createPlaybackStats(Date.now());
     playbackStatsRef.current = stats;
 
     // Per-segment timings for the bottleneck indicator and the summary.
@@ -364,35 +306,12 @@ export const useVideoPlayback = ({
         // slowness (see encoderAwareHls.ts).
         const onTheFly = onTheFlyHlsConfig(Hls, playbackProfile.bandwidthMbps ?? null);
 
-        class DurationCapturingLoader extends onTheFly.loader {
-          load(...args: DefaultLoadArgs) {
-            const [context, config, callbacks] = args;
-            const originalOnSuccess = callbacks.onSuccess;
-            callbacks.onSuccess = (...onSuccessArgs) => {
-              const [, , callbackContext, networkDetails] = onSuccessArgs;
-              const response = responseOf(networkDetails);
-              const requestType =
-                typeof callbackContext === "object" && callbackContext !== null
-                  ? (callbackContext as { type?: string }).type
-                  : undefined;
-
-              if (
-                (requestType === "manifest" || requestType === "level") &&
-                response
-              ) {
-                const durationHeader = response.getResponseHeader("X-Content-Duration");
-                if (durationHeader) {
-                  const parsed = parseFloat(durationHeader);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    serverDuration = parsed;
-                  }
-                }
-              }
-              originalOnSuccess(...onSuccessArgs);
-            };
-            super.load(context, config, callbacks);
-          }
-        }
+        const DurationCapturingLoader = createDurationCapturingLoader(
+          onTheFly.loader,
+          (durationS) => {
+            serverDuration = durationS;
+          },
+        );
 
         if (hlsJsSupported) {
           const authToken = getToken();
@@ -448,24 +367,7 @@ export const useVideoPlayback = ({
           // each variant playlist load — both are more reliable than a polling interval.
           // Unsubscribes once duration is successfully set to avoid redundant invocations.
           const applyKnownDuration = () => {
-            const dur = getDuration();
-            if (!(dur && Number.isFinite(dur) && dur > 0)) return;
-            const media = hls.media as HlsMediaWithSource | null;
-            const mediaSource = media?.mediaSource;
-            // A duration change is refused while a SourceBuffer is mid-append.
-            if (
-              !mediaSource ||
-              mediaSource.readyState !== "open" ||
-              [...mediaSource.sourceBuffers].some((buffer) => buffer.updating)
-            )
-              return;
-            if (media.duration === dur) return;
-            // It can also be refused when media past `dur` is already buffered;
-            // that resolves itself, so keep listening and try again later.
-            const applied = attemptSync(() => {
-              mediaSource.duration = dur;
-            });
-            if (!applied.ok) return;
+            if (!applyMediaSourceDuration(hls, getDuration())) return;
             hls.off(Hls.Events.MANIFEST_PARSED, manifestParsedHandler);
             hls.off(Hls.Events.LEVEL_LOADED, applyKnownDuration);
             hls.off(Hls.Events.BUFFER_APPENDED, applyKnownDuration);
@@ -507,22 +409,6 @@ export const useVideoPlayback = ({
             if (!cancelled) setActiveLevelHeight(hls.levels[data.level]?.height ?? null);
           });
 
-          // Recover from transient failures in place rather than immediately dropping
-          // to the raw source — the raw file is the original multi-tens-of-Mbps stream
-          // and would buffer far worse over a constrained link. Only fall back to it
-          // when HLS is genuinely unrecoverable.
-          // The budget is per run of trouble, not per playback: a segment arriving
-          // means the stream recovered, so the next hiccup gets the full budget.
-          // Without this, the third timeout of a long session ended playback,
-          // however far apart the three were.
-          let mediaRecoveries = 0;
-          let networkRecoveries = 0;
-          hls.on(Hls.Events.FRAG_LOADED, () => {
-            networkRecoveries = 0;
-          });
-          hls.on(Hls.Events.FRAG_BUFFERED, () => {
-            mediaRecoveries = 0;
-          });
           hls.on(Hls.Events.ERROR, (_event, data) => {
             logClientEvent({
               level: data.fatal ? "error" : "warn",
@@ -537,21 +423,12 @@ export const useVideoPlayback = ({
               },
               immediate: data.fatal,
             });
-            if (!data.fatal) return;
-            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < 2) {
-              networkRecoveries += 1;
-              hls.startLoad();
-              return;
-            }
-            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
-              mediaRecoveries += 1;
-              hls.recoverMediaError();
-              return;
-            }
-            // No raw fallback: an unrecoverable HLS error fails visibly rather
-            // than dropping to the full-size original.
-            markPlaybackUnavailable(`The stream failed (${data.details}).`);
           });
+          // Recover in place; no raw fallback: an unrecoverable HLS error fails
+          // visibly rather than dropping to the full-size original.
+          attachHlsErrorRecovery(hls, (details) =>
+            markPlaybackUnavailable(`The stream failed (${details}).`),
+          );
           hlsRef.current = hls;
           // Asymmetric ABR: downswitches stay on hls.js's own fast, untouched
           // path; upswitches are gated behind a dwell period + sustained
@@ -602,43 +479,21 @@ export const useVideoPlayback = ({
 
     return () => {
       cancelled = true;
-      // One event per attempt that answers "was it slow, and why": startup
-      // time (or how long the user waited before giving up), stalls, ABR
-      // switches and frames the browser dropped.
-      const now = Date.now();
-      const quality = video.getVideoPlaybackQuality?.();
       logClientEvent({
         level: stats.stalls > 0 || !stats.firstFrameAt ? "warn" : "info",
         event: "video.playback.summary",
         message: `Playback summary for ${photo.path}`,
         clientOperationId,
-        data: {
+        data: playbackSummaryData({
+          stats,
+          segments: segmentSamples,
+          shownBottleneck: shown,
+          video,
           path: photo.path,
-          mode: stats.mode,
-          reason: stats.reason,
-          bytesPerSecondOfVideo:
-            photo.metadata?.sizeInBytes && photo.metadata.duration
-              ? Math.round(photo.metadata.sizeInBytes / photo.metadata.duration)
-              : null,
-          timeToFirstFrameMs: stats.firstFrameAt ? stats.firstFrameAt - stats.startedAt : null,
-          gaveUpWaitingAfterMs: stats.firstFrameAt ? null : now - stats.startedAt,
-          stalls: stats.stalls,
-          stalledMs: stats.stalledMs + (stats.stallStartedAt ? now - stats.stallStartedAt : 0),
-          levelSwitches: stats.levelSwitches,
-          // Server wait against download time, per segment (feedback #178).
-          ...summarizeSegments(segmentSamples),
-          bottleneckMs: {
-            network:
-              stats.bottleneckMs.network +
-              (shown?.report.kind === "network" ? now - shown.since : 0),
-            encoder:
-              stats.bottleneckMs.encoder +
-              (shown?.report.kind === "encoder" ? now - shown.since : 0),
-          },
-          watchedS: Math.round(video.currentTime),
-          droppedFrames: quality?.droppedVideoFrames ?? null,
-          totalFrames: quality?.totalVideoFrames ?? null,
-        },
+          sizeInBytes: photo.metadata?.sizeInBytes,
+          durationS: photo.metadata?.duration,
+          now: Date.now(),
+        }),
       });
       evaluateBottleneckRef.current = () => {};
       destroyHls();
