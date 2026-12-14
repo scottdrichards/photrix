@@ -53,6 +53,7 @@ jest.unstable_mockModule("../python/pythonRuntime.ts", () => ({
 jest.unstable_mockModule("../taskOrchestrator/computeWorkers.ts", () => ({
   COMPUTE_WORKER_IDS: { whisper: "whisper-audio" },
   registerComputeWorker,
+  computeWorkerSpawned: jest.fn(),
   acquireGpuInitSlot,
   createSuspensionAwareTimeout: (id: string, timeoutMs: number, onTimeout: () => void) => {
     const entry: TimeoutEntry = { id, timeoutMs, onTimeout, cleared: false };

@@ -14,7 +14,7 @@ const modules = withConfig({
   // Parses the environment; imports nothing from src.
   config: [],
   observability: [],
-  python: [],
+  python: ["common", "observability", "taskOrchestrator"],
   common: ["observability"],
   accel: ["python"],
   featureFlags: ["common"],
