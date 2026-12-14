@@ -4,8 +4,6 @@ import {
   probeVideoPlaybackProfile,
   invalidateVideoPlaybackProfile,
 } from "../../videoPlaybackProfile";
-import { attachHlsAbrUpswitchGuard } from "./hlsAbrGuard";
-import { onTheFlyHlsConfig } from "./encoderAwareHls";
 import { negotiateVideoPlayback } from "../../api";
 import { getToken } from "../../auth";
 import { createClientOperationId, logClientEvent } from "../../diagnostics";
@@ -13,24 +11,14 @@ import { type PlaybackState } from "./VideoLoadingOverlay";
 import {
   bufferedAheadS,
   classifyBottleneck,
-  readSegmentHeaders,
   shouldShowBottleneck,
   summarizeSegments,
   type BottleneckReport,
   type SegmentSample,
 } from "./playbackBottleneck";
-import {
-  applyMediaSourceDuration,
-  attachHlsErrorRecovery,
-  createDurationCapturingLoader,
-  responseOf,
-} from "./hlsStreamSetup";
+import { startHlsPlayer } from "./startHlsPlayer";
 import { createPlaybackStats, playbackSummaryData, type PlaybackStats } from "./playbackSummary";
-import {
-  pickLevelForHeight,
-  readPreferredVideoHeight,
-  writePreferredVideoHeight,
-} from "./videoQualityPreference";
+import { writePreferredVideoHeight } from "./videoQualityPreference";
 import { playVideo } from "../playVideo";
 import type { RefObject } from "react";
 import type { PhotoItem } from "../../api";
@@ -299,142 +287,48 @@ export const useVideoPlayback = ({
             ? rawDuration
             : undefined;
 
-        // Custom loader to capture duration header
-        let serverDuration: number | undefined;
-
-        // Buffer settings plus ABR that tells encoder wait from network
-        // slowness (see encoderAwareHls.ts).
-        const onTheFly = onTheFlyHlsConfig(Hls, playbackProfile.bandwidthMbps ?? null);
-
-        const DurationCapturingLoader = createDurationCapturingLoader(
-          onTheFly.loader,
-          (durationS) => {
-            serverDuration = durationS;
-          },
-        );
-
         if (hlsJsSupported) {
-          const authToken = getToken();
           // Hand hls.js the start time rather than seeking once metadata loads.
           // A seek then lands after hls.js has already asked for segment 0, so
           // the server encodes the start, then cold-starts a second encode at
           // the seek target while the player waits on it: 3.7–4.7 s to the
           // first frame and stalls after, against 1–1.5 s this way (the
           // playback lab, 2026-11-03).
-          const startAt = takeResumeTime();
-          const hls = new Hls({
-            ...onTheFly,
-            ...(startAt !== null ? { startPosition: startAt } : {}),
-            loader: DurationCapturingLoader,
-            // Inject auth token into every XHR hls.js makes (manifest, playlists, segments)
-            ...(authToken
-              ? {
-                  xhrSetup: (xhr: XMLHttpRequest) => {
-                    xhr.setRequestHeader("Authorization", `Bearer ${authToken}`);
-                  },
-                }
-              : {}),
+          const { hls, detachAbrGuard } = startHlsPlayer({
+            video,
+            url: hlsUrl,
+            path: photo.path,
+            clientOperationId,
+            bandwidthMbps: playbackProfile.bandwidthMbps ?? null,
+            startAt: takeResumeTime(),
+            knownDuration,
+            isCancelled: () => cancelled,
+            onFragmentLoaded: () => {
+              lastDataAtRef.current = Date.now();
+            },
+            onSegment: (sample) => {
+              segmentSamples.push(sample);
+              // A long playback keeps only what the summary and the verdict need.
+              if (segmentSamples.length > 2000) segmentSamples.splice(0, 1000);
+              evaluateBottleneck();
+            },
+            onLevels: (levels, lockedLevel) => {
+              // Expose the available variants to the quality selector.
+              setHlsLevels(levels);
+              if (lockedLevel !== null) setManualLevel(lockedLevel);
+            },
+            onLevelSwitched: (height) => {
+              stats.levelSwitches += 1;
+              if (!cancelled) setActiveLevelHeight(height);
+            },
+            onUnavailable: markPlaybackUnavailable,
           });
-
-          hls.loadSource(hlsUrl);
-          hls.attachMedia(video);
           if (!cancelled) {
             setVideoStatus("hls");
             setPlayback({ phase: "starting", since: Date.now(), detail: "Starting stream…" });
           }
-          hls.on(Hls.Events.FRAG_LOADED, (_event, data) => {
-            lastDataAtRef.current = Date.now();
-            if (data.frag.type !== "main") return;
-            const { loading, loaded } = data.frag.stats;
-            const server = readSegmentHeaders(responseOf(data.networkDetails));
-            segmentSamples.push({
-              durationS: data.frag.duration,
-              waitMs: server.waitMs,
-              transferMs: Math.max(0, loading.end - loading.first),
-              encodeSpeed: server.encodeSpeed,
-              bytes: loaded,
-            });
-            // A long playback keeps only what the summary and the verdict need.
-            if (segmentSamples.length > 2000) segmentSamples.splice(0, 1000);
-            evaluateBottleneck();
-          });
-
-          const getDuration = () => serverDuration ?? knownDuration ?? video.duration;
-
-          // Apply known duration to the MediaSource so the scrubber shows total length
-          // even while the event playlist is still growing (no #EXT-X-ENDLIST yet).
-          // Called after buffer appends (when updating is guaranteed false) and after
-          // each variant playlist load — both are more reliable than a polling interval.
-          // Unsubscribes once duration is successfully set to avoid redundant invocations.
-          const applyKnownDuration = () => {
-            if (!applyMediaSourceDuration(hls, getDuration())) return;
-            hls.off(Hls.Events.MANIFEST_PARSED, manifestParsedHandler);
-            hls.off(Hls.Events.LEVEL_LOADED, applyKnownDuration);
-            hls.off(Hls.Events.BUFFER_APPENDED, applyKnownDuration);
-          };
-
-          const manifestParsedHandler = () => {
-            // Expose the available variants to the quality selector (ascending height).
-            if (!cancelled) {
-              setHlsLevels(
-                hls.levels.map((level, index) => ({ index, height: level.height })),
-              );
-              // Feedback #149: start at the quality the user last chose. Nothing
-              // is buffered yet, so locking the level here costs no flush.
-              const preferredHeight = readPreferredVideoHeight();
-              if (preferredHeight && hls.levels.length > 1) {
-                const level = pickLevelForHeight(hls.levels, preferredHeight);
-                hls.currentLevel = level;
-                setManualLevel(level);
-              }
-            }
-            logClientEvent({
-              level: "info",
-              event: "video.hls.manifest.parsed",
-              message: `Parsed HLS manifest for ${photo.path}`,
-              clientOperationId,
-              data: { path: photo.path, levels: hls.levels.length },
-            });
-            playVideo(video);
-            applyKnownDuration();
-          };
-
-          hls.on(Hls.Events.MANIFEST_PARSED, manifestParsedHandler);
-          hls.on(Hls.Events.LEVEL_LOADED, applyKnownDuration);
-          hls.on(Hls.Events.BUFFER_APPENDED, applyKnownDuration);
-
-          // Reflect the level ABR has settled on so the "Auto" option can show it.
-          hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
-            stats.levelSwitches += 1;
-            if (!cancelled) setActiveLevelHeight(hls.levels[data.level]?.height ?? null);
-          });
-
-          hls.on(Hls.Events.ERROR, (_event, data) => {
-            logClientEvent({
-              level: data.fatal ? "error" : "warn",
-              event: "video.hls.error",
-              message: `HLS ${data.fatal ? "fatal" : "non-fatal"} error`,
-              clientOperationId,
-              data: {
-                path: photo.path,
-                type: data.type,
-                details: data.details,
-                fatal: data.fatal,
-              },
-              immediate: data.fatal,
-            });
-          });
-          // Recover in place; no raw fallback: an unrecoverable HLS error fails
-          // visibly rather than dropping to the full-size original.
-          attachHlsErrorRecovery(hls, (details) =>
-            markPlaybackUnavailable(`The stream failed (${details}).`),
-          );
           hlsRef.current = hls;
-          // Asymmetric ABR: downswitches stay on hls.js's own fast, untouched
-          // path; upswitches are gated behind a dwell period + sustained
-          // bandwidth headroom so a bad link settles instead of hunting (see
-          // hlsAbrGuard.ts for the GPU-cost rationale).
-          abrGuardDetachRef.current = attachHlsAbrUpswitchGuard(hls);
+          abrGuardDetachRef.current = detachAbrGuard;
           return;
         }
 
