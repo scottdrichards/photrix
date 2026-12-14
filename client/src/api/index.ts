@@ -65,7 +65,7 @@ export {
   updatePhotoMetadata,
 } from "./photos";
 
-export type { CapChange } from "./people";
+export type { CapChange } from "./personReview";
 
 export type { PhotoMetadataPatch } from "./photos";
 
@@ -85,12 +85,15 @@ export {
   separateCluster,
   setPersonTags,
   excludeFaceFromCluster,
+} from "./people";
+
+export {
   fetchPersonReview,
   applyPersonCutoff,
   setFaceVerdicts,
   refitCluster,
   shrinkToExcludeFace,
-} from "./people";
+} from "./personReview";
 
 export {
   fetchMomentClusterDetail,
