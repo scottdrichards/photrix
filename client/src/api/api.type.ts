@@ -1,5 +1,4 @@
 import type {
-  BackgroundTaskStatus,
   DateRangeFilter,
   FaceAttributeFilter,
   FaceClusterMatchMode,
@@ -9,12 +8,13 @@ import type {
   ShareScope,
   SearchSource,
   SearchSubSource,
-  ServerStatus as SharedServerStatus,
   ApiFilterOptions,
   SortOption,
-  TaskHoldup,
 } from "@photrix/filter-contract";
 import type {
+  BackgroundTaskStatus,
+  ServerStatus as SharedServerStatus,
+  TaskHoldup,
   DateHistogramBucket,
   DateHistogramGrouping,
   DateHistogramResult,
