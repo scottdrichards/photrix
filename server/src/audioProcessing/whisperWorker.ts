@@ -124,24 +124,6 @@ const armIdleUnload = (delayMs: number, reason: string) => {
   idleUnloadTimer.unref?.();
 };
 
-// A user request has arrived and the orchestrator froze us for it. Kill now,
-// synchronously, without waiting for the in-flight transcription to finish: a
-// frozen worker makes no progress anyway, so every byte it holds is taken
-// straight from the request the freeze was meant to protect. The abandoned file
-// is not lost — the kill is tagged deliberate, so its rejection is an eviction
-// and the task runner leaves it pending for a later retry rather than marking
-// it errored. Transcription is idempotent, so the discarded work is just time.
-onComputeWorkerSuspensionChange(COMPUTE_WORKER_IDS.whisper, (isSuspended) => {
-  if (isSuspended) {
-    quietSince = null; // a user is active; the quiet stretch is over
-    clearIdleUnload();
-    unloadWorker("suspended for user request", { force: true });
-    return;
-  }
-  quietSince = Date.now(); // activity window lapsed — quiet starts now
-  armIdleUnload(config().python.whisperIdleUnloadMs, "idle");
-});
-
 type WhisperReady = ReadyMessage & {
   device?: string;
   computeType?: string;
@@ -229,6 +211,26 @@ const whisper = createPythonWorkerClient({
       elapsedMs,
     });
   },
+});
+
+// Registered after `whisper` exists: the hook calls its listener at once
+// with the current state, and that call reads the client.
+// A user request has arrived and the orchestrator froze us for it. Kill now,
+// synchronously, without waiting for the in-flight transcription to finish: a
+// frozen worker makes no progress anyway, so every byte it holds is taken
+// straight from the request the freeze was meant to protect. The abandoned file
+// is not lost — the kill is tagged deliberate, so its rejection is an eviction
+// and the task runner leaves it pending for a later retry rather than marking
+// it errored. Transcription is idempotent, so the discarded work is just time.
+onComputeWorkerSuspensionChange(COMPUTE_WORKER_IDS.whisper, (isSuspended) => {
+  if (isSuspended) {
+    quietSince = null; // a user is active; the quiet stretch is over
+    clearIdleUnload();
+    unloadWorker("suspended for user request", { force: true });
+    return;
+  }
+  quietSince = Date.now(); // activity window lapsed — quiet starts now
+  armIdleUnload(config().python.whisperIdleUnloadMs, "idle");
 });
 
 const transcribe = async (videoPath: string, timeoutMs: number): Promise<TranscriptSegment[]> => {
