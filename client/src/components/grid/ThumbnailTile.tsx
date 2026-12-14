@@ -29,6 +29,8 @@ import {
 import { useLivePhotoPreview } from "./tileMedia/useLivePhotoPreview";
 import { useTileVideoPreview } from "./tileMedia/useTileVideoPreview";
 import { useTileScrubPreview } from "./tileMedia/useTileScrubPreview";
+import { useInlineVideoSeek } from "./tileMedia/useInlineVideoSeek";
+import { useLongPressSelect } from "./tileMedia/useLongPressSelect";
 import {
   useCoarsePointer,
   useDelayedFlag,
@@ -98,8 +100,6 @@ type Props = {
   showMatchReasons?: boolean;
 };
 
-const LONG_PRESS_MS = 500;
-
 /** How long a tile must sit in the close band before it earns the sharp 320. */
 const SHARP_DWELL_MS = 250;
 // Hover has to be held briefly before anything starts, so sweeping the pointer
@@ -133,14 +133,6 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     ? (photo.metadata?.momentClusterPreviewPaths ?? [])
     : [];
   const searchSources = photo.searchSources;
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressTriggeredRef = useRef(false);
-  // Scrub-seeking state for the inline video preview (see the scrub bar below).
-  // A ref rather than state for "is the user dragging": it's read inside the
-  // preview's onTimeUpdate handler purely to suppress a progress-bar fight
-  // between playback and an in-progress drag, and doesn't need a re-render.
-  const isScrubbingRef = useRef(false);
-  const [previewProgress, setPreviewProgress] = useState(0);
   const [isNear, tileRef, isClose] = useNearViewport<HTMLButtonElement>();
   const [isHovered, setIsHovered] = useState(false);
   // Whether to load the sharp 320 tile. The grid paints the cheap embedded micro
@@ -244,6 +236,11 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
 
   const durationLabel = isVideo ? formatDuration(photo.metadata?.duration) : null;
   const durationSeconds = toFiniteNumber(photo.metadata?.duration);
+  const seek = useInlineVideoSeek({
+    videoRef,
+    durationSeconds,
+    isPlaying: isPreviewPlaying,
+  });
 
   // Reset per-photo load state when a virtualized tile is reused for a new photo.
   useEffect(() => {
@@ -267,64 +264,15 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     return () => clearTimeout(timer);
   }, [isClose, wantSharp]);
 
-  // Reset the scrub position once playback stops so the next play (a fresh
-  // <video> element, starting at time 0) doesn't briefly show a stale fill.
-  useEffect(() => {
-    if (!isPreviewPlaying) setPreviewProgress(0);
-  }, [isPreviewPlaying]);
-
-  const handlePreviewTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
-    if (isScrubbingRef.current) return;
-    const video = e.currentTarget;
-    const dur = video.duration || durationSeconds || 0;
-    if (dur > 0 && Number.isFinite(video.currentTime)) {
-      setPreviewProgress(Math.min(1, Math.max(0, video.currentTime / dur)));
+  const longPress = useLongPressSelect(() => {
+    if (!selectionMode) {
+      enterSelectionMode();
     }
-  };
-
-  const seekFromClientX = (clientX: number, bar: HTMLElement) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const rect = bar.getBoundingClientRect();
-    const ratio =
-      rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
-    const dur = video.duration || durationSeconds || 0;
-    if (dur > 0) video.currentTime = ratio * dur;
-    setPreviewProgress(ratio);
-  };
-
-  // Every handler stops propagation: the scrub bar sits inside the tile
-  // <button>, and without this a drag would also toggle selection or open the
-  // fullscreen viewer via the tile's own click/pointer handlers.
-  const handleScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    e.preventDefault();
-    isScrubbingRef.current = true;
-    // Optional call: jsdom has no pointer capture.
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    seekFromClientX(e.clientX, e.currentTarget);
-  };
-
-  const handleScrubPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    if (!isScrubbingRef.current) return;
-    seekFromClientX(e.clientX, e.currentTarget);
-  };
-
-  const handleScrubPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    isScrubbingRef.current = false;
-  };
-
-  const handleScrubClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-  };
+    toggleChecked(photo);
+  });
 
   const handleClick = () => {
-    if (longPressTriggeredRef.current) {
-      longPressTriggeredRef.current = false;
-      return;
-    }
+    if (longPress.consumeLongPress()) return;
     if (selectionMode) {
       toggleChecked(photo);
       return;
@@ -336,32 +284,6 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
       requestLiveOpen(photo.path);
     }
     setSelected(photo);
-  };
-
-  const handlePointerDown = () => {
-    longPressTriggeredRef.current = false;
-    longPressTimerRef.current = setTimeout(() => {
-      longPressTriggeredRef.current = true;
-      if (!selectionMode) {
-        enterSelectionMode();
-      }
-      toggleChecked(photo);
-    }, LONG_PRESS_MS);
-  };
-
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
-  const handlePointerUp = () => {
-    cancelLongPress();
-  };
-
-  const handlePointerMove = () => {
-    cancelLongPress();
   };
 
   // Ignore a mouseenter the page scrolling under a parked cursor produced. See
@@ -542,10 +464,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
       onClick={handleClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={() => setIsHovered(false)}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerMove={handlePointerMove}
-      onPointerCancel={cancelLongPress}
+      {...longPress.pointerProps}
       aria-label={photo.name}
       aria-pressed={selectionMode ? isChecked : undefined}
     >
@@ -699,23 +618,15 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
                 playsInline
                 preload="none"
                 aria-hidden="true"
-                onTimeUpdate={handlePreviewTimeUpdate}
+                onTimeUpdate={seek.handleTimeUpdate}
               />
             )}
             {isPreviewPlaying && (
-              <div
-                className={css.scrubBar}
-                onClick={handleScrubClick}
-                onPointerDown={handleScrubPointerDown}
-                onPointerMove={handleScrubPointerMove}
-                onPointerUp={handleScrubPointerUp}
-                onPointerCancel={handleScrubPointerUp}
-                aria-hidden="true"
-              >
+              <div className={css.scrubBar} {...seek.barProps} aria-hidden="true">
                 <div className={css.scrubTrack}>
                   <div
                     className={css.scrubFill}
-                    style={{ width: `${previewProgress * 100}%` }}
+                    style={{ width: `${seek.progress * 100}%` }}
                   />
                 </div>
               </div>
