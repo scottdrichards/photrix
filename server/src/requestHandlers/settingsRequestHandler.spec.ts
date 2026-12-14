@@ -2,7 +2,8 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { fakeRequest, recordResponse } from "./handlerTest.fixture.ts";
 import { settingsRequestHandler } from "./settingsRequestHandler.ts";
 
-const exclusion = { operation: "and", conditions: [{ personId: { $eq: "3" } }] };
+// What the People view stores when the owner hides a person.
+const exclusion = { faceCluster: 3 };
 
 const setup = (stored: unknown = null) => {
   const database = {
@@ -51,6 +52,16 @@ describe("settingsRequestHandler", () => {
     const { call, database } = setup(exclusion);
     expect((await call("POST", route, body)).status()).toBe(200);
     expect(database.maintenance.setDefaultExclusionFilter).toHaveBeenCalledWith(null);
+  });
+
+  it("refuses a filter that can't compile, since every gallery query applies it", async () => {
+    const { call, database } = setup();
+    const response = await call("POST", route, { filter: { notAField: 1 } });
+    expect(response.status()).toBe(400);
+    expect(response.json()).toEqual({
+      error: "Invalid filter: Unknown filter field: notAField",
+    });
+    expect(database.maintenance.setDefaultExclusionFilter).not.toHaveBeenCalled();
   });
 
   it("answers a body that isn't JSON with 400 and stores nothing", async () => {
