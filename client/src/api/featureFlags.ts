@@ -1,4 +1,4 @@
-import type { FeatureFlagName, FeatureFlagState } from "@photrix/feature-flags";
+import type { FeatureFlagName, FeatureFlagState } from "@photrix/api-contract/feature-flags";
 import { fetchJsonOrThrow } from "./http";
 
 export const fetchFeatureFlags = async (): Promise<FeatureFlagState[]> =>

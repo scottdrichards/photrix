@@ -7,6 +7,18 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./feature-flags": {
+      "types": "./src/featureFlags.ts",
+      "default": "./src/featureFlags.ts"
+    },
+    "./hls-segment-headers": {
+      "types": "./src/hlsSegmentHeaders.ts",
+      "default": "./src/hlsSegmentHeaders.ts"
+    },
+    "./video-storyboard": {
+      "types": "./src/videoStoryboard.ts",
+      "default": "./src/videoStoryboard.ts"
     }
   }
 }

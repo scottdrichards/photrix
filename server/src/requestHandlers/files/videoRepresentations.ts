@@ -15,7 +15,7 @@ import {
 } from "../../videoProcessing/videoUtils.ts";
 import { generateVideoStoryboard } from "../../videoProcessing/videoStoryboard.ts";
 // Let the player tell a slow encoder from a slow network (feedback #178).
-import { ENCODE_SPEED_HEADER, SEGMENT_WAIT_HEADER } from "@photrix/hls-segment-headers";
+import { ENCODE_SPEED_HEADER, SEGMENT_WAIT_HEADER } from "@photrix/api-contract/hls-segment-headers";
 import {
   messageOf,
   unsupported,
@@ -174,7 +174,7 @@ export const serveScrubFrame = async (ctx: FileHandlingContext) => {
 
 // Feedback #168: the storyboard sprite the viewer shows while a video is
 // being dragged through. Built on first request and cached; the layout is
-// shared with the client (shared/video-storyboard).
+// shared with the client (shared/api-contract/src/videoStoryboard.ts).
 export const serveStoryboard = async (ctx: FileHandlingContext) => {
   const { res, database, subPath, normalizedPath } = ctx;
   if (!ctx.isVideo)

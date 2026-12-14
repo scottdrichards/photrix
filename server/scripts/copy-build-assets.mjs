@@ -34,18 +34,27 @@ for (const name of await readdir(sharedRoot)) {
   } catch {
     continue; // not a package (shared/assets)
   }
-  const source = manifest.exports?.["."]?.default;
-  if (typeof source !== "string") continue;
-  const compiled = source.replace(/\.ts$/, ".js");
+  // One re-export file per entry in the package's `exports`, so subpaths such
+  // as `@photrix/api-contract/feature-flags` resolve as well as the root.
+  const entries = Object.entries(manifest.exports ?? {}).filter(
+    ([, target]) => typeof target?.default === "string",
+  );
+  if (entries.length === 0) continue;
   const packageDir = resolve(serverRoot, "dist/node_modules", manifest.name);
   await mkdir(packageDir, { recursive: true });
+  const exportsMap = {};
+  for (const [subpath, target] of entries) {
+    const file = subpath === "." ? "index.js" : `${subpath.replace(/^\.\//, "")}.js`;
+    exportsMap[subpath] = `./${file}`;
+    const compiled = target.default.replace(/\.ts$/, ".js").replace(/^\.\//, "");
+    await writeFile(
+      resolve(packageDir, file),
+      `export * from "../../../shared/${name}/${compiled}";\n`,
+    );
+  }
   await writeFile(
     resolve(packageDir, "package.json"),
-    `${JSON.stringify({ name: manifest.name, type: "module", exports: "./index.js" }, null, 2)}\n`,
-  );
-  await writeFile(
-    resolve(packageDir, "index.js"),
-    `export * from "../../../shared/${name}/${compiled.replace(/^\.\//, "")}";\n`,
+    `${JSON.stringify({ name: manifest.name, type: "module", exports: exportsMap }, null, 2)}\n`,
   );
   console.log(`linked ${manifest.name}`);
 }

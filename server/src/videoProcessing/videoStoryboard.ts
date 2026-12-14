@@ -5,7 +5,7 @@ import {
   planStoryboard,
   storyboardFrameTime,
   type StoryboardPlan,
-} from "@photrix/video-storyboard";
+} from "@photrix/api-contract/video-storyboard";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import { scheduleMediaConversion } from "../common/mediaConversionScheduler.ts";
 import { runWithoutRequestAbortSignal } from "../common/requestAbort.ts";
@@ -17,7 +17,7 @@ import { fileExists } from "../common/fileExists.ts";
 /**
  * A video's storyboard: one JPEG holding a grid of small frames spread evenly
  * through it, which the viewer shows while you drag through the video
- * (feedback #168). The layout comes from `shared/video-storyboard`, which the
+ * (feedback #168). The layout comes from `@photrix/api-contract/video-storyboard`, which the
  * client reads too.
  *
  * Each frame is its own short ffmpeg run that seeks to the keyframe before its

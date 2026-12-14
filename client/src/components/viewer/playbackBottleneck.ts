@@ -1,7 +1,7 @@
 import {
   ENCODE_SPEED_HEADER,
   SEGMENT_WAIT_HEADER,
-} from "@photrix/hls-segment-headers";
+} from "@photrix/api-contract/hls-segment-headers";
 
 /**
  * Telling a slow encoder from a slow network (feedback #178).

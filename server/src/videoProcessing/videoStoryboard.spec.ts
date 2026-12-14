@@ -7,7 +7,7 @@ import {
   planStoryboard,
   storyboardFrameAt,
   storyboardFrameTime,
-} from "@photrix/video-storyboard";
+} from "@photrix/api-contract/video-storyboard";
 import { fillFrameGaps, generateVideoStoryboard } from "./videoStoryboard.ts";
 import { hasFfmpeg } from "./brokenVideos.fixture.ts";
 

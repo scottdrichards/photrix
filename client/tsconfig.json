@@ -15,10 +15,10 @@
     "types": ["vite/client", "vitest/globals"],
     "paths": {
       "@photrix/api-contract": ["../shared/api-contract/src/index.ts"],
-      "@photrix/feature-flags": ["../shared/feature-flags/src/featureFlags.ts"],
-      "@photrix/filter-contract": ["../shared/filter-contract/src/index.ts"],
-      "@photrix/hls-segment-headers": ["../shared/hls-segment-headers/src/index.ts"],
-      "@photrix/video-storyboard": ["../shared/video-storyboard/src/index.ts"]
+      "@photrix/api-contract/feature-flags": ["../shared/api-contract/src/featureFlags.ts"],
+      "@photrix/api-contract/hls-segment-headers": ["../shared/api-contract/src/hlsSegmentHeaders.ts"],
+      "@photrix/api-contract/video-storyboard": ["../shared/api-contract/src/videoStoryboard.ts"],
+      "@photrix/filter-contract": ["../shared/filter-contract/src/index.ts"]
     }
   },
   "include": ["src"],
