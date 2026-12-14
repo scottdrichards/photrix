@@ -78,9 +78,21 @@ const makeReq = (url: string, method: string, token: string | null, body?: unkno
   return req;
 };
 
+// Runs the handler as createServer runs its route, whose `auth: "session"`
+// answers anyone without a login session before the handler sees them.
 const load = async () => {
-  const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+  const { accountRequestHandler: handle } = await import("./accountRequestHandler.ts");
+  const { resolveRouteCaller } = await import("../auth/routeAuth.ts");
+  const { writeJson } = await import("../common/writeJson.ts");
   const authService = await import("../auth/authService.ts");
+  const accountRequestHandler = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const caller = resolveRouteCaller(req, "session");
+    if ("status" in caller) {
+      writeJson(res, caller.status, { error: caller.error });
+      return;
+    }
+    await handle(req, res, caller);
+  };
   return { accountRequestHandler, authService };
 };
 
@@ -94,7 +106,7 @@ describe("accountRequestHandler", () => {
 
       // An API token is not an interactive session, so it must be rejected.
       await accountRequestHandler(makeReq("/api/account", "GET", apiToken), res);
-      expect(getStatus()).toBe(401);
+      expect(getStatus()).toBe(403);
     } finally {
       overrideConfig({ PHOTRIX_ACCOUNTS: undefined });
     }
@@ -337,15 +349,16 @@ describe("accountRequestHandler", () => {
       const session = authService.issueToken("ivy");
       const key = authService.issueApiToken("ivy", "agent").token;
 
+      const { resolveRouteCaller } = await import("../auth/routeAuth.ts");
       const minted = createJsonResponse();
-      await authShareTokenHandler(
-        makeReq("/api/auth/share-token", "POST", key, {
-          filter: { rating: { min: 4 } },
-          label: "From key",
-        }),
-        minted.res,
-        {} as never,
-      );
+      const mintRequest = makeReq("/api/auth/share-token", "POST", key, {
+        filter: { rating: { min: 4 } },
+        label: "From key",
+      });
+      // The route's `auth: "owner"` resolves an MCP key to the account that owns it.
+      const owner = resolveRouteCaller(mintRequest, "owner");
+      if ("status" in owner) throw new Error(`Route refused the key: ${owner.status}`);
+      await authShareTokenHandler(mintRequest, minted.res, {} as never, owner.username);
       expect(minted.getStatus()).toBe(200);
       const shareToken = minted.getJson<{ token: string }>().token;
       await new Promise((r) => setTimeout(r, 0));

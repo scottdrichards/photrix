@@ -6,6 +6,7 @@ import type { FeedbackStore } from "./feedback/feedbackStore.ts";
 import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import type { ShareScope } from "@photrix/filter-contract";
 import type { ShareLinkLimit } from "./shareScope/shareLinkLimit.ts";
+import type { RouteAuth, RouteCaller } from "./auth/routeAuth.ts";
 import type { FilterElement } from "./indexDatabase/indexDatabase.type.ts";
 import { writeJson } from "./common/writeJson.ts";
 import { decodeRequestPath } from "./common/decodeRequestPath.ts";
@@ -66,6 +67,8 @@ export type RouteContext = {
   shareScope: ShareScope<unknown> | null;
   /** The share's filter, resolved. Only set on a `"scoped"` route; null otherwise. */
   shareFilter: unknown;
+  /** The signed-in account calling a route with `auth`; null on every other route. */
+  caller: RouteCaller | null;
 };
 
 /**
@@ -85,6 +88,11 @@ export type Route = {
   /** An exact pathname, or a prefix when it ends in `*`. Matched against the pathname, never the query. */
   path: string;
   shareLink: ShareLinkAccess;
+  /**
+   * Set when the route acts for a signed-in account; `createServer` answers
+   * 401/403 for anyone else and puts the account in `ctx.caller`.
+   */
+  auth?: RouteAuth;
   /** A request budget for each share link on this route; signed-in callers have none. */
   shareLinkLimit?: ShareLinkLimit;
   handle: (ctx: RouteContext) => Promise<void> | void;
@@ -97,6 +105,12 @@ export type RouteDeps = {
   featureFlags: FeatureFlagStore;
   feedback: FeedbackStore;
   pushSubscriptions: PushSubscriptionStore;
+};
+
+/** The caller of a route with `auth` set, which `createServer` has already checked. */
+const callerOf = ({ caller }: RouteContext): RouteCaller => {
+  if (!caller) throw new Error("This route reads its caller, so it needs `auth` set");
+  return caller;
 };
 
 export const matchesRoute = (
@@ -127,7 +141,8 @@ export const createRoutes = ({
   const getCoverage = createCoverageReporter(database.analysis);
 
   return [
-    // --- Sign-in. These bypass the auth gate. ---
+    // --- Sign-in. These bypass the auth gate; the ones with `auth` check
+    // their caller instead. ---
     {
       method: "POST",
       path: "/api/auth/login",
@@ -145,26 +160,33 @@ export const createRoutes = ({
       method: "POST",
       path: "/api/auth/share-token",
       shareLink: "allowed",
-      handle: ({ req, res }) => authShareTokenHandler(req, res, database),
+      auth: "owner",
+      handle: (ctx) =>
+        authShareTokenHandler(ctx.req, ctx.res, database, callerOf(ctx).username),
     },
     // A link to exactly the posted files; see authShareSelectionHandler.
     {
       method: "POST",
       path: "/api/auth/share-selection",
       shareLink: "allowed",
-      handle: ({ req, res }) => authShareSelectionHandler(req, res, database),
+      auth: "owner",
+      handle: (ctx) =>
+        authShareSelectionHandler(ctx.req, ctx.res, database, callerOf(ctx).username),
     },
     {
       method: "POST",
       path: "/api/auth/passkey/registration-options",
       shareLink: "allowed",
-      handle: ({ req, res }) => passkeyRegistrationOptionsHandler(req, res),
+      auth: "session",
+      handle: (ctx) => passkeyRegistrationOptionsHandler(ctx.res, callerOf(ctx).username),
     },
     {
       method: "POST",
       path: "/api/auth/passkey/registration-verify",
       shareLink: "allowed",
-      handle: ({ req, res }) => passkeyRegistrationVerifyHandler(req, res),
+      auth: "session",
+      handle: (ctx) =>
+        passkeyRegistrationVerifyHandler(ctx.req, ctx.res, callerOf(ctx).username),
     },
     {
       method: "POST",
@@ -178,11 +200,11 @@ export const createRoutes = ({
       shareLink: "allowed",
       handle: ({ req, res }) => passkeyAuthenticationVerifyHandler(req, res),
     },
-    // The handler requires an interactive session itself, which a share token never is.
     {
       path: "/api/account*",
       shareLink: "allowed",
-      handle: ({ req, res }) => accountRequestHandler(req, res),
+      auth: "session",
+      handle: (ctx) => accountRequestHandler(ctx.req, ctx.res, callerOf(ctx)),
     },
 
     // The daily "on this day" notification picks from the whole library, and the

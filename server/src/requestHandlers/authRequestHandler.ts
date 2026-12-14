@@ -4,17 +4,12 @@ import {
   type ShareScope,
 } from "@photrix/filter-contract";
 import {
-  extractToken,
-  getSessionUsername,
-  getTokenOwner,
-  isShareToken,
   issueSelectionLink,
   issueShareToken,
   issueToken,
   recordShareLink,
   revokeToken,
   validateCredentials,
-  validateToken,
 } from "../auth/authService.ts";
 import {
   generatePasskeyAuthenticationOptions,
@@ -75,37 +70,17 @@ export const authLoginHandler = async (
 };
 
 // Issues a share token tied to a specific filter.
-// Requires an existing valid token (bypasses the main auth gate, so we validate manually).
-// The stored filter is enforced server-side on every request that uses the returned token.
+// `owner` is the account the link is recorded under, so it can be listed,
+// expired and revoked; the route's `auth: "owner"` resolves it, and a share link
+// may not mint another. The stored filter is enforced server-side on every
+// request that uses the returned token.
 export const authShareTokenHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
   database: IndexDatabase,
+  owner: string,
 ): Promise<void> => {
   const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const token = extractToken(
-    req.headers["authorization"],
-    parsedUrl.searchParams.get("token"),
-  );
-  if (!token || !validateToken(token)) {
-    writeJson(res, 401, { error: "Unauthorized" });
-    return;
-  }
-
-  // Share tokens may not mint new tokens — only full-auth sessions may.
-  if (isShareToken(token)) {
-    writeJson(res, 403, { error: "Forbidden" });
-    return;
-  }
-
-  // Every link is recorded under its owner so it can be listed, expired and
-  // revoked. A credential with no resolvable owner may not mint one.
-  const owner = getTokenOwner(token);
-  if (!owner) {
-    writeJson(res, 403, { error: "Forbidden" });
-    return;
-  }
-
   const body = await readJsonRequest<ShareScope<unknown>>(req, res);
   if (!body) return;
 
@@ -231,22 +206,8 @@ export const authShareSelectionHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
   database: Pick<IndexDatabase, "queryFiles">,
+  owner: string,
 ): Promise<void> => {
-  const token = extractToken(
-    req.headers["authorization"],
-    new URL(req.url ?? "/", "http://localhost").searchParams.get("token"),
-  );
-  if (!token || !validateToken(token)) {
-    writeJson(res, 401, { error: "Unauthorized" });
-    return;
-  }
-  // Same rules as a filter link: a share link can't mint another, and every
-  // link has an owner who can list and revoke it.
-  const owner = isShareToken(token) ? null : getTokenOwner(token);
-  if (!owner) {
-    writeJson(res, 403, { error: "Forbidden" });
-    return;
-  }
 
   const body = await readJsonRequest<{ paths?: unknown }>(req, res);
   if (!body) return;
@@ -287,29 +248,15 @@ export const authShareSelectionHandler = async (
 
 // --- Passkey endpoints ---
 
+// The passkey is always for the signed-in account, `username`. The route's
+// `auth: "session"` resolves it: a share link or API key may not add a
+// sign-in method.
 export const passkeyRegistrationOptionsHandler = async (
-  req: http.IncomingMessage,
   res: http.ServerResponse,
+  username: string,
 ): Promise<void> => {
   if (!isPasskeySupported() || !isPublicOriginConfigured()) {
     writeJson(res, 503, { error: "Passkeys not available" });
-    return;
-  }
-
-  const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const token = extractToken(
-    req.headers["authorization"],
-    parsedUrl.searchParams.get("token"),
-  );
-  if (!token || !validateToken(token)) {
-    writeJson(res, 401, { error: "Unauthorized" });
-    return;
-  }
-  // The passkey is always for the signed-in account. Only an interactive
-  // session has one: a share link or API key may not add a sign-in method.
-  const username = getSessionUsername(token);
-  if (!username) {
-    writeJson(res, 403, { error: "Forbidden" });
     return;
   }
 
@@ -320,24 +267,10 @@ export const passkeyRegistrationOptionsHandler = async (
 export const passkeyRegistrationVerifyHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
+  username: string,
 ): Promise<void> => {
   if (!isPasskeySupported() || !isPublicOriginConfigured()) {
     writeJson(res, 503, { error: "Passkeys not available" });
-    return;
-  }
-
-  const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const token = extractToken(
-    req.headers["authorization"],
-    parsedUrl.searchParams.get("token"),
-  );
-  if (!token || !validateToken(token)) {
-    writeJson(res, 401, { error: "Unauthorized" });
-    return;
-  }
-  const username = getSessionUsername(token);
-  if (!username) {
-    writeJson(res, 403, { error: "Forbidden" });
     return;
   }
 

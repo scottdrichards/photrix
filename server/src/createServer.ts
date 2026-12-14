@@ -18,6 +18,7 @@ import {
 } from "./auth/authService.ts";
 import { resolveShareFilter, ShareScopeError } from "./shareScope/shareScope.ts";
 import { takeShareLinkRequest } from "./shareScope/shareLinkLimit.ts";
+import { resolveRouteCaller, type RouteCaller } from "./auth/routeAuth.ts";
 import { FilterCompileError } from "./indexDatabase/filterToSQL.ts";
 import { bindRequestAbortSignal, isAbortError } from "./common/requestAbort.ts";
 import { sharePreviewRequestHandler } from "./requestHandlers/sharePreviewRequestHandler.ts";
@@ -185,6 +186,16 @@ export const createServer = (
       return;
     }
 
+    let caller: RouteCaller | null = null;
+    if (route.auth) {
+      const resolved = resolveRouteCaller(req, route.auth);
+      if ("status" in resolved) {
+        writeJson(res, resolved.status, { error: resolved.error });
+        return;
+      }
+      caller = resolved;
+    }
+
     let shareFilter: unknown = null;
     if (shareScope && route.shareLink === "forbidden") {
       writeJson(res, 403, { error: "Forbidden" });
@@ -208,7 +219,7 @@ export const createServer = (
       }
     }
 
-    await route.handle({ req, res, pathname, shareScope, shareFilter });
+    await route.handle({ req, res, pathname, shareScope, shareFilter, caller });
   };
 
   const server = http.createServer((req, res) => {

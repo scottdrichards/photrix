@@ -1,8 +1,6 @@
 import type http from "node:http";
+import type { RouteCaller } from "../auth/routeAuth.ts";
 import {
-  extractToken,
-  getSessionUsername,
-  isAuthEnabled,
   issueApiToken,
   listApiTokens,
   listSessions,
@@ -26,41 +24,13 @@ import { roughPlacesFor } from "../auth/ipGeolocation.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { readJsonRequest } from "../common/readBody.ts";
 
-type Resolved = { username: string; token: string };
-
-const resolveSession = (
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Resolved | null => {
-  const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const token = extractToken(
-    req.headers["authorization"],
-    parsedUrl.searchParams.get("token"),
-  );
-  const username = token ? getSessionUsername(token) : null;
-  if (!token || !username) {
-    // With auth off there is no session to sign in to, so a 401 would be a lie:
-    // the client treats any 401 as "signed out" and swaps the whole app for the
-    // login screen the moment the Account panel opens.
-    if (!isAuthEnabled()) {
-      writeJson(res, 404, { error: "Accounts are not enabled on this server" });
-      return null;
-    }
-    writeJson(res, 401, { error: "Unauthorized" });
-    return null;
-  }
-  return { username, token };
-};
-
-// Routes every /api/account/* request. Requires an interactive login session
-// (API/share tokens do not resolve to a username, so they are rejected here).
+// Routes every /api/account/* request, for the interactive login session that
+// the route's `auth: "session"` resolved.
 export const accountRequestHandler = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
+  { username, token }: RouteCaller,
 ): Promise<void> => {
-  const session = resolveSession(req, res);
-  if (!session) return;
-  const { username, token } = session;
 
   const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
   const method = req.method ?? "GET";
