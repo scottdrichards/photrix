@@ -32,8 +32,12 @@ const renderPreviewPage = async (
   req.headers = { host: "photos.example.com" };
 
   let body = "";
+  let headers: Record<string, string> = {};
   const res = {
-    writeHead: jest.fn(() => res),
+    writeHead: jest.fn((_status: number, sent?: Record<string, string>) => {
+      headers = sent ?? {};
+      return res;
+    }),
     end: jest.fn((chunk?: string) => {
       if (chunk) body += chunk;
       return res;
@@ -49,7 +53,7 @@ const renderPreviewPage = async (
   } as unknown as IndexDatabase;
 
   await sharePreviewRequestHandler(req, res, database);
-  return { body, database };
+  return { body, database, headers };
 };
 
 const renderPreview = async (files: PreviewFile[], namedPeople: Record<string, number>) => {
@@ -127,5 +131,23 @@ describe("sharePreviewRequestHandler scope", () => {
     } finally {
       currentScope = tripScope;
     }
+  });
+});
+
+describe("sharePreviewRequestHandler security headers", () => {
+  it("runs only its own redirect script, by a nonce that changes per response", async () => {
+    currentScope = tripScope;
+    const first = await renderPreviewPage([photo("a.jpg", 5)], {});
+    const second = await renderPreviewPage([photo("a.jpg", 5)], {});
+
+    const policy = first.headers["Content-Security-Policy"];
+    const nonce = /script-src 'nonce-([^']+)'/.exec(policy)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(first.body).toContain(`<script nonce="${nonce}">`);
+    expect(first.body.match(/<script/g)).toHaveLength(1);
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("img-src 'self'");
+    expect(second.headers["Content-Security-Policy"]).not.toBe(policy);
+    expect(first.headers["Referrer-Policy"]).toBe("same-origin");
   });
 });

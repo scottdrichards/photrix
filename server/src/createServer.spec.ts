@@ -127,6 +127,11 @@ describe("createServer", () => {
       expect(response.headers["x-request-id"]).toMatch(/.+/);
     });
 
+    it("tells browsers not to guess content types", async () => {
+      const response = await request("/api/health");
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    });
+
     it("answers a CORS preflight with 204 and the allowed methods", async () => {
       const response = await request("/api/health", { method: "OPTIONS" });
       expect(response.status).toBe(204);
