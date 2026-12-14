@@ -110,6 +110,9 @@ export const createServer = (
       "Content-Type, Authorization, X-Client-Session-Id, X-Client-Operation-Id, X-Client-Request-Id, X-Request-Id",
     );
     res.setHeader("Vary", "Origin");
+    // Responses are JSON, media and one HTML page, each with its own type, so a
+    // browser never needs to guess one.
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);

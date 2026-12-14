@@ -1,4 +1,5 @@
 import type http from "node:http";
+import { randomBytes } from "node:crypto";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getShareLinkLabel, getShareScope } from "../auth/authService.ts";
 import { resolveShareFilter } from "../shareScope/shareScope.ts";
@@ -21,6 +22,24 @@ const getOrigin = (req: http.IncomingMessage): string => {
     "http";
   const host = req.headers.host ?? "localhost";
   return `${proto}://${host}`;
+};
+
+/**
+ * The page is static apart from its one redirect script, which runs by nonce.
+ * Images come from this server, which can sit behind PHOTRIX_PUBLIC_URL.
+ * No frame-ancestors: dashboards embed share links on purpose.
+ */
+const previewPagePolicy = (nonce: string): string => {
+  const publicUrl = config().server.publicUrl;
+  const imageSources = publicUrl ? `'self' ${new URL(publicUrl).origin}` : "'self'";
+  return [
+    "default-src 'none'",
+    `img-src ${imageSources}`,
+    "style-src 'unsafe-inline'",
+    `script-src 'nonce-${nonce}'`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
 };
 
 const VIDEO_EXTENSIONS = /\.(mp4|mov|m4v|mkv|webm|avi|wmv)$/i;
@@ -137,6 +156,7 @@ export const sharePreviewRequestHandler = async (
     </div>`
       : "";
 
+  const nonce = randomBytes(16).toString("base64");
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -222,10 +242,14 @@ ${twitterImageTag}
       <a class="open" href="${escapeHtml(openSharedViewHref)}">Open shared view</a>
     </div>
   </div>
-  <script>window.location.replace(${JSON.stringify(openSharedViewHref)});</script>
+  <script nonce="${nonce}">window.location.replace(${JSON.stringify(openSharedViewHref)});</script>
 </body>
 </html>`;
 
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": previewPagePolicy(nonce),
+    "Referrer-Policy": "same-origin",
+  });
   res.end(html);
 };
