@@ -1,7 +1,8 @@
 import type { FaceClusterLayout } from "./faceClusterLayout.ts";
 import { AsyncSqlite } from "../../common/asyncSqlite.ts";
 import { type FaceReviewFace, type FaceReviewResult } from "../../indexDatabase/indexDatabase.type.ts";
-import { FaceClusterEngine, type FaceVerdict, toUnitFloat32 } from "./faceClusterEngine.ts";
+import { FaceClusterEngine, type FaceVerdict } from "./faceClusterEngine.ts";
+import { toUnitFloat32 } from "./clusterCentroid.ts";
 import { dotProduct } from "../../common/dotProduct.ts";
 import { toAlignedFloat32 } from "../../common/toAlignedFloat32.ts";
 import { planOptimization, scoreAnomalies, suggestCutoff, type AnomalyInput, type OptimizeCluster, type OptimizeProposal } from "../review/faceReview.ts";

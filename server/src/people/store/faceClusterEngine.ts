@@ -2,14 +2,38 @@ import type { FaceVerdict } from "@photrix/api-contract";
 import type { AsyncSqlite } from "../../common/asyncSqlite.ts";
 import { runWithoutRequestAbortSignal } from "../../common/requestAbort.ts";
 import { getLogger } from "../../observability/logger.ts";
-import { decodeEmbedding } from "../../indexDatabase/embeddingCodec.ts";
 import { attempt } from "../../common/result.ts";
 import { dotProduct } from "../../common/dotProduct.ts";
 import { toAlignedFloat32 } from "../../common/toAlignedFloat32.ts";
+import {
+  addToMean,
+  type ClusterCentroid,
+  magnitudeOf,
+  mergeMeans,
+  referenceSimilarity,
+  subtractFromMean,
+  toUnitFloat32,
+} from "./clusterCentroid.ts";
 
 export type { FaceVerdict };
 
 const log = getLogger("faceClusterEngine");
+
+/** Records (or replaces) the user's verdict on one face, against a person root. */
+const verdictUpsert = (
+  faceId: number,
+  personId: number,
+  verdict: "confirmed" | "rejected",
+  decidedAt: number,
+): { sql: string; params: unknown[] } => ({
+  sql: `INSERT INTO faceVerdicts (faceId, personId, verdict, decidedAt)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(faceId) DO UPDATE SET
+          personId = excluded.personId,
+          verdict = excluded.verdict,
+          decidedAt = excluded.decidedAt`,
+  params: [faceId, personId, verdict, decidedAt],
+});
 
 /**
  * Two face embeddings closer than this cosine similarity are considered the
@@ -120,26 +144,8 @@ const REFRESH_WRITE_CHUNK = 512;
 export class FaceClusterEngine {
   private db: AsyncSqlite;
   /** Sorted by weight descending (approximately — see resortIfDue). */
-  private clusters: Array<{
-    id: number;
-    /** Unnormalized running mean of member unit vectors. */
-    mean: Float32Array;
-    /** Cached |mean|, so similarity is dot(v, mean) / magnitude. */
-    magnitude: number;
-    weight: number;
-    /** `weight` when member similarities were last rescored (see refresh). */
-    refreshedWeight: number;
-    /**
-     * User-set similarity floor for joining this cluster, measured against
-     * `anchor` when there is one and the running mean otherwise. NULL = none.
-     */
-    radius: number | null;
-    /** Unit-length centroid of the user-confirmed faces only; null until enough exist. */
-    anchor: Float32Array | null;
-    /** How many confirmed faces `anchor` was built from. */
-    anchorCount: number;
-  }> = [];
-  private clustersById = new Map<number, FaceClusterEngine["clusters"][number]>();
+  private clusters: ClusterCentroid[] = [];
+  private clustersById = new Map<number, ClusterCentroid>();
   private nextClusterId = 1;
   private loadPromise?: Promise<void>;
   private mutationsSinceSort = 0;
@@ -239,7 +245,7 @@ export class FaceClusterEngine {
 
       const now = Date.now();
       const faceUpdates: Array<{ sql: string; params: unknown[] }> = [];
-      const dirty = new Set<FaceClusterEngine["clusters"][number]>();
+      const dirty = new Set<ClusterCentroid>();
 
       let processed = 0;
       for (const face of faces) {
@@ -273,7 +279,7 @@ export class FaceClusterEngine {
         }
 
         this.resortIfDue();
-        let match: FaceClusterEngine["clusters"][number] | undefined;
+        let match: ClusterCentroid | undefined;
         let similarity = -1;
         for (const cluster of this.clusters) {
           const dot = dotProduct(unit, cluster.mean) / cluster.magnitude;
@@ -306,12 +312,7 @@ export class FaceClusterEngine {
         }
 
         if (match) {
-          const { mean, weight } = match;
-          for (let i = 0; i < mean.length; i += 1) {
-            mean[i] = (mean[i] * weight + unit[i]) / (weight + 1);
-          }
-          match.weight = weight + 1;
-          match.magnitude = magnitudeOf(mean);
+          addToMean(match, unit);
         } else {
           match = {
             id: this.nextClusterId++,
@@ -354,7 +355,7 @@ export class FaceClusterEngine {
 
       const now = Date.now();
       const statements: Array<{ sql: string; params: unknown[] }> = [];
-      const dirty = new Set<FaceClusterEngine["clusters"][number]>();
+      const dirty = new Set<ClusterCentroid>();
 
       for (const face of faces) {
         const cluster = this.clustersById.get(face.clusterId);
@@ -362,25 +363,7 @@ export class FaceClusterEngine {
         const unit = toUnitFloat32(face.embedding);
         if (!unit) continue;
 
-        if (cluster.weight <= 1) {
-          this.clustersById.delete(cluster.id);
-          this.clusters.splice(this.clusters.indexOf(cluster), 1);
-          dirty.delete(cluster);
-          statements.push({
-            sql: "DELETE FROM faceClusters WHERE id = ?",
-            params: [cluster.id],
-          });
-          continue;
-        }
-
-        const { mean, weight } = cluster;
-        for (let i = 0; i < mean.length; i += 1) {
-          mean[i] = (mean[i] * weight - unit[i]) / (weight - 1);
-        }
-        cluster.weight = weight - 1;
-        cluster.magnitude = magnitudeOf(mean);
-        dirty.add(cluster);
-        this.mutationsSinceSort += 1;
+        this.detachMember(cluster, unit, dirty, statements);
       }
 
       await this.persist(statements, dirty, now);
@@ -420,7 +403,7 @@ export class FaceClusterEngine {
 
       const now = Date.now();
       const statements: Array<{ sql: string; params: unknown[] }> = [];
-      const dirty = new Set<FaceClusterEngine["clusters"][number]>();
+      const dirty = new Set<ClusterCentroid>();
       const touched = new Set<number>();
 
       for (const face of faces) {
@@ -428,24 +411,7 @@ export class FaceClusterEngine {
         const unit = cluster ? toUnitFloat32(face.embedding) : null;
         if (cluster && unit) {
           touched.add(cluster.id);
-          if (cluster.weight <= 1) {
-            this.clustersById.delete(cluster.id);
-            this.clusters.splice(this.clusters.indexOf(cluster), 1);
-            dirty.delete(cluster);
-            statements.push({
-              sql: "DELETE FROM faceClusters WHERE id = ?",
-              params: [cluster.id],
-            });
-          } else {
-            const { mean, weight } = cluster;
-            for (let i = 0; i < mean.length; i += 1) {
-              mean[i] = (mean[i] * weight - unit[i]) / (weight - 1);
-            }
-            cluster.weight = weight - 1;
-            cluster.magnitude = magnitudeOf(mean);
-            dirty.add(cluster);
-            this.mutationsSinceSort += 1;
-          }
+          this.detachMember(cluster, unit, dirty, statements);
         }
 
         statements.push(
@@ -453,15 +419,7 @@ export class FaceClusterEngine {
             sql: "UPDATE faces SET clusterId = ?, clusterSimilarity = NULL WHERE id = ?",
             params: [MANUALLY_EXCLUDED_CLUSTER_ID, face.id],
           },
-          {
-            sql: `INSERT INTO faceVerdicts (faceId, personId, verdict, decidedAt)
-                  VALUES (?, ?, 'rejected', ?)
-                  ON CONFLICT(faceId) DO UPDATE SET
-                    personId = excluded.personId,
-                    verdict = excluded.verdict,
-                    decidedAt = excluded.decidedAt`,
-            params: [face.id, face.personId, now],
-          },
+          verdictUpsert(face.id, face.personId, "rejected", now),
         );
       }
 
@@ -489,15 +447,7 @@ export class FaceClusterEngine {
       await this.ensureLoaded();
       const now = Date.now();
       await this.db.transaction(
-        faces.map((face) => ({
-          sql: `INSERT INTO faceVerdicts (faceId, personId, verdict, decidedAt)
-                VALUES (?, ?, 'confirmed', ?)
-                ON CONFLICT(faceId) DO UPDATE SET
-                  personId = excluded.personId,
-                  verdict = excluded.verdict,
-                  decidedAt = excluded.decidedAt`,
-          params: [face.id, face.personId, now] as unknown[],
-        })),
+        faces.map((face) => verdictUpsert(face.id, face.personId, "confirmed", now)),
       );
       await this.recomputeAnchors([...new Set(faces.map((face) => face.clusterId))]);
     });
@@ -579,7 +529,7 @@ export class FaceClusterEngine {
       await this.ensureLoaded();
       const clusters = clusterIds
         .map((id) => this.clustersById.get(id))
-        .filter((cluster): cluster is FaceClusterEngine["clusters"][number] =>
+        .filter((cluster): cluster is ClusterCentroid =>
           Boolean(cluster),
         );
       if (!clusters.length) return null;
@@ -1098,7 +1048,7 @@ export class FaceClusterEngine {
   }
 
   private async refreshClusterSimilarities(
-    cluster: FaceClusterEngine["clusters"][number],
+    cluster: ClusterCentroid,
   ): Promise<void> {
     // Capture the baseline before touching the DB; nothing mutates the cluster
     // mid-pass (we hold the chain), so this is the weight the rescore reflects.
@@ -1210,7 +1160,7 @@ export class FaceClusterEngine {
 
   private async persist(
     statements: Array<{ sql: string; params: unknown[] }>,
-    dirty: Set<FaceClusterEngine["clusters"][number]>,
+    dirty: Set<ClusterCentroid>,
     updatedAt: number,
   ): Promise<void> {
     for (const cluster of dirty) {
@@ -1247,17 +1197,8 @@ export class FaceClusterEngine {
       const target = this.clustersById.get(targetId);
       if (!source || !target) return;
 
-      // Combine running means: weighted average of both unnormalized sums.
-      const totalWeight = source.weight + target.weight;
-      for (let i = 0; i < target.mean.length; i += 1) {
-        target.mean[i] =
-          (target.mean[i] * target.weight + source.mean[i] * source.weight) / totalWeight;
-      }
-      target.weight = totalWeight;
-      target.magnitude = magnitudeOf(target.mean);
-
-      this.clustersById.delete(sourceId);
-      this.clusters.splice(this.clusters.indexOf(source), 1);
+      mergeMeans(target, source);
+      this.forgetCluster(source);
       this.mutationsSinceSort += 1;
 
       await this.db.transaction([
@@ -1285,6 +1226,33 @@ export class FaceClusterEngine {
     });
   }
 
+  /** Drops a cluster from the in-memory list and index (not from the database). */
+  private forgetCluster(cluster: ClusterCentroid): void {
+    this.clustersById.delete(cluster.id);
+    this.clusters.splice(this.clusters.indexOf(cluster), 1);
+  }
+
+  /**
+   * Takes one member out of a cluster's mean, marking it dirty, or deletes the
+   * cluster when that member was its last. Shared by re-detection and rejection.
+   */
+  private detachMember(
+    cluster: ClusterCentroid,
+    unit: Float32Array,
+    dirty: Set<ClusterCentroid>,
+    statements: Array<{ sql: string; params: unknown[] }>,
+  ): void {
+    if (cluster.weight <= 1) {
+      this.forgetCluster(cluster);
+      dirty.delete(cluster);
+      statements.push({ sql: "DELETE FROM faceClusters WHERE id = ?", params: [cluster.id] });
+      return;
+    }
+    subtractFromMean(cluster, unit);
+    dirty.add(cluster);
+    this.mutationsSinceSort += 1;
+  }
+
   /**
    * Keeps the scan order roughly weight-descending so the early-exit match
    * scan hits large clusters first. Exact order doesn't matter, so re-sorting
@@ -1296,40 +1264,3 @@ export class FaceClusterEngine {
     this.mutationsSinceSort = 0;
   }
 }
-
-/**
- * Converts a stored face embedding BLOB into a Float32 unit vector.
- *
- * Delegates to the storage codec, which infers the dimension from the blob
- * length. Returns null for empty, malformed or zero-magnitude embeddings;
- * callers stamp those UNCLUSTERABLE.
- */
-export const toUnitFloat32 = (buffer: Buffer | Uint8Array): Float32Array | null =>
-  decodeEmbedding(buffer);
-
-/**
- * Similarity of a unit vector to a cluster's *reference* point — its anchor if
- * the user has confirmed enough faces to build one, otherwise the running mean.
- *
- * The distinction is the whole point of the anchor. Asking "is this face far
- * from the centroid?" when the centroid is a mean over the intruders you are
- * trying to find is self-defeating: every intruder has already moved the
- * target towards itself, and a cluster with several of them measures them as
- * closer than they are. The anchor is fixed by faces the user has vouched for,
- * so it doesn't move when a bad face joins.
- */
-const referenceSimilarity = (
-  cluster: { mean: Float32Array; magnitude: number; anchor: Float32Array | null },
-  unit: Float32Array,
-): number =>
-  cluster.anchor
-    ? dotProduct(unit, cluster.anchor)
-    : dotProduct(unit, cluster.mean) / cluster.magnitude;
-
-const magnitudeOf = (vector: Float32Array): number => {
-  let magnitudeSquared = 0;
-  for (let i = 0; i < vector.length; i += 1) {
-    magnitudeSquared += vector[i] * vector[i];
-  }
-  return Math.sqrt(magnitudeSquared);
-};
