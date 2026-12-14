@@ -45,10 +45,8 @@ import {
   searchInterpretRequestHandler,
   searchWarmRequestHandler,
 } from "./requestHandlers/searchInterpretRequestHandler.ts";
-import {
-  searchRequestHandler,
-  searchStatusRequestHandler,
-} from "./requestHandlers/searchRequestHandler.ts";
+import { searchRequestHandler } from "./requestHandlers/searchRequestHandler.ts";
+import { searchStatusRequestHandler } from "./requestHandlers/searchSourceStatus.ts";
 import { faceIdentifyRequestHandler } from "./requestHandlers/faceIdentifyRequestHandler.ts";
 import { peopleRequestHandler } from "./requestHandlers/peopleRequestHandler.ts";
 import { pushRequestHandler } from "./requestHandlers/pushRequestHandler.ts";

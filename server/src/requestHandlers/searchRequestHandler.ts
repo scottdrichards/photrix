@@ -7,24 +7,26 @@ import {
   type SearchSource,
   type SearchSubSource,
   type ShareScope,
-  type SortOption,
 } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
-import {
-  embedText,
-  getImageSearchModelLoad,
-  getImageSearchModelState,
-  type SearchModelState,
-} from "../imageAnalysis/imageAnalysisWorker.ts";
-import {
-  embedTextWithClap,
-  getAudioSearchModelLoad,
-  getAudioSearchModelState,
-} from "../audioProcessing/clapWorker.ts";
-import type { ModelLoadProgress } from "../common/modelLoadTimer.ts";
+import { embedText } from "../imageAnalysis/imageAnalysisWorker.ts";
+import { embedTextWithClap } from "../audioProcessing/clapWorker.ts";
 import { getLogger } from "../observability/logger.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { config } from "../config/config.ts";
+import {
+  countFilesPerSource,
+  fuseRankings,
+  sortSearchResults,
+  type SearchResult,
+} from "./searchRanking.ts";
+import {
+  getSubSourceStates,
+  partOutcome,
+  sourceOutcome,
+  type SearchPartOutcome,
+  type SearchSourceOutcome,
+} from "./searchSourceStatus.ts";
 
 const log = getLogger("searchRequestHandler");
 
@@ -47,144 +49,10 @@ const log = getLogger("searchRequestHandler");
 // recall. Transcript search now requires whole-word matches (all query terms for
 // multi-word queries), so it stays precise enough without a separate floor.
 
-/**
- * Readiness of the model behind each individual search. The text searches are
- * plain SQL, so they are always ready. Cheap to call: it reads in-process flags
- * only and never spawns or wakes a worker.
- */
-const getSubSourceStates = (): Record<SearchSubSource, SearchModelState> => ({
-  image: getImageSearchModelState(),
-  audio: getAudioSearchModelState(),
-  transcript: "ready",
-  caption: "ready",
-  metadata: "ready",
-  path: "ready",
-});
-
-/**
- * One state for a kind of matching from the states of its searches: ready
- * when every search that can run is ready, loading while any is still
- * loading, unavailable only when none can run at all.
- */
-const combineModelStates = (states: SearchModelState[]): SearchModelState => {
-  const usable = states.filter((state) => state !== "unavailable");
-  if (usable.length === 0) return "unavailable";
-  if (usable.includes("loading")) return "loading";
-  if (usable.includes("cold")) return "cold";
-  return "ready";
-};
-
-const getSearchSourceStates = (
-  parts: Record<SearchSubSource, SearchModelState> = getSubSourceStates(),
-): Record<SearchSource, SearchModelState> => ({
-  semantic: combineModelStates(SEARCH_SUB_SOURCES.semantic.map((part) => parts[part])),
-  text: combineModelStates(SEARCH_SUB_SOURCES.text.map((part) => parts[part])),
-});
-
-/**
- * What happened to one search in a request, so the client can say why a
- * modality is missing from the results instead of silently showing fewer.
- * `loading` means it timed out while its model was still being loaded — the
- * common, self-resolving case — as opposed to a warm model that was too slow.
- * `count` is how many hits it contributed to the fusion (after its relevance
- * floor), so the UI can show what each kind of matching found.
- */
-export type SearchPartOutcome =
-  | { status: "ok"; ms?: number; count?: number }
-  | { status: "skipped" }
-  | { status: "failed"; reason: "loading" | "timeout" | "error"; ms?: number };
-
-/**
- * The outcome of one kind of matching: `failed` when any of its searches was
- * left out (`count` then says what the rest still found), with each search's
- * own outcome in `parts` for the timings in the status popover.
- */
-export type SearchSourceOutcome =
-  | {
-      status: "ok";
-      ms?: number;
-      count?: number;
-      parts?: Partial<Record<SearchSubSource, SearchPartOutcome>>;
-    }
-  | { status: "skipped" }
-  | {
-      status: "failed";
-      reason: "loading" | "timeout" | "error";
-      ms?: number;
-      count?: number;
-      parts?: Partial<Record<SearchSubSource, SearchPartOutcome>>;
-    };
-
-/**
- * Feedback #162: for each model-backed search, how long its current load has
- * run and how long the last one took, so the UI can show progress rather
- * than a bare "still loading".
- */
-const getSearchSourceLoads = (): Partial<Record<SearchSubSource, ModelLoadProgress>> => ({
-  image: getImageSearchModelLoad(),
-  audio: getAudioSearchModelLoad(),
-});
-
-/** GET /api/search/status — per-source model readiness for the search UI. */
-export const searchStatusRequestHandler = (res: http.ServerResponse): void => {
-  const parts = getSubSourceStates();
-  writeJson(res, 200, {
-    sources: getSearchSourceStates(parts),
-    parts,
-    loads: getSearchSourceLoads(),
-  });
-};
-
 type Options = {
   database: IndexDatabase;
   shareFilter?: unknown;
   shareScope?: ShareScope<unknown> | null;
-};
-
-// Effective capture time (ms) for a search hit, mirroring the DB's
-// COALESCE(dateTaken, created, modified). Records carry Date objects here
-// (rowToFileRecord), so normalise to a number; missing dates sort last.
-const effectiveTime = (record: Record<string, unknown>): number => {
-  for (const key of ["dateTaken", "created", "modified"] as const) {
-    const value = record[key];
-    if (value instanceof Date) return value.getTime();
-    if (typeof value === "number") return value;
-    if (typeof value === "string") {
-      const parsed = Date.parse(value);
-      if (!Number.isNaN(parsed)) return parsed;
-    }
-  }
-  return Number.NEGATIVE_INFINITY;
-};
-
-/**
- * Reorder the relevance-ranked search hits by the requested sort.
- *
- * Selection stays relevance-based (the caller has already taken the top-N by
- * fused rank); this only changes the display order of that set. `relevance`
- * (and the default) keeps the incoming RRF order untouched. A stable sort keeps
- * relevance as the tiebreaker within equal dates/ratings.
- */
-const sortSearchResults = <T extends Record<string, unknown>>(
-  hits: T[],
-  sort: SortOption | undefined,
-): T[] => {
-  if (!sort || sort.field === "relevance") return hits;
-  const factor = sort.direction === "asc" ? 1 : -1;
-
-  if (sort.field === "rating") {
-    // Unrated hits always sink to the bottom regardless of direction.
-    return [...hits].sort((a, b) => {
-      const ra = typeof a.rating === "number" ? a.rating : null;
-      const rb = typeof b.rating === "number" ? b.rating : null;
-      if (ra === null && rb === null) return 0;
-      if (ra === null) return 1;
-      if (rb === null) return -1;
-      return (ra - rb) * factor;
-    });
-  }
-
-  return [...hits].sort((a, b) => (effectiveTime(a) - effectiveTime(b)) * factor);
 };
 
 export const searchRequestHandler = async (
@@ -356,14 +224,6 @@ export const searchRequestHandler = async (
     );
   };
 
-  type SearchResult = {
-    folder: string;
-    fileName: string;
-    mimeType: string | null;
-    similarity: number;
-    [key: string]: unknown;
-  };
-
   // Run the enabled searches in parallel; failures in audio workers are
   // non-fatal. A disabled source resolves to `[]` without touching its worker,
   // so the slow embedding models are never invoked when their source is off.
@@ -462,20 +322,8 @@ export const searchRequestHandler = async (
     enabled: boolean,
     result: PromiseSettledResult<unknown>,
     count: number,
-  ): SearchPartOutcome => {
-    if (!enabled) return { status: "skipped" };
-    if (result.status === "fulfilled") return { status: "ok", ms: timings[label], count };
-    const message =
-      result.reason instanceof Error ? result.reason.message : String(result.reason);
-    const timedOut = message.includes("timed out");
-    const reason =
-      statesAtStart[part] !== "ready" && statesAtStart[part] !== "unavailable"
-        ? "loading"
-        : timedOut
-          ? "timeout"
-          : "error";
-    return { status: "failed", reason, ms: timings[label] };
-  };
+  ): SearchPartOutcome =>
+    partOutcome({ enabled, result, count, ms: timings[label], stateAtStart: statesAtStart[part] });
 
   const clipHits = applyFloor("clip", useImage, clipResult, config().search.clipMinSimilarity);
   const clapHits = applyFloor("clap", useAudio, clapResult, config().search.clapMinSimilarity);
@@ -524,79 +372,23 @@ export const searchRequestHandler = async (
   recordTextDiagnostics("transcript", useTranscript, transcriptResult, transcriptHits);
   recordTextDiagnostics("path", usePath, pathResult, pathHits);
 
-  // Fuse the rankings by reciprocal rank rather than raw score. The
-  // sources score on incomparable scales — CLIP image cosine ~0.1-0.3, CLAP
-  // cosine ~0.2-0.5, transcript a flat 0.6 — so merging by magnitude let the
-  // highest-scaled source (transcript) crowd genuine image matches out of the
-  // top-N entirely. Reciprocal Rank Fusion scores each hit by its position
-  // within its own already-sorted source (1/(k+rank)), so a top image hit
-  // competes fairly with a top transcript hit and a file surfaced by several
-  // sources is boosted. The fused value replaces `similarity` in the response;
-  // the client orders by it but never displays the raw number.
-  // `sources` records which modalities matched each file so the client can badge
-  // a result with where it came from (image content, audio content, transcript).
-  // A file surfaced by several sources keeps all of them, in fusion order.
-  type FusedResult = SearchResult & {
-    sources: Set<SearchSource>;
-    matchedBy: Set<SearchSubSource>;
-  };
-  const RRF_K = 60;
-  const fused = new Map<string, FusedResult>();
+  const fused = fuseRankings([
+    [clipHits, "image"],
+    [clapHits, "audio"],
+    [metadataHits, "metadata"],
+    [captionHits, "caption"],
+    [transcriptHits, "transcript"],
+    [pathHits, "path"],
+  ]);
 
-  // Each individual search is its own ranking in the fusion, as before the
-  // kinds were merged, so a file found by several of them (its caption *and*
-  // its folder name) still outranks one found by a single search.
-  const fuseResults = (results: Array<SearchResult>, part: SearchSubSource) => {
-    const source: SearchSource = SEARCH_SUB_SOURCES.semantic.includes(part) ? "semantic" : "text";
-    results.forEach((result, index) => {
-      const key = `${result.folder}${result.fileName}`;
-      const contribution = 1 / (RRF_K + index + 1);
-      const existing = fused.get(key);
-      if (existing) {
-        existing.similarity += contribution;
-        existing.sources.add(source);
-        existing.matchedBy.add(part);
-      } else {
-        fused.set(key, {
-          ...result,
-          mimeType: result.mimeType ?? null,
-          similarity: contribution,
-          sources: new Set([source]),
-          matchedBy: new Set([part]),
-        });
-      }
-    });
-  };
-
-  fuseResults(clipHits, "image");
-  fuseResults(clapHits, "audio");
-  fuseResults(metadataHits, "metadata");
-  fuseResults(captionHits, "caption");
-  fuseResults(transcriptHits, "transcript");
-  fuseResults(pathHits, "path");
-
-  // One outcome per kind of matching. Its count is distinct files, so a file
-  // whose caption and path both matched counts once.
-  const filesPerSource: Record<SearchSource, number> = { semantic: 0, text: 0 };
-  for (const hit of fused.values()) {
-    for (const source of hit.sources) filesPerSource[source] += 1;
-  }
-  const FAILURE_PRIORITY = ["loading", "timeout", "error"] as const;
-  const groupOutcome = (source: SearchSource): SearchSourceOutcome => {
-    if (!enabledSources.has(source)) return { status: "skipped" };
-    const parts = Object.fromEntries(
-      SEARCH_SUB_SOURCES[source].map((part) => [part, partStatus[part]]),
-    ) as Partial<Record<SearchSubSource, SearchPartOutcome>>;
-    const outcomes = Object.values(parts);
-    const msValues = outcomes.flatMap((o) => ("ms" in o && o.ms !== undefined ? [o.ms] : []));
-    // The searches run in parallel, so the kind took as long as its slowest.
-    const ms = msValues.length > 0 ? Math.max(...msValues) : undefined;
-    const count = filesPerSource[source];
-    const failures = outcomes.flatMap((o) => (o.status === "failed" ? [o.reason] : []));
-    if (failures.length === 0) return { status: "ok", ms, count, parts };
-    const reason = FAILURE_PRIORITY.find((r) => failures.includes(r)) ?? "error";
-    return { status: "failed", reason, ms, count, parts };
-  };
+  const filesPerSource = countFilesPerSource(fused);
+  const groupOutcome = (source: SearchSource): SearchSourceOutcome =>
+    enabledSources.has(source)
+      ? sourceOutcome(
+          Object.fromEntries(SEARCH_SUB_SOURCES[source].map((part) => [part, partStatus[part]])),
+          filesPerSource[source],
+        )
+      : { status: "skipped" };
   const sourceStatus: Record<SearchSource, SearchSourceOutcome> = {
     semantic: groupOutcome("semantic"),
     text: groupOutcome("text"),

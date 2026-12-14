@@ -979,7 +979,7 @@ describe("searchStatusRequestHandler", () => {
       getAudioSearchModelState: () => "unavailable",
       getAudioSearchModelLoad: () => ({}),
     }));
-    const { searchStatusRequestHandler } = await import("./searchRequestHandler.ts");
+    const { searchStatusRequestHandler } = await import("./searchSourceStatus.ts");
     const { res, getStatus, getJson } = createJsonResponse();
     searchStatusRequestHandler(res);
 
