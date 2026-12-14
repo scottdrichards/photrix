@@ -1,4 +1,4 @@
-import type { BackgroundTaskStatus } from "@photrix/filter-contract";
+import type { BackgroundTaskStatus } from "@photrix/api-contract";
 import { attempt } from "../common/result.ts";
 import type { QueueType, RunningTask } from "./taskTypes.ts";
 

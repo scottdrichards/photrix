@@ -1,7 +1,4 @@
-import type {
-  BackgroundTaskStatus,
-  TaskHoldup,
-} from "@photrix/filter-contract";
+import type { BackgroundTaskStatus, TaskHoldup } from "@photrix/api-contract";
 import { getLogger } from "../observability/logger.ts";
 import { recordServerDiagnosticEvent } from "../observability/diagnosticsStore.ts";
 import { isSystemOverloaded, getAvailableMemoryMB } from "./systemLoad.ts";
