@@ -9,12 +9,8 @@ import { interpretSearchQuery, warmSearchModel } from "../../api/naturalLanguage
 import { useFilter, type FilterState } from "../filter/FilterContext";
 import { SearchInterpretationChips } from "./SearchInterpretationChips";
 import css from "./SearchBar.module.css";
-import {
-  isParseTrouble,
-  parseFallbackText,
-  SearchStatusIcon,
-  type QueryParseStatus,
-} from "./SearchStatus";
+import { SearchStatusIcon } from "./SearchStatus";
+import { isParseTrouble, parseFallbackText, type QueryParseStatus } from "./searchStatusRows";
 import { readDefaultSearchSources, toFilterSources } from "./searchSourcePreferences";
 import { readStorage, writeStorage } from "../../storage";
 
