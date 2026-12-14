@@ -404,3 +404,34 @@ describe("accountRequestHandler", () => {
     overrideConfig({ PHOTRIX_RP_ORIGIN: undefined });
   });
 });
+
+describe("account request bodies", () => {
+  it.each([
+    ["/api/account/mcp-keys/revoke", undefined, "id required"],
+    ["/api/account/mcp-keys/revoke", { id: 3 }, "id required"],
+    ["/api/account/sessions/revoke", { id: "x".repeat(513) }, "id required"],
+    ["/api/account/passkeys/remove", {}, "credentialId required"],
+    ["/api/account/share-links/revoke", { token: null }, "token required"],
+    ["/api/account/mcp-keys", { name: 5 }, "name must be text of at most 100 characters"],
+    ["/api/account/mcp-keys", { name: "x".repeat(101) }, "name must be text of at most 100 characters"],
+  ])("POST %s with %j is a 400", async (url, body, error) => {
+    const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+    const { res, getStatus, getJson } = createJsonResponse();
+    await accountRequestHandler(makeReq(url, "POST", null, body), res, {
+      username: "alice",
+      token: "t",
+    });
+    expect(getStatus()).toBe(400);
+    expect(getJson()).toEqual({ error });
+  });
+
+  it("answers 404 for a method a path doesn't take", async () => {
+    const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+    const { res, getStatus } = createJsonResponse();
+    await accountRequestHandler(makeReq("/api/account/sessions/revoke", "GET", null), res, {
+      username: "alice",
+      token: "t",
+    });
+    expect(getStatus()).toBe(404);
+  });
+});
