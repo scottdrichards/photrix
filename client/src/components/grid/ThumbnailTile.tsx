@@ -2,17 +2,12 @@ import {
   CheckmarkCircle24Filled,
   Circle24Regular,
   DocumentQuestionMark24Regular,
-  ImageSparkle24Regular,
-  ImageStackRegular,
   Live24Regular,
-  MoreHorizontalRegular,
   PlayCircle24Regular,
   Star12Filled,
-  TextDescription24Regular,
 } from "@fluentui/react-icons";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { SEARCH_SUB_SOURCES, type SearchSubSource } from "@photrix/filter-contract";
-import { buildMomentClusterPreviewUrl, type PhotoItem, type SearchSource } from "../../api";
+import type { PhotoItem } from "../../api";
 import { useNearViewport } from "../../hooks/useNearViewport";
 import { isHoverSuppressedByScroll } from "./ThumbnailTile.hoverIntent";
 import { useSelectionContext } from "../selection/SelectionContext";
@@ -21,114 +16,25 @@ import { EditSvgDefs } from "../viewer/photoEdit/EditSvgDefs";
 import { formatDuration } from "./tileMedia/formatDuration";
 import { requestLiveOpen } from "./tileMedia/liveOpenIntent";
 import { useGatedThumbnailUrl } from "./tileMedia/useGatedThumbnailUrl";
+import { FADE_MS, useImageFade } from "./tileMedia/useImageFade";
+import { SearchMatchBadges } from "./tileMedia/SearchMatchBadges";
+import { TileStackControls } from "./tileMedia/TileStackControls";
+import {
+  clampRatio,
+  getAspectRatio,
+  hasMetadataDimensions,
+  isDisplayableImage,
+  toFiniteNumber,
+} from "./tileMedia/photoDimensions";
 import { useLivePhotoPreview } from "./tileMedia/useLivePhotoPreview";
 import { useTileVideoPreview } from "./tileMedia/useTileVideoPreview";
 import { useTileScrubPreview } from "./tileMedia/useTileScrubPreview";
-import { prefersReducedMotion } from "./tileMedia/tilePlaybackCoordinator";
 import {
   useCoarsePointer,
   useDelayedFlag,
   useViewportCentred,
 } from "./tileMedia/useTileDwell";
 import css from "./ThumbnailTile.module.css";
-
-const SOURCE_LABELS: Record<SearchSource, string> = {
-  semantic: "Semantic match",
-  text: "Text match",
-};
-
-const PART_LABELS: Record<SearchSubSource, string> = {
-  image: "image content",
-  audio: "sound or music",
-  metadata: "name or tag",
-  caption: "caption",
-  transcript: "transcript",
-  path: "folder or file name",
-};
-
-/** "0:42" / "1:02:05", for the moment in a video a search matched. */
-const formatMatchTime = (ms: number): string => {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const sec = String(total % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-};
-
-/**
- * "Text match: caption, folder or file name". The individual searches name
- * what matched; a video matched on image content names the moment
- * (feedback #150).
- */
-const sourceLabel = (
-  source: SearchSource,
-  matchedBy: readonly SearchSubSource[] | undefined,
-  matchMs: number | undefined,
-): string => {
-  const parts = (matchedBy ?? [])
-    .filter((part) => SEARCH_SUB_SOURCES[source].includes(part))
-    .map((part) =>
-      part === "image" && matchMs !== undefined
-        ? `${PART_LABELS.image} at ${formatMatchTime(matchMs)}`
-        : PART_LABELS[part],
-    );
-  return parts.length > 0
-    ? `${SOURCE_LABELS[source]}: ${parts.join(", ")}`
-    : SOURCE_LABELS[source];
-};
-
-const SOURCE_ICONS: Record<SearchSource, React.ReactNode> = {
-  semantic: <ImageSparkle24Regular fontSize={14} />,
-  text: <TextDescription24Regular fontSize={14} />,
-};
-
-const DEFAULT_RATIO = 1;
-const clampRatio = (value: number): number => Math.min(Math.max(value, 0.25), 4);
-
-const toFiniteNumber = (value: unknown): number | null => {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number.parseFloat(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  return null;
-};
-
-const getAspectRatio = (photo: PhotoItem): number => {
-  const width = toFiniteNumber(photo.metadata?.dimensionWidth);
-  const height = toFiniteNumber(photo.metadata?.dimensionHeight);
-
-  if (width && height) {
-    return clampRatio(width / height);
-  }
-
-  return DEFAULT_RATIO;
-};
-
-// Whether we have authoritative dimensions from metadata. When we do, the tile
-// ratio is fixed up front and never re-derived from a decoded image, so the
-// justified row never reflows as thumbnails progressively load.
-const hasMetadataDimensions = (photo: PhotoItem): boolean => {
-  const width = toFiniteNumber(photo.metadata?.dimensionWidth);
-  const height = toFiniteNumber(photo.metadata?.dimensionHeight);
-  return Boolean(width && height);
-};
-
-// `mimeType: null` is the server saying it doesn't know the type (a sidecar, a
-// raw format it can't decode yet), so the tile shows the generic file glyph
-// instead of an <img> that can only 415. Only an absent field (metadata not
-// requested, or a fallback item) is still assumed to be a photo.
-const isDisplayableImage = (photo: PhotoItem): boolean => {
-  const mimeType = photo.metadata?.mimeType;
-  if (mimeType === undefined) {
-    return true;
-  }
-  return typeof mimeType === "string" && mimeType.toLowerCase().startsWith("image/");
-};
 
 type Props = {
   photo: PhotoItem;
@@ -196,99 +102,6 @@ const LONG_PRESS_MS = 500;
 
 /** How long a tile must sit in the close band before it earns the sharp 320. */
 const SHARP_DWELL_MS = 250;
-/**
- * A load that resolves faster than this gets no fade. Cross-fading a thumbnail
- * that was already in the browser cache doesn't smooth anything — it just puts
- * 200ms of translucency between the user and a picture that was ready
- * instantly, which is what "the fade makes it feel slow" is describing.
- */
-const INSTANT_LOAD_MS = 120;
-const FADE_MS = 200;
-
-const nowMs = (): number =>
-  typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
-
-type ImageFade = {
-  ref: React.RefObject<HTMLImageElement | null>;
-  onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => void;
-  style: React.CSSProperties;
-  /** The image has loaded and is no longer held at opacity 0. */
-  shown: boolean;
-  /** It was revealed with the opacity transition rather than instantly. */
-  faded: boolean;
-};
-
-type ImageFadeOptions = {
-  /**
-   * Read when the image loads: whether this layer may fade at all. A layer
-   * that lands on top of an image the tile is already showing should not:
-   * fading it only adds a translucent composite per tile for no visible gain.
-   */
-  mayFade?: () => boolean;
-};
-
-/**
- * Reveal state for one thumbnail <img>.
- *
- * Beyond "has it loaded", this handles two things the plain onLoad flag got
- * wrong. An image already in the browser cache can finish before React attaches
- * its onLoad listener, which left the tile stuck at opacity 0 — a permanently
- * blank tile; the effect below re-checks `complete` whenever the src changes.
- * And an image that arrives instantly is shown instantly, with the fade
- * reserved for loads slow enough that a pop-in would be jarring. Under
- * prefers-reduced-motion nothing fades, and `mayFade` lets a caller turn the
- * fade off for a layer that replaces an image already on screen.
- */
-const useImageFade = (
-  src: string | undefined,
-  onDecoded: (img: HTMLImageElement) => void,
-  options: ImageFadeOptions = {},
-): ImageFade => {
-  const [status, setStatus] = useState<"pending" | "instant" | "faded">("pending");
-  const ref = useRef<HTMLImageElement | null>(null);
-  const requestedAtRef = useRef<number | null>(null);
-  const onDecodedRef = useRef(onDecoded);
-  onDecodedRef.current = onDecoded;
-  const mayFadeRef = useRef(options.mayFade);
-  mayFadeRef.current = options.mayFade;
-
-  useEffect(() => {
-    requestedAtRef.current = src ? nowMs() : null;
-    const img = ref.current;
-    if (src && img?.complete && img.naturalWidth > 0) {
-      // Served from cache before React could hear about it.
-      onDecodedRef.current(img);
-      setStatus("instant");
-      return;
-    }
-    setStatus("pending");
-  }, [src]);
-
-  const onLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
-    const startedAt = requestedAtRef.current;
-    onDecodedRef.current(event.currentTarget);
-    const slow = startedAt !== null && nowMs() - startedAt >= INSTANT_LOAD_MS;
-    const fade = slow && !prefersReducedMotion() && (mayFadeRef.current?.() ?? true);
-    setStatus(fade ? "faded" : "instant");
-  }, []);
-
-  return {
-    ref,
-    onLoad,
-    shown: status !== "pending",
-    faded: status === "faded",
-    style: {
-      opacity: status === "pending" ? 0 : 1,
-      // `none` rather than a 0ms duration so the instant path never creates a
-      // compositor layer at all. A screenful of tiles revealing at once is the
-      // moment we can least afford one throwaway layer per image.
-      transition: status === "faded" ? `opacity ${FADE_MS}ms ease-in` : "none",
-    },
-  };
-};
-
 // Hover has to be held briefly before anything starts, so sweeping the pointer
 // across a row never opens a stream. A full second (rather than a snappier
 // value) specifically keeps a fast sweep across a row of video tiles from
@@ -751,108 +564,15 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
         </span>
       )}
       {isChecked && <span className={css.checkedOverlay} aria-hidden="true" />}
-      {stackPreviewPaths.length > 0 ? (
-        // Purely decorative (the badge already carries the accessible
-        // "N photos" label) — a couple of the cluster's other members
-        // peeking out from a corner, fanned/rotated, so the collapsed tile
-        // reads as a physical stack of photos. Rendered before (i.e. below,
-        // in default paint order) the main image content, then lifted above
-        // it with z-index — see .stackPreviewPeek's comment for why that's
-        // necessary rather than actually layering behind.
-        <span className={css.stackPreviewPeeks} aria-hidden="true">
-          {stackPreviewPaths.slice(0, 2).map((path, index) => (
-            <img
-              key={path}
-              src={buildMomentClusterPreviewUrl(path)}
-              alt=""
-              loading="lazy"
-              className={css.stackPreviewPeek}
-              style={
-                {
-                  "--peek-index": index,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </span>
-      ) : null}
-      {isStack ? (
-        // Primary expand action, bottom-right — clicking the stack itself
-        // (where the peeking preview photos are) opens it, rather than a
-        // small top-right icon (see feedback #81). Always rendered when this
-        // tile is a stack, even without preview-peek images to sit over, so
-        // the click/keyboard target exists unconditionally.
-        // 2026-09-10: dropped the icon+count chip that used to render here —
-        // the stack of peeking photos (.stackPreviewPeeks, below) is the
-        // whole visual now, this is just its invisible hit/focus target, and
-        // .stackPreviewPeek's hover/focus rule (keyed off this element via
-        // :has()) fans the peeks out a bit as the "clickable" cue instead of
-        // a badge.
-        <span
-          className={css.stackExpandControl}
-          role="button"
-          tabIndex={0}
-          aria-label={`${stackCount} photos of this moment — show separately`}
-          title={`${stackCount} photos of this moment — click to show separately`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleStack?.();
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" && e.key !== " ") return;
-            e.preventDefault();
-            e.stopPropagation();
-            onToggleStack?.();
-          }}
-        />
-      ) : null}
-      {isStack || isRestackable ? (
-        <span className={css.stackControls}>
-          {isRestackable ? (
-            // Collapsing a stack keeps its previous top-right icon-only
-            // affordance ("as before" — feedback #81 only asked to move the
-            // *expand* trigger, not this one).
-            <span
-              className={css.stackBadge}
-              role="button"
-              tabIndex={0}
-              aria-label={`Restack these ${restackCount} photos`}
-              title="Restack these photos back into one tile"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleStack?.();
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" && e.key !== " ") return;
-                e.preventDefault();
-                e.stopPropagation();
-                onToggleStack?.();
-              }}
-            >
-              <ImageStackRegular fontSize={14} />
-            </span>
-          ) : null}
-          <span
-            className={css.stackActionsBadge}
-            role="button"
-            tabIndex={0}
-            aria-label="More stack options — unstack permanently or change which photo is shown"
-            title="More stack options"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenStackActions?.();
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" && e.key !== " ") return;
-              e.preventDefault();
-              e.stopPropagation();
-              onOpenStackActions?.();
-            }}
-          >
-            <MoreHorizontalRegular fontSize={14} />
-          </span>
-        </span>
-      ) : null}
+      <TileStackControls
+        stackPreviewPaths={stackPreviewPaths}
+        isStack={isStack}
+        isRestackable={isRestackable}
+        stackCount={stackCount}
+        restackCount={restackCount}
+        onToggleStack={onToggleStack}
+        onOpenStackActions={onOpenStackActions}
+      />
       {photo.livePhotoUrl ? (
         <span
           className={`${css.livePhotoBadge}${livePhoto.isVisible ? ` ${css.livePhotoBadgeActive}` : ""}`}
@@ -890,20 +610,11 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
         />
       ) : null}
       {showMatchReasons && searchSources && searchSources.length > 0 ? (
-        <span
-          className={css.sourceBadges}
-          aria-label={`Matched by: ${searchSources.map((s) => sourceLabel(s, photo.searchMatchedBy, photo.searchMatchMs)).join("; ")}`}
-        >
-          {searchSources.map((source) => (
-            <span
-              key={source}
-              className={css.sourceBadge}
-              title={sourceLabel(source, photo.searchMatchedBy, photo.searchMatchMs)}
-            >
-              {SOURCE_ICONS[source]}
-            </span>
-          ))}
-        </span>
+        <SearchMatchBadges
+          sources={searchSources}
+          matchedBy={photo.searchMatchedBy}
+          matchMs={photo.searchMatchMs}
+        />
       ) : null}
       {/* Bottom-right meta strip. Everything in it is pointer-events: none so a
           dwell overlay can never swallow the tap that opens the photo. */}
