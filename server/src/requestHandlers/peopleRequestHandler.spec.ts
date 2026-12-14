@@ -77,6 +77,15 @@ describe("peopleRequestHandler", () => {
     ["/api/people/assign-face", { faceId: 1, name: "   " }, "Give personId or a non-empty name"],
     ["/api/people/new-cluster", { clusterId: "1", faceId: "2" }, "Missing clusterId or faceId"],
     ["/api/people/separate", { clusterId: null }, "Missing clusterId"],
+    ["/api/people/separate", { clusterId: "" }, "Missing clusterId"],
+    ["/api/people/rename", { clusterId: "1", name: 5 }, "name must be a string or null"],
+    ["/api/people/merge", { targetClusterId: "1", sourceClusterIds: [2] }, "Missing targetClusterId or sourceClusterIds"],
+    ["/api/people/merge", { targetClusterId: "1", sourceClusterIds: Array(1001).fill("2") }, "At most 1000 clusters can be merged at once"],
+    ["/api/people/tags", { clusterId: "1", tags: Array(201).fill("x") }, "At most 200 tags"],
+    ["/api/people/tags", { clusterId: "1", tags: ["x".repeat(201)] }, "A tag is longer than 200 characters"],
+    ["/api/people/verdict", { faceIds: [1] }, "verdict must be confirmed, rejected or null"],
+    ["/api/people/exclude-face", { faceId: 1.5 }, "Missing faceId"],
+    ["/api/people/assign-face", { faceId: 1, name: "x".repeat(201) }, "Give personId or a non-empty name"],
   ])("POST %s with %j is a 400", async (url, body, error) => {
     const { call } = setup();
     const response = await call("POST", url, body);
@@ -203,5 +212,12 @@ describe("peopleRequestHandler", () => {
     expect((await call("GET", "/api/people/tags")).json()).toEqual({ tags: ["family"] });
     expect((await call("GET", "/api/people/optimize?minWeight=5")).json()).toEqual({ proposals: [] });
     expect(faceClusters.planFaceClusterOptimization).toHaveBeenCalledWith({ minWeight: 5 });
+  });
+
+  it("keeps an optimization plan's minWeight at 2 or more", async () => {
+    const { call, faceClusters } = setup();
+    await call("GET", "/api/people/optimize?minWeight=0");
+    await call("GET", "/api/people/optimize");
+    expect(faceClusters.planFaceClusterOptimization.mock.calls).toEqual([[{ minWeight: 2 }], [{}]]);
   });
 });
