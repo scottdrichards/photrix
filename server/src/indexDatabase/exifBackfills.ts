@@ -24,7 +24,7 @@ const HEIC_EMBEDDED_VIDEO_BACKFILL_VERSION = 5;
 // re-scan so the `tags` column (XMP dc:subject / IPTC Keywords /
 // lr:hierarchicalSubject — human-authored keyword/person tags, e.g. "Jeffrey
 // Goodsell; Timothy Goodsell") gets backfilled. The `tags` field mapping in
-// fileUtils.ts's exifFieldMapping has existed since before
+// fileHandling/exifFieldMapping.ts has existed since before
 // EXIF_DESCRIPTION_BACKFILL_VERSION (3) ran, but as of 2026-08-31 zero of
 // ~195k indexed files had a non-null `tags` value even though exifr
 // correctly extracts it from real library files on demand — the one full
