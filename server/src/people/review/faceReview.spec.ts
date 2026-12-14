@@ -1,15 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
+import { type AnomalyInput, scoreAnomalies, suggestCutoff } from "./faceReview.ts";
 import {
   MERGE_PROPOSAL_THRESHOLD,
-  type AnomalyInput,
   type MergeProposal,
   type OptimizeCluster,
   type TightenProposal,
   planOptimization,
   planSplit,
-  scoreAnomalies,
-  suggestCutoff,
-} from "./faceReview.ts";
+} from "./planOptimization.ts";
 
 const DAY = 86_400_000;
 const YEAR = 365 * DAY;

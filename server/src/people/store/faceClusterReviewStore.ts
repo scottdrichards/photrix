@@ -5,7 +5,12 @@ import { FaceClusterEngine, type FaceVerdict } from "./faceClusterEngine.ts";
 import { toUnitFloat32 } from "./clusterCentroid.ts";
 import { dotProduct } from "../../common/dotProduct.ts";
 import { toAlignedFloat32 } from "../../common/toAlignedFloat32.ts";
-import { planOptimization, scoreAnomalies, suggestCutoff, type AnomalyInput, type OptimizeCluster, type OptimizeProposal } from "../review/faceReview.ts";
+import { scoreAnomalies, suggestCutoff, type AnomalyInput } from "../review/faceReview.ts";
+import {
+  planOptimization,
+  type OptimizeCluster,
+  type OptimizeProposal,
+} from "../review/planOptimization.ts";
 import { faceClusterIdToString, faceClusterIdFromString } from "./faceClusterId.ts";
 import { faceRowToClusterFace } from "./faceRowToClusterFace.ts";
 
