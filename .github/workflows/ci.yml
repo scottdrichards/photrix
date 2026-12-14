@@ -11,9 +11,12 @@ on:
 # A newer push to a PR replaces its older run: only the latest commit matters
 # there. A push to master is never cancelled: every commit that lands is
 # checked as merged, and a cancelled master run would otherwise show (and
-# notify) as a broken pipeline when nothing failed.
+# notify) as a broken pipeline when nothing failed. Master runs get a group per
+# commit, because GitHub keeps only one pending run per group and cancels the
+# older pending one even with cancel-in-progress off, which hit master whenever
+# three merges landed close together.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
