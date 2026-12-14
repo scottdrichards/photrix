@@ -79,7 +79,7 @@ export const suggestionsRequestHandler = async (
 
     if (includeCounts) {
       const suggestions = await (() =>
-        database.queryFieldSuggestionsWithCounts({
+        database.suggestions.queryFieldSuggestionsWithCounts({
           field: fieldParam,
           search: query,
           filter,
@@ -91,7 +91,7 @@ export const suggestionsRequestHandler = async (
     }
 
     const suggestions = await (() =>
-      database.queryFieldSuggestions({
+      database.suggestions.queryFieldSuggestions({
         field: fieldParam,
         search: query,
         filter,

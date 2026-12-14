@@ -26,7 +26,7 @@ const fillMissingDimensions = async (ctrl: TaskCtrl, database: IndexDatabase) =>
     await ctrl.waitUntilResumed();
     ctrl.checkCancelled();
 
-    const items = (await database.getImagesMissingDimensions(dbBatchSize)).filter(
+    const items = (await database.tasks.getImagesMissingDimensions(dbBatchSize)).filter(
       ({ relativePath }) => !attemptedPaths.has(relativePath),
     );
     if (!items.length) return;
@@ -49,7 +49,7 @@ const fillMissingDimensions = async (ctrl: TaskCtrl, database: IndexDatabase) =>
           try {
             const dims = await getFastMediaDimensions(fullPath);
             if (dims.dimensionWidth !== undefined && dims.dimensionHeight !== undefined) {
-              await database.addOrUpdateFileData(relativePath, dims);
+              await database.files.addOrUpdateFileData(relativePath, dims);
             }
           } catch (err) {
             log.warn({ err, path: relativePath }, "Dimension fill-in failed");
@@ -67,7 +67,10 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
     while (true) {
       ctrl.checkCancelled();
 
-      const items = await database.getFilesNeedingMetadataUpdate("exif", dbBatchSize);
+      const items = await database.tasks.getFilesNeedingMetadataUpdate(
+        "exif",
+        dbBatchSize,
+      );
       if (!items.length) {
         // All EXIF processing done. Fill in dimensions for images that were
         // processed before sharp was available and have null dimensionsWidth.
@@ -85,7 +88,7 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
           chunk.map(async (entry) => {
             const { relativePath } = entry;
             if (entry.sizeInBytes === 0) {
-              await database.removeFile(relativePath);
+              await database.files.removeFile(relativePath);
               return;
             }
             const fullPath = path.join(
@@ -100,9 +103,9 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
               // rows, so a re-read (a metadata backfill) that finds the same
               // regions leaves them alone rather than churn their ids.
               const previousRegions = hasRegions
-                ? (await database.getFileRecord(relativePath))?.regions
+                ? (await database.files.getFileRecord(relativePath))?.regions
                 : undefined;
-              await database.addOrUpdateFileData(entry.relativePath, {
+              await database.files.addOrUpdateFileData(entry.relativePath, {
                 ...exif,
                 exifProcessedAt: now.toISOString(),
               });
@@ -122,7 +125,7 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
               const errorDate = new Date();
               // The header could not be read, but a capture's file name still
               // identifies it.
-              await database.addOrUpdateFileData(entry.relativePath, {
+              await database.files.addOrUpdateFileData(entry.relativePath, {
                 exifProcessedAt: errorDate.toISOString(),
                 isScreenCapture: classifyScreenCapture({
                   fileName: path.basename(relativePath),
@@ -141,7 +144,7 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
     resume: ctrl.resume,
     cancel: ctrl.cancel,
     getStatus: async () => {
-      const counts = await database.getStatusCounts();
+      const counts = await database.stats.getStatusCounts();
       const totalEligible = counts.imageEntries + counts.videoEntries;
       const done = Math.max(0, totalEligible - counts.missingMediaMetadata);
       return {

@@ -268,10 +268,10 @@ describe("authShareTokenHandler", () => {
     const queryFiles = jest.fn(() => Promise.resolve({ items: [], total: 4321 }));
     const database = {
       queryFiles,
-      getDefaultExclusionFilter: async () => null,
       faces: {
         getFaceClusterNames: () => Promise.resolve(new Map<number, string>()),
       },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as import("../indexDatabase/indexDatabase.ts").IndexDatabase;
 
     await handler(

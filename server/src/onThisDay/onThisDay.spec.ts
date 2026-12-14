@@ -23,8 +23,8 @@ const addPhoto = async (
   dateTaken: string,
   data: Record<string, unknown> = {},
 ) => {
-  await db.addPaths([path]);
-  await db.addOrUpdateFileData(path, {
+  await db.files.addPaths([path]);
+  await db.files.addOrUpdateFileData(path, {
     dateTaken: new Date(dateTaken),
     mimeType: "image/jpeg",
     exifProcessedAt: "2026-01-01T00:00:00.000Z",
@@ -164,7 +164,7 @@ describe("pickOnThisDayPhoto", () => {
     withTempDb(async (db) => {
       await addPhoto(db, "hidden/a.jpg", "2020-03-09T12:00:00Z", { rating: 5 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/hidden/a.jpg");
-      await db.setDefaultExclusionFilter({
+      await db.maintenance.setDefaultExclusionFilter({
         folder: { folder: "hidden", recursive: true },
       });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBeNull();
@@ -179,7 +179,7 @@ describe("pickOnThisDayPhoto", () => {
       await addPhoto(db, "other.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/tagged.jpg");
       // The shape the People page writes, widened to the keyword tag.
-      await db.setDefaultExclusionFilter({
+      await db.maintenance.setDefaultExclusionFilter({
         operation: "or",
         conditions: [{ faceCluster: 12345 }, { tags: "Pat Example" }],
       });

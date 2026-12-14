@@ -39,7 +39,7 @@ const addFacePhoto = async (
   extra: { dateTaken?: Date; latitude?: number; longitude?: number } = {},
 ) => {
   const { folder, fileName } = splitPath(relativePath);
-  await db.addFile({
+  await db.files.addFile({
     folder,
     fileName,
     mimeType: "image/jpeg",

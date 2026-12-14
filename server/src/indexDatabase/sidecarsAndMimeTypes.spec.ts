@@ -14,9 +14,9 @@ const record = (relativePath: string, mimeType: string | null): FileRecord => {
 describe("file listing excludes sidecars", () => {
   it("lists photos, raws and documents but not .xmp/.pp3/.thm/.lrv/.DS_Store", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(record("trip/IMG_1.CR2", "image/x-canon-cr2"));
-      await db.addFile(record("trip/IMG_2.jpg", "image/jpeg"));
-      await db.addFile(record("trip/notes.pdf", "application/pdf"));
+      await db.files.addFile(record("trip/IMG_1.CR2", "image/x-canon-cr2"));
+      await db.files.addFile(record("trip/IMG_2.jpg", "image/jpeg"));
+      await db.files.addFile(record("trip/notes.pdf", "application/pdf"));
       for (const name of [
         "IMG_1.CR2.xmp",
         "IMG_2.XMP",
@@ -25,7 +25,7 @@ describe("file listing excludes sidecars", () => {
         "GH01.LRV",
         ".DS_Store",
       ]) {
-        await db.addFile(record(`trip/${name}`, null));
+        await db.files.addFile(record(`trip/${name}`, null));
       }
 
       const result = await db.queryFiles({
@@ -64,11 +64,11 @@ describe("reconcileMissingMimeTypes", () => {
 
       expect(await db.files.reconcileMissingMimeTypes()).toBe(1);
 
-      const raw = await db.getFileRecord("/trip/IMG_0001.CR2");
+      const raw = await db.files.getFileRecord("/trip/IMG_0001.CR2");
       expect(raw?.mimeType).toBe("image/x-canon-cr2");
       expect(raw?.exifProcessedAt).toBeUndefined();
 
-      const sidecar = await db.getFileRecord("/trip/IMG_0001.xmp");
+      const sidecar = await db.files.getFileRecord("/trip/IMG_0001.xmp");
       expect(sidecar?.mimeType).toBeNull();
       expect(sidecar?.exifProcessedAt).toBe(new Date(stamped).toISOString());
 
@@ -86,7 +86,7 @@ describe("reconcileMissingMimeTypes", () => {
 
       expect(await db.files.reconcileMissingMimeTypes()).toBe(1);
 
-      const heif = await db.getFileRecord("/trip/IMG_0002.HIF");
+      const heif = await db.files.getFileRecord("/trip/IMG_0002.HIF");
       expect(heif?.mimeType).toBe("image/heif");
       expect(heif?.exifProcessedAt).toBeUndefined();
     });

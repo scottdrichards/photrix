@@ -218,7 +218,7 @@ export const processThumbnailBackfill = (
     for (let fresh = true; fresh; ) {
       fresh = false;
       const listedAt = now();
-      const candidates = await database.getThumbnailBackfillCandidates();
+      const candidates = await database.tasks.getThumbnailBackfillCandidates();
       total = candidates.length;
 
       for (const { relativePath, mimeType, sizeInBytes } of candidates) {

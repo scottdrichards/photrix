@@ -82,14 +82,14 @@ describe("createServer", () => {
     database = new IndexDatabase(mediaRoot, indexSqlite);
     await database.init();
     await database.startupMaintenance;
-    await database.addPaths(
+    await database.files.addPaths(
       [...walkFiles(mediaRoot)].map((filePath) => path.relative(mediaRoot, filePath)),
     );
-    await database.addOrUpdateFileData("subFolder/child.jpg", {
+    await database.files.addOrUpdateFileData("subFolder/child.jpg", {
       exifProcessedAt: "2026-01-01T00:00:00.000Z",
       rating: 5,
     });
-    await database.addOrUpdateFileData("otherFolder/other.jpg", {
+    await database.files.addOrUpdateFileData("otherFolder/other.jpg", {
       exifProcessedAt: "2026-01-01T00:00:00.000Z",
       rating: 2,
     });

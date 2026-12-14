@@ -85,7 +85,7 @@ export const fileSystemScanFolder = (
         continue;
       }
 
-      await database.addPaths(relativePathsBatch);
+      await database.files.addPaths(relativePathsBatch);
       for (const relativePath of relativePathsBatch) {
         seenPaths.add(canonicalRelativePath(relativePath));
       }
@@ -96,7 +96,7 @@ export const fileSystemScanFolder = (
     // The walk completed without cancellation (a cancel throws above), so
     // seenPaths is authoritative for the scanned scope: any indexed path not
     // in it no longer exists on disk and is removed.
-    const indexedPaths = await database.getIndexedPaths(relativeBase || undefined);
+    const indexedPaths = await database.files.getIndexedPaths(relativeBase || undefined);
 
     if (isRootScan && seenPaths.size === 0 && indexedPaths.length > 0) {
       // A root scan that found *zero* files while the index already has
@@ -115,7 +115,7 @@ export const fileSystemScanFolder = (
 
     const missingPaths = indexedPaths.filter((p) => !seenPaths.has(p));
     if (missingPaths.length) {
-      await database.removePaths(missingPaths);
+      await database.files.removePaths(missingPaths);
     }
 
     ctrl.markComplete();

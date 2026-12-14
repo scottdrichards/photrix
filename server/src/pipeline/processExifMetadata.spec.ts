@@ -37,40 +37,46 @@ describe("processExifMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-test"),
-      getStatusCounts: () => ({
-        allEntries: 3,
-        imageEntries: 3,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 3,
-        missingThumbnails: 0,
-      }),
-      countFilesNeedingMetadataUpdate: () => 3,
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [
-            { relativePath: "good.jpg", sizeInBytes: 100 },
-            { relativePath: "bad.jpg", sizeInBytes: 100 },
-            { relativePath: "ok.jpg", sizeInBytes: 100 },
-          ];
-        }
-        return [];
-      },
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
-      },
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async (
           relativePath: string,
           regions: unknown[],
         ) => {
           metadataFaceWrites.push({ relativePath, regions });
+        },
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 3,
+          imageEntries: 3,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 3,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        countFilesNeedingMetadataUpdate: () => 3,
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [
+              { relativePath: "good.jpg", sizeInBytes: 100 },
+              { relativePath: "bad.jpg", sizeInBytes: 100 },
+              { relativePath: "ok.jpg", sizeInBytes: 100 },
+            ];
+          }
+          return [];
+        },
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
         },
       },
     } as unknown as IndexDatabase;
@@ -108,31 +114,37 @@ describe("processExifMetadata", () => {
 
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-pause-test"),
-      getStatusCounts: () => ({
-        allEntries: 5,
-        imageEntries: 5,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 5,
-        missingThumbnails: 0,
-      }),
-      countFilesNeedingMetadataUpdate: () => 5,
-      getFilesNeedingMetadataUpdate: (() => {
-        let called = false;
-        return () => {
-          if (called) return [];
-          called = true;
-          return Array.from({ length: 5 }, (_, i) => ({
-            relativePath: `file${i}.jpg`,
-            sizeInBytes: 100,
-          }));
-        };
-      })(),
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async () => undefined,
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async () => undefined,
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 5,
+          imageEntries: 5,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 5,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        countFilesNeedingMetadataUpdate: () => 5,
+        getFilesNeedingMetadataUpdate: (() => {
+          let called = false;
+          return () => {
+            if (called) return [];
+            called = true;
+            return Array.from({ length: 5 }, (_, i) => ({
+              relativePath: `file${i}.jpg`,
+              sizeInBytes: 100,
+            }));
+          };
+        })(),
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async () => undefined,
       },
     } as unknown as IndexDatabase;
 
@@ -165,24 +177,30 @@ describe("processExifMetadata", () => {
 
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-cancel-test"),
-      getStatusCounts: () => ({
-        allEntries: 2,
-        imageEntries: 2,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 2,
-        missingThumbnails: 0,
-      }),
-      countFilesNeedingMetadataUpdate: () => 2,
-      getFilesNeedingMetadataUpdate: () => [
-        { relativePath: "file1.jpg", sizeInBytes: 100 },
-        { relativePath: "file2.jpg", sizeInBytes: 100 },
-      ],
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async () => undefined,
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async () => undefined,
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 2,
+          imageEntries: 2,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 2,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        countFilesNeedingMetadataUpdate: () => 2,
+        getFilesNeedingMetadataUpdate: () => [
+          { relativePath: "file1.jpg", sizeInBytes: 100 },
+          { relativePath: "file2.jpg", sizeInBytes: 100 },
+        ],
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async () => undefined,
       },
     } as unknown as IndexDatabase;
 
@@ -207,32 +225,38 @@ describe("processExifMetadata", () => {
     let missingMediaMetadata = 2;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-baseline-test"),
-      getStatusCounts: () => ({
-        allEntries: 10,
-        imageEntries: 8,
-        videoEntries: 2,
-        missingFileMetadata: 0,
-        missingMediaMetadata,
-        missingThumbnails: 0,
-      }),
-      countFilesNeedingMetadataUpdate: () => 2,
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [
-            { relativePath: "a.jpg", sizeInBytes: 100 },
-            { relativePath: "b.jpg", sizeInBytes: 100 },
-          ];
-        }
-        return [];
-      },
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async () => {
-        missingMediaMetadata = Math.max(0, missingMediaMetadata - 1);
-      },
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async () => undefined,
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 10,
+          imageEntries: 8,
+          videoEntries: 2,
+          missingFileMetadata: 0,
+          missingMediaMetadata,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        countFilesNeedingMetadataUpdate: () => 2,
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [
+              { relativePath: "a.jpg", sizeInBytes: 100 },
+              { relativePath: "b.jpg", sizeInBytes: 100 },
+            ];
+          }
+          return [];
+        },
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async () => {
+          missingMediaMetadata = Math.max(0, missingMediaMetadata - 1);
+        },
       },
     } as unknown as IndexDatabase;
 
@@ -259,29 +283,37 @@ describe("processExifMetadata", () => {
     let metadataPassComplete = false;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-dimension-fill-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: metadataPassComplete ? 0 : 1,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: (() => {
-        let called = false;
-        return () => {
-          if (called) return [];
-          called = true;
-          return [{ relativePath: "stubborn.jpg", sizeInBytes: 100 }];
-        };
-      })(),
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async () => {
-        metadataPassComplete = true;
-      },
-      getImagesMissingDimensions: jest.fn(async () => [{ relativePath: "stubborn.jpg" }]),
       faces: {
         saveFacesFromMetadataRegions: async () => undefined,
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: metadataPassComplete ? 0 : 1,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        getFilesNeedingMetadataUpdate: (() => {
+          let called = false;
+          return () => {
+            if (called) return [];
+            called = true;
+            return [{ relativePath: "stubborn.jpg", sizeInBytes: 100 }];
+          };
+        })(),
+        getImagesMissingDimensions: jest.fn(async () => [
+          { relativePath: "stubborn.jpg" },
+        ]),
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async () => {
+          metadataPassComplete = true;
+        },
       },
     } as unknown as IndexDatabase;
 
@@ -311,34 +343,40 @@ describe("processExifMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-zero-byte-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 1,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [{ relativePath: "copying.jpg", sizeInBytes: 0 }];
-        }
-        return [];
-      },
-      getFileRecord: async () => undefined,
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
-      },
-      removeFile: async (relativePath: string) => {
-        removed.push(relativePath);
-      },
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async () => undefined,
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 1,
+          missingThumbnails: 0,
+        }),
+      },
+      tasks: {
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [{ relativePath: "copying.jpg", sizeInBytes: 0 }];
+          }
+          return [];
+        },
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
+        },
+        removeFile: async (relativePath: string) => {
+          removed.push(relativePath);
+        },
       },
     } as unknown as IndexDatabase;
 
@@ -367,28 +405,34 @@ describe("processExifMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-exif-regions-test"),
-      getStatusCounts: () => ({
-        allEntries: 3,
-        imageEntries: 3,
-        videoEntries: 0,
-        missingMediaMetadata: 3,
-      }),
-      getFilesNeedingMetadataUpdate: () =>
-        ++callCount === 1
-          ? [
-              { relativePath: "same.jpg", sizeInBytes: 100 },
-              { relativePath: "changed.jpg", sizeInBytes: 100 },
-              { relativePath: "new.jpg", sizeInBytes: 100 },
-            ]
-          : [],
-      getFileRecord: async (relativePath: string) =>
-        relativePath === "new.jpg" ? undefined : { regions: region("Ada") },
-      addOrUpdateFileData: async () => undefined,
-      getImagesMissingDimensions: () => [],
       faces: {
         saveFacesFromMetadataRegions: async (relativePath: string) => {
           metadataFaceWrites.push(relativePath);
         },
+      },
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 3,
+          imageEntries: 3,
+          videoEntries: 0,
+          missingMediaMetadata: 3,
+        }),
+      },
+      tasks: {
+        getFilesNeedingMetadataUpdate: () =>
+          ++callCount === 1
+            ? [
+                { relativePath: "same.jpg", sizeInBytes: 100 },
+                { relativePath: "changed.jpg", sizeInBytes: 100 },
+                { relativePath: "new.jpg", sizeInBytes: 100 },
+              ]
+            : [],
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async (relativePath: string) =>
+          relativePath === "new.jpg" ? undefined : { regions: region("Ada") },
+        addOrUpdateFileData: async () => undefined,
       },
     } as unknown as IndexDatabase;
 

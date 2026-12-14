@@ -84,7 +84,7 @@ const describePhoto = async (
   }, 15_000);
 
   try {
-    const fileRecord = await database.getFileRecord(subPath);
+    const fileRecord = await database.files.getFileRecord(subPath);
     if (fileRecord?.aiDescription) {
       send({ description: fileRecord.aiDescription });
       return;
@@ -117,9 +117,11 @@ const describePhoto = async (
       },
     );
     if (fileRecord) {
-      await database.setAiDescription(subPath, description).catch((error: unknown) => {
-        log.warn({ err: error, subPath }, "Failed to store AI description");
-      });
+      await database.files
+        .setAiDescription(subPath, description)
+        .catch((error: unknown) => {
+          log.warn({ err: error, subPath }, "Failed to store AI description");
+        });
     }
     send({ description });
   } catch (error) {
@@ -174,7 +176,7 @@ export const photoCaptionRequestHandler = async (
     return;
   }
 
-  const fileRecord = await database.getFileRecord(subPath);
+  const fileRecord = await database.files.getFileRecord(subPath);
   if (fileRecord?.mimeType && !fileRecord.mimeType.startsWith("image/")) {
     // Captions are photo-only for now (the vision model takes a single
     // still frame, not video) — videos/other files silently get no caption

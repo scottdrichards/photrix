@@ -90,7 +90,7 @@ export const updateFileMetadataHandler = async (
     return;
   }
 
-  const updated = await database.updateUserMetadata(subPath, patch);
+  const updated = await database.files.updateUserMetadata(subPath, patch);
   if (!updated) {
     writeJson(res, 404, { error: "File not found" });
     return;

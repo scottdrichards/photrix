@@ -40,7 +40,9 @@ export const queryHandler = async (
   // already carries the exclusions (resolveShareFilter), so a share can't opt out.
   const includeExcluded = url.searchParams.get("includeExcluded") === "true";
   const defaultExclusionFilter =
-    includeExcluded || shareFilter ? null : await database.getDefaultExclusionFilter();
+    includeExcluded || shareFilter
+      ? null
+      : await database.maintenance.getDefaultExclusionFilter();
 
   // What the caller asked to see; the share filter bounds it from outside.
   const viewFilter: FilterElement = {
@@ -110,7 +112,7 @@ export const queryHandler = async (
   };
 
   if (aggregate === "dateRange") {
-    const { minDate, maxDate } = await database.getDateRange(filter);
+    const { minDate, maxDate } = await database.stats.getDateRange(filter);
     writeJson(res, 200, {
       minDate: minDate ? minDate.getTime() : null,
       maxDate: maxDate ? maxDate.getTime() : null,
@@ -121,7 +123,7 @@ export const queryHandler = async (
   if (aggregate === "dateHistogram") {
     const bucketsParam = url.searchParams.get("buckets");
     const parsedBuckets = bucketsParam ? Number.parseInt(bucketsParam, 10) : NaN;
-    const histogram = await database.getDateHistogram(
+    const histogram = await database.stats.getDateHistogram(
       filter,
       Number.isFinite(parsedBuckets) ? parsedBuckets : undefined,
     );
@@ -154,7 +156,10 @@ export const queryHandler = async (
       writeJson(res, 400, { error: "Missing path parameter" });
       return;
     }
-    if (shareFilter && !(await database.fileMatchesFilter(filePath, shareFilter))) {
+    if (
+      shareFilter &&
+      !(await database.fileQueries.fileMatchesFilter(filePath, shareFilter))
+    ) {
       writeJson(res, 403, { error: "Forbidden" });
       return;
     }
@@ -218,7 +223,7 @@ export const queryHandler = async (
           south: Number.parseFloat(southParam ?? ""),
         }
       : null;
-    const { clusters, total } = await database.queryGeoClusters({
+    const { clusters, total } = await database.geo.queryGeoClusters({
       filter,
       clusterSize,
       bounds,

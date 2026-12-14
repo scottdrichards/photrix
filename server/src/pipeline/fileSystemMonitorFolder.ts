@@ -68,19 +68,19 @@ export const fileSystemMonitorFolder = (
     pendingDeletes.delete(relativePath);
     clearTimeout(pendingResyncs.get(relativePath));
     pendingResyncs.delete(relativePath);
-    if (!(await db.removeFile(relativePath))) {
-      await db.removeFolder(relativePath);
+    if (!(await db.files.removeFile(relativePath))) {
+      await db.files.removeFolder(relativePath);
     }
   };
 
   const completeMove = async (oldPath: string, newPath: string) => {
     log.info(`Move detected: ${oldPath} → ${newPath}`);
-    const moved = await db.moveFile(oldPath, newPath);
+    const moved = await db.files.moveFile(oldPath, newPath);
     if (moved) {
       await tryMoveCacheDir(path.join(rootPath, oldPath), path.join(rootPath, newPath));
     } else {
       // Source was not in the DB after all — just register the new path.
-      await db.addPaths([newPath]);
+      await db.files.addPaths([newPath]);
     }
     onChange?.();
   };
@@ -103,7 +103,7 @@ export const fileSystemMonitorFolder = (
   // Debounced per path via CHANGE_SETTLE_MS to coalesce a save's write burst.
   const commitResync = async (relativePath: string) => {
     pendingResyncs.delete(relativePath);
-    if (!(await db.markFileForResync(relativePath))) return;
+    if (!(await db.files.markFileForResync(relativePath))) return;
     await clearMirroredCacheForFile(path.join(rootPath, relativePath));
     log.info(`Change detected, re-syncing: ${relativePath}`);
     onChange?.();
@@ -127,7 +127,7 @@ export const fileSystemMonitorFolder = (
       // as a change and let the debounced resync settle on the final content
       // (the info pass prunes files that really are empty). Only an unindexed
       // 0-byte path is nothing to track.
-      if (await db.getFileRecord(relativePath)) scheduleResync(relativePath);
+      if (await db.files.getFileRecord(relativePath)) scheduleResync(relativePath);
       return;
     }
 
@@ -147,7 +147,7 @@ export const fileSystemMonitorFolder = (
     // Already indexed? Then this is an in-place edit (or a redundant event),
     // not a new file — INSERT OR IGNORE would silently drop it. Re-sync only if
     // the fingerprint actually moved.
-    const existing = await db.getFileRecord(relativePath);
+    const existing = await db.files.getFileRecord(relativePath);
     if (existing) {
       if (existing.modified == null || existing.sizeInBytes == null) {
         // Not yet fingerprinted by the info pass — it's still queued for its
@@ -176,7 +176,7 @@ export const fileSystemMonitorFolder = (
       timer: setTimeout(() => {
         pendingCreates.delete(relativePath);
         void (async () => {
-          await db.addPaths([relativePath]);
+          await db.files.addPaths([relativePath]);
           onChange?.();
         })();
       }, MOVE_WINDOW_MS),
@@ -184,7 +184,7 @@ export const fileSystemMonitorFolder = (
   };
 
   const handleDelete = async (relativePath: string) => {
-    const record = await db.getFileRecord(relativePath);
+    const record = await db.files.getFileRecord(relativePath);
     if (!record?.sizeInBytes || !record?.modified) {
       // No indexed metadata to fingerprint — delete immediately.
       await commitDelete(relativePath);

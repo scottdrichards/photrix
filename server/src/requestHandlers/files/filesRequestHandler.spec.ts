@@ -94,7 +94,7 @@ describe("filesEndpointRequestHandler", () => {
         database: {
           queryFiles,
           raiseConversionPriority,
-          getDefaultExclusionFilter: async () => null,
+          maintenance: { getDefaultExclusionFilter: async () => null },
         } as unknown as IndexDatabase,
         storageRoot: os.tmpdir(),
         orchestrator,
@@ -129,7 +129,7 @@ describe("filesEndpointRequestHandler", () => {
       {
         database: {
           queryFiles,
-          getDefaultExclusionFilter: async () => null,
+          maintenance: { getDefaultExclusionFilter: async () => null },
         } as unknown as IndexDatabase,
         storageRoot: os.tmpdir(),
         orchestrator,

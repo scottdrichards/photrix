@@ -129,14 +129,16 @@ export const assertShareFilterIsScoped = (
  */
 export const resolveShareFilter = async (
   shareScope: ShareScope<unknown>,
-  database: Pick<IndexDatabase, "getDefaultExclusionFilter">,
+  database: {
+    maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
+  },
   cacheKey?: string,
 ): Promise<FilterElement> => {
   const filter = await resolveUncheckedShareFilter(shareScope, cacheKey);
   assertShareFilterIsScoped(filter, {
     allowWholeLibrary: isWholeLibraryShare(shareScope),
   });
-  const exclusion = await database.getDefaultExclusionFilter();
+  const exclusion = await database.maintenance.getDefaultExclusionFilter();
   return exclusion
     ? {
         operation: "and",

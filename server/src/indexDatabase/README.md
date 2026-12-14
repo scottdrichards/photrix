@@ -8,7 +8,7 @@ analysis queues, and the `IndexDatabase` that composes every store.
 | File                                                  | What it owns                                                                    |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `openIndexSqlite.ts`                                  | Opens the one SQLite connection (path, pragmas, SQL functions)                  |
-| `indexDatabase.ts`                                    | `IndexDatabase`: opens and wires the stores; its methods only delegate          |
+| `indexDatabase.ts`                                    | `IndexDatabase`: opens and wires the stores, and holds `queryFiles`             |
 | `fileStore.ts`                                        | Writes to `files`: add/update, user edits, move, remove, re-sync, stamps        |
 | `fileQueryStore.ts`                                   | `queryFiles` (paged, sorted listing) and `fileMatchesFilter`                    |
 | `statsStore.ts`                                       | Counts, status counts and their cache, ratings, folders, date range/histogram   |
@@ -26,11 +26,11 @@ analysis queues, and the `IndexDatabase` that composes every store.
 | `momentClusterEngine.ts`                              | Burst / near-duplicate grouping behind `momentStore`                            |
 | `embeddingCodec.ts`, `vectorIndex/`                   | int8 embedding storage and the in-memory similarity index                       |
 
-`IndexDatabase` is a facade: `database.addFile(...)` forwards to
-`database.files.addFile(...)`, and every store is also public
-(`database.files`, `.fileQueries`, `.stats`, `.suggestions`, `.geo`, `.tasks`,
-`.maintenance`) for callers that want the namespaced form. Keep new code
-delegating through the facade method unless a whole module uses one store.
+Callers name the store that owns a query: `database.files.addFile(...)`,
+`database.stats.getSize()`. Every store is public (`database.files`,
+`.fileQueries`, `.stats`, `.suggestions`, `.geo`, `.tasks`, `.maintenance`).
+`database.queryFiles(...)`, the main read path, is the one method kept on
+`IndexDatabase` itself.
 Face and person data (`database.faces`, `database.faceClusters`) lives in
 `people/store/`; IndexDatabase only builds those stores. The indexing stages
 (scan, file info, EXIF, places, clustering) live in `pipeline/`.
@@ -51,8 +51,7 @@ Face and person data (`database.faces`, `database.faceClusters`) lives in
 `taskQueueStore` stays here, not in `taskOrchestrator/` or `pipeline/`:
 `taskOrchestrator` may not import `indexDatabase`, and the callers in
 `pipeline/` and the processing modules already depend on it. Add the method
-to its store, then a one-line delegate to `IndexDatabase` if callers reach it
-through the facade.
+to its store; callers reach it as `database.tasks.…`.
 
 ## Who may run SQL
 

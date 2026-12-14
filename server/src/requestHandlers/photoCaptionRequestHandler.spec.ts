@@ -52,14 +52,16 @@ const setup = (
   record: FileRecord | null = { mimeType: "image/jpeg", folder: "/2024/" },
 ) => {
   const database = {
-    getFileRecord: jest.fn(async () => record),
-    setAiDescription: jest.fn(async () => undefined),
     faces: {
       getPeopleFacesForFile: jest.fn(async () => [
         { name: "Avery" },
         { name: null },
         { name: "Avery" },
       ]),
+    },
+    files: {
+      getFileRecord: jest.fn(async () => record),
+      setAiDescription: jest.fn(async () => undefined),
     },
   };
   const call = async (url: string) => {
@@ -106,7 +108,7 @@ describe("photoCaptionRequestHandler", () => {
     const response = await call(`/api/photos/caption?path=${rawPath}`);
     expect(response.status()).toBe(403);
     expect(response.json()).toEqual({ error: "Access denied" });
-    expect(database.getFileRecord).not.toHaveBeenCalled();
+    expect(database.files.getFileRecord).not.toHaveBeenCalled();
     expect(generatePhotoCaption).not.toHaveBeenCalled();
   });
 
@@ -180,7 +182,7 @@ describe("photoCaptionRequestHandler, kind=description", () => {
       { delta: "on a beach." },
       { description: "A dog on a beach." },
     ]);
-    expect(database.setAiDescription).toHaveBeenCalledWith(
+    expect(database.files.setAiDescription).toHaveBeenCalledWith(
       "2024/a.jpg",
       "A dog on a beach.",
     );

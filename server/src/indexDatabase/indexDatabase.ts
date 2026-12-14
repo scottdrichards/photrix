@@ -26,12 +26,11 @@ import { TaskQueueStore } from "./taskQueueStore.ts";
 const log = getLogger("IndexDatabase");
 
 /**
- * The index database: one SQLite file behind a facade over focused stores.
- * Each query lives in the store that owns its table or concern (see
- * indexDatabase/README.md); the methods below only delegate, so callers keep
- * writing `database.addFile(...)`. The stores are public for callers that want
- * the namespaced form, as `faces`, `faceClusters`, `moments`, `places` and
- * `analysis` always have been.
+ * The index database: one SQLite file and the focused stores over it. Each
+ * query lives in the store that owns its table or concern (see
+ * indexDatabase/README.md), and callers name it: `database.files.addFile(...)`,
+ * `database.stats.getSize()`, `database.tasks.getNextBackgroundTask(...)`.
+ * `queryFiles`, the main read path, is kept here as well.
  */
 export class IndexDatabase {
   public readonly storagePath: string;
@@ -231,159 +230,5 @@ export class IndexDatabase {
     options: QueryOptions,
   ): Promise<QueryResult<TMetadata>> {
     return this.fileQueries.queryFiles<TMetadata>(options);
-  }
-
-  // --- files: see fileStore.ts
-  addFile(...args: Parameters<FileStore["addFile"]>) {
-    return this.files.addFile(...args);
-  }
-  moveFile(...args: Parameters<FileStore["moveFile"]>) {
-    return this.files.moveFile(...args);
-  }
-  addOrUpdateFileData(...args: Parameters<FileStore["addOrUpdateFileData"]>) {
-    return this.files.addOrUpdateFileData(...args);
-  }
-  setAiDescription(...args: Parameters<FileStore["setAiDescription"]>) {
-    return this.files.setAiDescription(...args);
-  }
-  updateUserMetadata(...args: Parameters<FileStore["updateUserMetadata"]>) {
-    return this.files.updateUserMetadata(...args);
-  }
-  getFilesPendingMetadataWriteback(
-    ...args: Parameters<FileStore["getFilesPendingMetadataWriteback"]>
-  ) {
-    return this.files.getFilesPendingMetadataWriteback(...args);
-  }
-  clearMetadataWriteback(...args: Parameters<FileStore["clearMetadataWriteback"]>) {
-    return this.files.clearMetadataWriteback(...args);
-  }
-  getFileRecord(...args: Parameters<FileStore["getFileRecord"]>) {
-    return this.files.getFileRecord(...args);
-  }
-  addPaths(...args: Parameters<FileStore["addPaths"]>) {
-    return this.files.addPaths(...args);
-  }
-  removeFile(...args: Parameters<FileStore["removeFile"]>) {
-    return this.files.removeFile(...args);
-  }
-  markFileForResync(...args: Parameters<FileStore["markFileForResync"]>) {
-    return this.files.markFileForResync(...args);
-  }
-  removePaths(...args: Parameters<FileStore["removePaths"]>) {
-    return this.files.removePaths(...args);
-  }
-  removeFolder(...args: Parameters<FileStore["removeFolder"]>) {
-    return this.files.removeFolder(...args);
-  }
-  getIndexedPaths(...args: Parameters<FileStore["getIndexedPaths"]>) {
-    return this.files.getIndexedPaths(...args);
-  }
-  markImageVariantsGenerated(
-    ...args: Parameters<FileStore["markImageVariantsGenerated"]>
-  ) {
-    return this.files.markImageVariantsGenerated(...args);
-  }
-  markHLSGenerated(...args: Parameters<FileStore["markHLSGenerated"]>) {
-    return this.files.markHLSGenerated(...args);
-  }
-  // --- stats: see statsStore.ts
-  countMissingInfo(...args: Parameters<StatsStore["countMissingInfo"]>) {
-    return this.stats.countMissingInfo(...args);
-  }
-  countMissingDateTaken(...args: Parameters<StatsStore["countMissingDateTaken"]>) {
-    return this.stats.countMissingDateTaken(...args);
-  }
-  countMediaEntries(...args: Parameters<StatsStore["countMediaEntries"]>) {
-    return this.stats.countMediaEntries(...args);
-  }
-  countImageEntries(...args: Parameters<StatsStore["countImageEntries"]>) {
-    return this.stats.countImageEntries(...args);
-  }
-  countAllEntries(...args: Parameters<StatsStore["countAllEntries"]>) {
-    return this.stats.countAllEntries(...args);
-  }
-  getStatusCounts(...args: Parameters<StatsStore["getStatusCounts"]>) {
-    return this.stats.getStatusCounts(...args);
-  }
-  getMostRecentExifProcessedEntry(
-    ...args: Parameters<StatsStore["getMostRecentExifProcessedEntry"]>
-  ) {
-    return this.stats.getMostRecentExifProcessedEntry(...args);
-  }
-  getRatingStats(...args: Parameters<StatsStore["getRatingStats"]>) {
-    return this.stats.getRatingStats(...args);
-  }
-  getSize(...args: Parameters<StatsStore["getSize"]>) {
-    return this.stats.getSize(...args);
-  }
-  getFolders(...args: Parameters<StatsStore["getFolders"]>) {
-    return this.stats.getFolders(...args);
-  }
-  getDateRange(...args: Parameters<StatsStore["getDateRange"]>) {
-    return this.stats.getDateRange(...args);
-  }
-  getDateHistogram(...args: Parameters<StatsStore["getDateHistogram"]>) {
-    return this.stats.getDateHistogram(...args);
-  }
-  // --- fileQueries: see fileQueryStore.ts
-  fileMatchesFilter(...args: Parameters<FileQueryStore["fileMatchesFilter"]>) {
-    return this.fileQueries.fileMatchesFilter(...args);
-  }
-  // --- suggestions: see suggestionStore.ts
-  queryFieldSuggestions(...args: Parameters<SuggestionStore["queryFieldSuggestions"]>) {
-    return this.suggestions.queryFieldSuggestions(...args);
-  }
-  queryFieldSuggestionsWithCounts(
-    ...args: Parameters<SuggestionStore["queryFieldSuggestionsWithCounts"]>
-  ) {
-    return this.suggestions.queryFieldSuggestionsWithCounts(...args);
-  }
-  // --- geo: see geoStore.ts
-  queryGeoClusters(...args: Parameters<GeoStore["queryGeoClusters"]>) {
-    return this.geo.queryGeoClusters(...args);
-  }
-  // --- tasks: see taskQueueStore.ts
-  countFilesNeedingMetadataUpdate(
-    ...args: Parameters<TaskQueueStore["countFilesNeedingMetadataUpdate"]>
-  ) {
-    return this.tasks.countFilesNeedingMetadataUpdate(...args);
-  }
-  getFilesNeedingMetadataUpdate(
-    ...args: Parameters<TaskQueueStore["getFilesNeedingMetadataUpdate"]>
-  ) {
-    return this.tasks.getFilesNeedingMetadataUpdate(...args);
-  }
-  getImagesMissingDimensions(
-    ...args: Parameters<TaskQueueStore["getImagesMissingDimensions"]>
-  ) {
-    return this.tasks.getImagesMissingDimensions(...args);
-  }
-  getThumbnailBackfillCandidates(
-    ...args: Parameters<TaskQueueStore["getThumbnailBackfillCandidates"]>
-  ) {
-    return this.tasks.getThumbnailBackfillCandidates(...args);
-  }
-  getNextBackgroundTask(...args: Parameters<TaskQueueStore["getNextBackgroundTask"]>) {
-    return this.tasks.getNextBackgroundTask(...args);
-  }
-  // --- maintenance: see maintenanceStore.ts
-  checkpointWal(...args: Parameters<MaintenanceStore["checkpointWal"]>) {
-    return this.maintenance.checkpointWal(...args);
-  }
-  optimize(...args: Parameters<MaintenanceStore["optimize"]>) {
-    return this.maintenance.optimize(...args);
-  }
-  getOnDiskSize(...args: Parameters<MaintenanceStore["getOnDiskSize"]>) {
-    return this.maintenance.getOnDiskSize(...args);
-  }
-  getDefaultExclusionFilter(
-    ...args: Parameters<MaintenanceStore["getDefaultExclusionFilter"]>
-  ) {
-    return this.maintenance.getDefaultExclusionFilter(...args);
-  }
-  setDefaultExclusionFilter(
-    ...args: Parameters<MaintenanceStore["setDefaultExclusionFilter"]>
-  ) {
-    return this.maintenance.setDefaultExclusionFilter(...args);
   }
 }

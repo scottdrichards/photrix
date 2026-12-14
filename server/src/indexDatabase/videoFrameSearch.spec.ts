@@ -17,7 +17,7 @@ const addVideo = async (
   fileName: string,
   frames: Array<{ timeMs: number; embedding: Float32Array }>,
 ) => {
-  await db.addFile({ folder, fileName, mimeType: "video/mp4" });
+  await db.files.addFile({ folder, fileName, mimeType: "video/mp4" });
   await db.analysis.saveVideoFrameEmbeddings(`${folder}${fileName}`, frames);
 };
 
@@ -27,7 +27,7 @@ const addPhoto = async (
   fileName: string,
   embedding: Float32Array,
 ) => {
-  await db.addFile({ folder, fileName, mimeType: "image/jpeg" });
+  await db.files.addFile({ folder, fileName, mimeType: "image/jpeg" });
   await db.analysis.saveImageEmbedding(`${folder}${fileName}`, embedding);
 };
 
@@ -59,7 +59,7 @@ describe("searching video frames", () => {
 
   it("marks the video's frames as embedded, so the video pass doesn't redo them", async () => {
     await withTempDb(async (db) => {
-      await db.addFile({
+      await db.files.addFile({
         folder: "/v/",
         fileName: "a.mp4",
         mimeType: "video/mp4",
@@ -103,8 +103,8 @@ describe("searching video frames", () => {
         { timeMs: 6_000, embedding: vec(0.9, 0.1, 0, 0) },
       ]);
 
-      await db.removeFile("v/gone.mp4");
-      await db.moveFile("v/old.mp4", "w/new.mp4");
+      await db.files.removeFile("v/gone.mp4");
+      await db.files.moveFile("v/old.mp4", "w/new.mp4");
 
       const results = await db.analysis.semanticSearch(QUERY, {}, 10);
       expect(results.map((r) => [r.folder, r.fileName, r.matchTimeMs])).toEqual([
@@ -116,7 +116,7 @@ describe("searching video frames", () => {
   it("forgets a resynced video's frames until they are embedded again", async () => {
     await withTempDb(async (db) => {
       await addVideo(db, "/v/", "edited.mp4", [{ timeMs: 0, embedding: QUERY }]);
-      await db.markFileForResync("v/edited.mp4");
+      await db.files.markFileForResync("v/edited.mp4");
       expect(await db.analysis.semanticSearch(QUERY, {}, 10)).toEqual([]);
     });
   });

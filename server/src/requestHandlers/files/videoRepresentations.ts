@@ -66,7 +66,7 @@ export const tryHLSStream = async (ctx: FileHandlingContext): Promise<boolean> =
       variant: url.searchParams.get("variant"),
       segment: url.searchParams.get("segment"),
       token: url.searchParams.get("token"),
-      lookupVideo: () => database.getFileRecord(subPath),
+      lookupVideo: () => database.files.getFileRecord(subPath),
       taskOrchestrator: ctx.taskOrchestrator,
       onClientGone: (listener) => {
         if (res.destroyed) listener();
@@ -123,7 +123,7 @@ export const tryVideoFrameCrop = async (ctx: FileHandlingContext) => {
 /** The embedded video of a motion photo: the tail slice of the file. */
 export const serveLivePhoto = async (ctx: FileHandlingContext, fileSize: number) => {
   const { req, res, database, subPath, normalizedPath } = ctx;
-  const videoLength = (await database.getFileRecord(subPath))?.embeddedVideoLength;
+  const videoLength = (await database.files.getFileRecord(subPath))?.embeddedVideoLength;
   if (!videoLength) {
     return writeJson(res, 404, { error: "No embedded motion photo video" });
   }
@@ -152,7 +152,7 @@ export const serveScrubFrame = async (ctx: FileHandlingContext) => {
       error: `index must be an integer in [0, ${VIDEO_SCRUB_FRAME_COUNT})`,
     });
   }
-  const duration = (await database.getFileRecord(subPath))?.duration;
+  const duration = (await database.files.getFileRecord(subPath))?.duration;
   if (!duration) {
     return writeJson(res, 404, { error: "Video duration unknown" });
   }
@@ -179,7 +179,7 @@ export const serveStoryboard = async (ctx: FileHandlingContext) => {
   const { res, database, subPath, normalizedPath } = ctx;
   if (!ctx.isVideo)
     return unsupported(res, "Storyboards are only available for video files");
-  const duration = (await database.getFileRecord(subPath))?.duration;
+  const duration = (await database.files.getFileRecord(subPath))?.duration;
   if (!duration) {
     return writeJson(res, 404, { error: "Video duration unknown" });
   }

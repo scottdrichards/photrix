@@ -6,9 +6,9 @@ const databaseWithFolders = (
   byPath: Record<string, Array<{ name: string; count: number }>>,
 ) =>
   ({
-    getFolders: async (path: string) => byPath[path] ?? [],
     faces: { listMostSeenNamedPeople: async () => [] },
-    queryFieldSuggestions: async () => [],
+    stats: { getFolders: async (path: string) => byPath[path] ?? [] },
+    suggestions: { queryFieldSuggestions: async () => [] },
   }) as unknown as IndexDatabase;
 
 describe("loadSearchVocabulary folders (feedback #111)", () => {
@@ -57,18 +57,20 @@ describe("loadSearchVocabulary folders (feedback #111)", () => {
   it("tolerates a nested listing failure for one folder without losing the rest", async () => {
     clearSearchVocabularyCache();
     const database = {
-      getFolders: async (path: string) => {
-        if (path === "/")
-          return [
-            { name: "Trips", count: 5 },
-            { name: "OK", count: 3 },
-          ];
-        if (path === "/Trips/") throw new Error("boom");
-        if (path === "/OK/") return [{ name: "Fine", count: 1 }];
-        return [];
-      },
       faces: { listMostSeenNamedPeople: async () => [] },
-      queryFieldSuggestions: async () => [],
+      stats: {
+        getFolders: async (path: string) => {
+          if (path === "/")
+            return [
+              { name: "Trips", count: 5 },
+              { name: "OK", count: 3 },
+            ];
+          if (path === "/Trips/") throw new Error("boom");
+          if (path === "/OK/") return [{ name: "Fine", count: 1 }];
+          return [];
+        },
+      },
+      suggestions: { queryFieldSuggestions: async () => [] },
     } as unknown as IndexDatabase;
 
     const vocabulary = await loadSearchVocabulary(database);
@@ -87,9 +89,9 @@ describe("loadSearchVocabulary people (feedback #193)", () => {
       name: `Person ${index + 1}`,
     }));
     const database = {
-      getFolders: async () => [],
       faces: { listMostSeenNamedPeople: async () => named },
-      queryFieldSuggestions: async () => ["Tagged Only", "person 3"],
+      stats: { getFolders: async () => [] },
+      suggestions: { queryFieldSuggestions: async () => ["Tagged Only", "person 3"] },
     } as unknown as IndexDatabase;
 
     const vocabulary = await loadSearchVocabulary(database);

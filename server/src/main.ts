@@ -267,7 +267,7 @@ const startServer = async () => {
   // (passive autocheckpoints get starved while background readers are busy). The
   // periodic timer in IndexDatabase covers the steady-state; this covers the gaps.
   taskOrchestrator.onQueueExhausted(() => {
-    void database.checkpointWal();
+    void database.maintenance.checkpointWal();
   });
 
   const thumbnailBackfillConfig = readThumbnailBackfillLimits();

@@ -4,10 +4,9 @@ import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FINALISTS = 10;
 
-type Library = Pick<
-  IndexDatabase,
-  "getDateRange" | "getDefaultExclusionFilter" | "queryFiles"
-> & {
+type Library = Pick<IndexDatabase, "queryFiles"> & {
+  stats: Pick<IndexDatabase["stats"], "getDateRange">;
+  maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
   faceClusters: Pick<IndexDatabase["faceClusters"], "queryFaceClusters">;
 };
 
@@ -55,7 +54,7 @@ export const pickOnThisDayPhotos = async (
   date: string,
 ): Promise<string[]> => {
   const [year, month, day] = date.split("-").map(Number);
-  const { minDate } = await database.getDateRange({});
+  const { minDate } = await database.stats.getDateRange({});
   if (!minDate) return [];
   const firstYear = minDate.getUTCFullYear();
   // dateTaken is the camera's wall clock stored as if it were UTC, so a UTC day
@@ -65,7 +64,7 @@ export const pickOnThisDayPhotos = async (
   ).filter((start) => new Date(start).getUTCDate() === day);
   if (days.length === 0) return [];
 
-  const hidden = await database.getDefaultExclusionFilter();
+  const hidden = await database.maintenance.getDefaultExclusionFilter();
   const onTheseDays: FilterElement = {
     operation: "and",
     conditions: [

@@ -160,7 +160,10 @@ const fileHandler = async (
   const { absolutePath: normalizedPath, relativePath } = resolved;
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(relativePath, shareFilter);
+    const allowed = await database.fileQueries.fileMatchesFilter(
+      relativePath,
+      shareFilter,
+    );
     if (!allowed) {
       return writeJson(res, 403, { error: "Access denied" });
     }

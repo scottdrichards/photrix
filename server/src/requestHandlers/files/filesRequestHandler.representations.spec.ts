@@ -325,7 +325,7 @@ describe("filesRequestHandler representation paths", () => {
     const addTask = jest.fn();
     const orchestrator = { ...baseOrchestrator, addTask };
     const database = {
-      getFileRecord: jest.fn(async () => ({ duration: 30 })),
+      files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
     } as unknown as IndexDatabase;
 
     // 1) Master request prepares the structure and serves the master playlist, no encode.
@@ -421,7 +421,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 5 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 5 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -493,7 +493,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({})),
+          files: { getFileRecord: jest.fn(async () => ({})) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -541,7 +541,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -589,7 +589,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -644,7 +644,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,

@@ -27,7 +27,7 @@ const addFacePhoto = async (
   plane = 1,
 ) => {
   const { folder, fileName } = splitPath(relativePath);
-  await db.addFile({ folder, fileName, mimeType: "image/jpeg" });
+  await db.files.addFile({ folder, fileName, mimeType: "image/jpeg" });
   await db.faces.saveFaceDetectionResult(
     relativePath,
     [
@@ -244,7 +244,7 @@ describe("cluster geometry", () => {
       angle: number,
     ) => {
       const { folder, fileName } = splitPath(relativePath);
-      await db.addFile({ folder, fileName, mimeType: "image/jpeg" });
+      await db.files.addFile({ folder, fileName, mimeType: "image/jpeg" });
       await db.faces.saveFaceDetectionResult(
         relativePath,
         [

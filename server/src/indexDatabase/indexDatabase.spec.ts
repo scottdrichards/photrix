@@ -21,9 +21,9 @@ const createRecord = (
 describe("IndexDatabase", () => {
   it("adds and reads records", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("sewing-threads.heic"));
+      await db.files.addFile(createRecord("sewing-threads.heic"));
 
-      const record = await db.getFileRecord("sewing-threads.heic");
+      const record = await db.files.getFileRecord("sewing-threads.heic");
 
       expect(record?.folder).toBe("/");
       expect(record?.fileName).toBe("sewing-threads.heic");
@@ -34,44 +34,46 @@ describe("IndexDatabase", () => {
   describe("updateUserMetadata", () => {
     it("sets and clears the star rating without touching other columns", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("photo.jpg", {
             exifProcessedAt: new Date(),
             cameraMake: "Canon",
           }),
         );
 
-        expect(await db.updateUserMetadata("photo.jpg", { rating: 4 })).toBe(true);
-        let record = await db.getFileRecord("photo.jpg");
+        expect(await db.files.updateUserMetadata("photo.jpg", { rating: 4 })).toBe(true);
+        let record = await db.files.getFileRecord("photo.jpg");
         expect(record?.rating).toBe(4);
         // Unrelated EXIF columns are preserved.
         expect(record?.cameraMake).toBe("Canon");
 
         // 0 clears the rating back to unrated (NULL).
-        await db.updateUserMetadata("photo.jpg", { rating: 0 });
-        record = await db.getFileRecord("photo.jpg");
+        await db.files.updateUserMetadata("photo.jpg", { rating: 0 });
+        record = await db.files.getFileRecord("photo.jpg");
         expect(record?.rating ?? null).toBeNull();
       });
     });
 
     it("clamps ratings to 1–5 and dedupes/persists tags as JSON", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("tagged.jpg", { exifProcessedAt: new Date() }));
+        await db.files.addFile(
+          createRecord("tagged.jpg", { exifProcessedAt: new Date() }),
+        );
 
-        await db.updateUserMetadata("tagged.jpg", { rating: 9 });
-        expect((await db.getFileRecord("tagged.jpg"))?.rating).toBe(5);
+        await db.files.updateUserMetadata("tagged.jpg", { rating: 9 });
+        expect((await db.files.getFileRecord("tagged.jpg"))?.rating).toBe(5);
 
-        await db.updateUserMetadata("tagged.jpg", {
+        await db.files.updateUserMetadata("tagged.jpg", {
           tags: ["beach", " sunset ", "beach", ""],
         });
-        const record = await db.getFileRecord("tagged.jpg");
+        const record = await db.files.getFileRecord("tagged.jpg");
         expect(record?.tags).toEqual(["beach", "sunset"]);
       });
     });
 
     it("sets, trims, and clears the description without touching other columns", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("captioned.jpg", {
             exifProcessedAt: new Date(),
             description: "From EXIF",
@@ -79,41 +81,41 @@ describe("IndexDatabase", () => {
           }),
         );
 
-        await db.updateUserMetadata("captioned.jpg", {
+        await db.files.updateUserMetadata("captioned.jpg", {
           description: "  My own caption  ",
         });
-        let record = await db.getFileRecord("captioned.jpg");
+        let record = await db.files.getFileRecord("captioned.jpg");
         expect(record?.description).toBe("My own caption");
         expect(record?.cameraMake).toBe("Canon");
 
         // Empty/whitespace-only clears back to NULL, same convention as rating.
-        await db.updateUserMetadata("captioned.jpg", { description: "   " });
-        record = await db.getFileRecord("captioned.jpg");
+        await db.files.updateUserMetadata("captioned.jpg", { description: "   " });
+        record = await db.files.getFileRecord("captioned.jpg");
         expect(record?.description ?? null).toBeNull();
 
-        await db.updateUserMetadata("captioned.jpg", { description: null });
-        record = await db.getFileRecord("captioned.jpg");
+        await db.files.updateUserMetadata("captioned.jpg", { description: null });
+        record = await db.files.getFileRecord("captioned.jpg");
         expect(record?.description ?? null).toBeNull();
       });
     });
 
     it("returns false for a missing file", async () => {
       await withTempDb(async (db) => {
-        await expect(db.updateUserMetadata("missing.jpg", { rating: 3 })).resolves.toBe(
-          false,
-        );
+        await expect(
+          db.files.updateUserMetadata("missing.jpg", { rating: 3 }),
+        ).resolves.toBe(false);
       });
     });
 
     it("marks edited rows dirty for writeback and can list/clear them", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("a.jpg", { exifProcessedAt: new Date() }));
-        await db.addFile(createRecord("b.jpg", { exifProcessedAt: new Date() }));
+        await db.files.addFile(createRecord("a.jpg", { exifProcessedAt: new Date() }));
+        await db.files.addFile(createRecord("b.jpg", { exifProcessedAt: new Date() }));
 
         // Only edited rows appear in the writeback queue.
-        await db.updateUserMetadata("a.jpg", { rating: 5, tags: ["keeper"] });
+        await db.files.updateUserMetadata("a.jpg", { rating: 5, tags: ["keeper"] });
 
-        let pending = await db.getFilesPendingMetadataWriteback();
+        let pending = await db.files.getFilesPendingMetadataWriteback();
         expect(pending).toHaveLength(1);
         expect(pending[0]).toMatchObject({
           path: "/a.jpg",
@@ -123,10 +125,10 @@ describe("IndexDatabase", () => {
         expect(typeof pending[0].dirtyAt).toBe("number");
 
         // Clearing the marker removes it from the queue without losing the edits.
-        expect(await db.clearMetadataWriteback("a.jpg")).toBe(true);
-        pending = await db.getFilesPendingMetadataWriteback();
+        expect(await db.files.clearMetadataWriteback("a.jpg")).toBe(true);
+        pending = await db.files.getFilesPendingMetadataWriteback();
         expect(pending).toHaveLength(0);
-        const record = await db.getFileRecord("a.jpg");
+        const record = await db.files.getFileRecord("a.jpg");
         expect(record?.rating).toBe(5);
         expect(record?.tags).toEqual(["keeper"]);
       });
@@ -135,11 +137,11 @@ describe("IndexDatabase", () => {
 
   it("moves files to a new path", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("old/file.heic"));
-      await db.moveFile("old/file.heic", "new/renamed.heic");
+      await db.files.addFile(createRecord("old/file.heic"));
+      await db.files.moveFile("old/file.heic", "new/renamed.heic");
 
-      const oldRecord = await db.getFileRecord("old/file.heic");
-      const movedRecord = await db.getFileRecord("new/renamed.heic");
+      const oldRecord = await db.files.getFileRecord("old/file.heic");
+      const movedRecord = await db.files.getFileRecord("new/renamed.heic");
 
       expect(oldRecord).toBeUndefined();
       expect(movedRecord?.folder).toBe("/new/");
@@ -149,13 +151,15 @@ describe("IndexDatabase", () => {
 
   it("returns false when moving a missing file", async () => {
     await withTempDb(async (db) => {
-      await expect(db.moveFile("missing.jpg", "new/missing.jpg")).resolves.toBe(false);
+      await expect(db.files.moveFile("missing.jpg", "new/missing.jpg")).resolves.toBe(
+        false,
+      );
     });
   });
 
   it("clears processed markers and derived faces on markFileForResync", async () => {
     await withTempDb(async (db) => {
-      await db.addOrUpdateFileData("edited.jpg", {
+      await db.files.addOrUpdateFileData("edited.jpg", {
         sizeInBytes: 1234,
         dateTaken: new Date("2026-07-01T00:00:00Z"),
         infoProcessedAt: new Date().toISOString(),
@@ -171,9 +175,9 @@ describe("IndexDatabase", () => {
         },
       ]);
 
-      await expect(db.markFileForResync("edited.jpg")).resolves.toBe(true);
+      await expect(db.files.markFileForResync("edited.jpg")).resolves.toBe(true);
 
-      const record = await db.getFileRecord("edited.jpg");
+      const record = await db.files.getFileRecord("edited.jpg");
       // Processing markers reset so the pipeline reprocesses from scratch.
       expect(record?.infoProcessedAt ?? null).toBeNull();
       expect(record?.exifProcessedAt ?? null).toBeNull();
@@ -189,14 +193,14 @@ describe("IndexDatabase", () => {
 
   it("returns false when marking a missing file for resync", async () => {
     await withTempDb(async (db) => {
-      await expect(db.markFileForResync("missing.jpg")).resolves.toBe(false);
+      await expect(db.files.markFileForResync("missing.jpg")).resolves.toBe(false);
     });
   });
 
   it("merges updates in addOrUpdateFileData", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("img.jpg"));
-      await db.addOrUpdateFileData("img.jpg", {
+      await db.files.addFile(createRecord("img.jpg"));
+      await db.files.addOrUpdateFileData("img.jpg", {
         infoProcessedAt: "2026-01-01T00:00:00.000Z",
         sizeInBytes: 123,
         exifProcessedAt: "2026-01-02T00:00:00.000Z",
@@ -204,7 +208,7 @@ describe("IndexDatabase", () => {
         locationLatitude: 40.7,
       });
 
-      const record = await db.getFileRecord("img.jpg");
+      const record = await db.files.getFileRecord("img.jpg");
 
       expect(record?.sizeInBytes).toBe(123);
       expect(record?.cameraMake).toBe("Canon");
@@ -215,13 +219,13 @@ describe("IndexDatabase", () => {
 
   it("persists and returns livePhotoVideoFileName in queried metadata", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("live/photo.heic", { mimeType: "image/heic" }));
-      await db.addOrUpdateFileData("live/photo.heic", {
+      await db.files.addFile(createRecord("live/photo.heic", { mimeType: "image/heic" }));
+      await db.files.addOrUpdateFileData("live/photo.heic", {
         exifProcessedAt: "2026-01-05T00:00:00.000Z",
         livePhotoVideoFileName: "photo.MOV",
       });
 
-      const record = await db.getFileRecord("live/photo.heic");
+      const record = await db.files.getFileRecord("live/photo.heic");
       expect(record?.livePhotoVideoFileName).toBe("photo.MOV");
 
       const result = await db.queryFiles({
@@ -245,24 +249,24 @@ describe("IndexDatabase", () => {
 
   it("tracks missing metadata counters", async () => {
     await withTempDb(async (db) => {
-      await db.addPaths(["a.jpg", "b.mp4", "doc.txt"]);
+      await db.files.addPaths(["a.jpg", "b.mp4", "doc.txt"]);
 
-      expect(await db.countAllEntries()).toBe(3);
-      expect(await db.countMediaEntries()).toBe(2);
-      expect(await db.countImageEntries()).toBe(1);
-      expect(await db.countMissingInfo()).toBe(3);
-      expect(await db.countMissingDateTaken()).toBe(2);
+      expect(await db.stats.countAllEntries()).toBe(3);
+      expect(await db.stats.countMediaEntries()).toBe(2);
+      expect(await db.stats.countImageEntries()).toBe(1);
+      expect(await db.stats.countMissingInfo()).toBe(3);
+      expect(await db.stats.countMissingDateTaken()).toBe(2);
     });
   });
 
   it("returns records needing metadata updates", async () => {
     await withTempDb(async (db) => {
-      await db.addPaths(["a.jpg", "b.mp4"]);
-      await db.addOrUpdateFileData("a.jpg", {
+      await db.files.addPaths(["a.jpg", "b.mp4"]);
+      await db.files.addOrUpdateFileData("a.jpg", {
         exifProcessedAt: "2026-01-01T00:00:00.000Z",
       });
 
-      const needingExif = await db.getFilesNeedingMetadataUpdate("exif", 10);
+      const needingExif = await db.tasks.getFilesNeedingMetadataUpdate("exif", 10);
 
       expect(needingExif.map((f) => f.relativePath)).toContain("/b.mp4");
       expect(needingExif.map((f) => f.relativePath)).not.toContain("/a.jpg");
@@ -271,12 +275,12 @@ describe("IndexDatabase", () => {
 
   it("only returns face tasks after EXIF processing is complete", async () => {
     await withTempDb(async (db) => {
-      await db.addPaths(["no-exif.jpg", "with-exif.jpg"]);
-      await db.addOrUpdateFileData("with-exif.jpg", {
+      await db.files.addPaths(["no-exif.jpg", "with-exif.jpg"]);
+      await db.files.addOrUpdateFileData("with-exif.jpg", {
         exifProcessedAt: "2026-01-01T00:00:00.000Z",
       });
 
-      const needingFaces = await db.getFilesNeedingMetadataUpdate("faces", 10);
+      const needingFaces = await db.tasks.getFilesNeedingMetadataUpdate("faces", 10);
 
       expect(needingFaces.map((f) => f.relativePath)).toEqual(["/with-exif.jpg"]);
     });
@@ -284,16 +288,16 @@ describe("IndexDatabase", () => {
 
   it("prioritizes unattempted face scans ahead of failed ones", async () => {
     await withTempDb(async (db) => {
-      await db.addPaths(["fresh.jpg", "failed.jpg"]);
-      await db.addOrUpdateFileData("fresh.jpg", {
+      await db.files.addPaths(["fresh.jpg", "failed.jpg"]);
+      await db.files.addOrUpdateFileData("fresh.jpg", {
         exifProcessedAt: "2026-01-01T00:00:00.000Z",
       });
-      await db.addOrUpdateFileData("failed.jpg", {
+      await db.files.addOrUpdateFileData("failed.jpg", {
         exifProcessedAt: "2026-01-01T00:00:00.000Z",
         facesLastErrorAt: "2026-01-02T00:00:00.000Z",
       });
 
-      const needingFaces = await db.getFilesNeedingMetadataUpdate("faces", 10);
+      const needingFaces = await db.tasks.getFilesNeedingMetadataUpdate("faces", 10);
 
       expect(needingFaces.map((f) => f.relativePath)).toEqual([
         "/fresh.jpg",
@@ -304,14 +308,14 @@ describe("IndexDatabase", () => {
 
   it("returns most recent exif processed entry", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(
+      await db.files.addFile(
         createRecord("older.jpg", { exifProcessedAt: "2026-01-01T00:00:00.000Z" }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("newer.jpg", { exifProcessedAt: "2026-01-03T00:00:00.000Z" }),
       );
 
-      const latest = await db.getMostRecentExifProcessedEntry();
+      const latest = await db.stats.getMostRecentExifProcessedEntry();
 
       expect(latest?.folder).toBe("/");
       expect(latest?.fileName).toBe("newer.jpg");
@@ -328,17 +332,17 @@ describe("IndexDatabase", () => {
       const exifAt = "2026-01-01T00:00:00.000Z";
       const infoAt = "2026-01-01T00:00:00.000Z";
 
-      await db.addFile(
+      await db.files.addFile(
         createRecord("middle.jpg", { exifProcessedAt: exifAt, dateTaken: middle }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("oldest.jpg", { exifProcessedAt: exifAt, dateTaken: oldest }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("newest.jpg", { exifProcessedAt: exifAt, dateTaken: newest }),
       );
       // No dateTaken — should fall back to created for sort position
-      await db.addFile(
+      await db.files.addFile(
         createRecord("nodateTaken.jpg", {
           infoProcessedAt: infoAt,
           created: noDate,
@@ -365,25 +369,25 @@ describe("IndexDatabase", () => {
   it("sorts oldest-first when sort is date ascending, keeping undated items last", async () => {
     await withTempDb(async (db) => {
       const exifAt = "2026-01-01T00:00:00.000Z";
-      await db.addFile(
+      await db.files.addFile(
         createRecord("middle.jpg", {
           exifProcessedAt: exifAt,
           dateTaken: new Date("2023-06-15T00:00:00.000Z"),
         }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("oldest.jpg", {
           exifProcessedAt: exifAt,
           dateTaken: new Date("2022-01-01T00:00:00.000Z"),
         }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("newest.jpg", {
           exifProcessedAt: exifAt,
           dateTaken: new Date("2024-12-31T00:00:00.000Z"),
         }),
       );
-      await db.addFile(createRecord("undated.jpg", { exifProcessedAt: exifAt }));
+      await db.files.addFile(createRecord("undated.jpg", { exifProcessedAt: exifAt }));
 
       const result = await db.queryFiles({
         filter: {},
@@ -405,10 +409,16 @@ describe("IndexDatabase", () => {
   it("sorts by rating with unrated files always last, in both directions", async () => {
     await withTempDb(async (db) => {
       const exifAt = "2026-01-01T00:00:00.000Z";
-      await db.addFile(createRecord("five.jpg", { exifProcessedAt: exifAt, rating: 5 }));
-      await db.addFile(createRecord("three.jpg", { exifProcessedAt: exifAt, rating: 3 }));
-      await db.addFile(createRecord("one.jpg", { exifProcessedAt: exifAt, rating: 1 }));
-      await db.addFile(createRecord("unrated.jpg", { exifProcessedAt: exifAt }));
+      await db.files.addFile(
+        createRecord("five.jpg", { exifProcessedAt: exifAt, rating: 5 }),
+      );
+      await db.files.addFile(
+        createRecord("three.jpg", { exifProcessedAt: exifAt, rating: 3 }),
+      );
+      await db.files.addFile(
+        createRecord("one.jpg", { exifProcessedAt: exifAt, rating: 1 }),
+      );
+      await db.files.addFile(createRecord("unrated.jpg", { exifProcessedAt: exifAt }));
 
       const desc = await db.queryFiles({
         filter: {},
@@ -442,7 +452,7 @@ describe("IndexDatabase", () => {
 
   it("keeps missing date fields nullish in query results", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(
+      await db.files.addFile(
         createRecord("no-dates.jpg", { exifProcessedAt: "2026-01-01T00:00:00.000Z" }),
       );
 
@@ -464,8 +474,8 @@ describe("IndexDatabase", () => {
 
   it("sorts all-null date items deterministically by path", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("z-last.jpg"));
-      await db.addFile(createRecord("a-first.jpg"));
+      await db.files.addFile(createRecord("z-last.jpg"));
+      await db.files.addFile(createRecord("a-first.jpg"));
 
       const result = await db.queryFiles({
         filter: {},
@@ -484,28 +494,28 @@ describe("IndexDatabase", () => {
   it("returns immediate child folders with counts scoped to the filter", async () => {
     await withTempDb(async (db) => {
       const exifProcessedAt = "2026-01-01T00:00:00.000Z";
-      await db.addFile(
+      await db.files.addFile(
         createRecord("trips/a.jpg", {
           rating: 5,
           mimeType: "image/jpeg",
           exifProcessedAt,
         }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("trips/2024/b.mp4", {
           rating: 5,
           mimeType: "video/mp4",
           exifProcessedAt,
         }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("family/c.mp4", {
           rating: 3,
           mimeType: "video/mp4",
           exifProcessedAt,
         }),
       );
-      await db.addFile(
+      await db.files.addFile(
         createRecord("family/2020/d.mp4", {
           rating: 5,
           mimeType: "video/mp4",
@@ -513,13 +523,13 @@ describe("IndexDatabase", () => {
         }),
       );
 
-      await expect(db.getFolders("/", {})).resolves.toEqual([
+      await expect(db.stats.getFolders("/", {})).resolves.toEqual([
         { name: "family", count: 2 },
         { name: "trips", count: 2 },
       ]);
 
       await expect(
-        db.getFolders("/", {
+        db.stats.getFolders("/", {
           rating: { min: 4 },
         }),
       ).resolves.toEqual([
@@ -527,9 +537,9 @@ describe("IndexDatabase", () => {
         { name: "trips", count: 2 },
       ]);
 
-      await expect(db.getFolders("/family/", { rating: { min: 5 } })).resolves.toEqual([
-        { name: "2020", count: 1 },
-      ]);
+      await expect(
+        db.stats.getFolders("/family/", { rating: { min: 5 } }),
+      ).resolves.toEqual([{ name: "2020", count: 1 }]);
     });
   });
 
@@ -544,7 +554,7 @@ describe("IndexDatabase", () => {
 
     it("round-trips face rows including float64 embedding values", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("portraits/two.jpg"));
+        await db.files.addFile(createRecord("portraits/two.jpg"));
 
         const embedding1 = makeEmbedding(1);
         const embedding2 = makeEmbedding(2);
@@ -601,14 +611,14 @@ describe("IndexDatabase", () => {
           0.9999,
         );
 
-        const record = await db.getFileRecord("portraits/two.jpg");
+        const record = await db.files.getFileRecord("portraits/two.jpg");
         expect(record?.facesProcessedAt).toBe("2026-03-15T12:00:00.000Z");
       });
     });
 
     it("stores an empty face list as scanned-no-faces", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("empty.jpg"));
+        await db.files.addFile(createRecord("empty.jpg"));
         await db.faces.saveFaceDetectionResult(
           "empty.jpg",
           [],
@@ -618,14 +628,14 @@ describe("IndexDatabase", () => {
         const rows = await db.faces.getFacesForFile("empty.jpg");
         expect(rows).toEqual([]);
 
-        const record = await db.getFileRecord("empty.jpg");
+        const record = await db.files.getFileRecord("empty.jpg");
         expect(record?.facesProcessedAt).toBe("2026-04-01T00:00:00.000Z");
       });
     });
 
     it("saves EXIF regions into face rows and keeps person ids stable by name", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("metadata-faces.jpg"));
+        await db.files.addFile(createRecord("metadata-faces.jpg"));
 
         await db.faces.saveFacesFromMetadataRegions("metadata-faces.jpg", [
           {
@@ -655,7 +665,7 @@ describe("IndexDatabase", () => {
 
     it("replaces previously-saved face rows on re-scan", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("rescan.jpg"));
+        await db.files.addFile(createRecord("rescan.jpg"));
 
         await db.faces.saveFaceDetectionResult("rescan.jpg", [
           {
@@ -688,7 +698,7 @@ describe("IndexDatabase", () => {
 
     it("computes photoQualityScore from detected faces' attributes, worst face wins", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("quality/group.jpg"));
+        await db.files.addFile(createRecord("quality/group.jpg"));
 
         await db.faces.saveFaceDetectionResult("quality/group.jpg", [
           {
@@ -707,14 +717,14 @@ describe("IndexDatabase", () => {
           },
         ]);
 
-        const record = await db.getFileRecord("quality/group.jpg");
+        const record = await db.files.getFileRecord("quality/group.jpg");
         expect(record?.photoQualityScore).toBeCloseTo(0.125, 5);
       });
     });
 
     it("leaves photoQualityScore null when no face has been scored", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("quality/unscored.jpg"));
+        await db.files.addFile(createRecord("quality/unscored.jpg"));
 
         await db.faces.saveFaceDetectionResult("quality/unscored.jpg", [
           {
@@ -725,14 +735,14 @@ describe("IndexDatabase", () => {
           },
         ]);
 
-        const record = await db.getFileRecord("quality/unscored.jpg");
+        const record = await db.files.getFileRecord("quality/unscored.jpg");
         expect(record?.photoQualityScore).toBeUndefined();
       });
     });
 
     it("resets photoQualityScore to null when a re-scan replaces scored faces with unscored ones", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("quality/rescan.jpg"));
+        await db.files.addFile(createRecord("quality/rescan.jpg"));
 
         await db.faces.saveFaceDetectionResult("quality/rescan.jpg", [
           {
@@ -743,7 +753,7 @@ describe("IndexDatabase", () => {
           },
         ]);
         expect(
-          (await db.getFileRecord("quality/rescan.jpg"))?.photoQualityScore,
+          (await db.files.getFileRecord("quality/rescan.jpg"))?.photoQualityScore,
         ).toBeCloseTo(0.9, 5);
 
         // A re-scan without attributes replaces the old (scored) face with a
@@ -756,14 +766,14 @@ describe("IndexDatabase", () => {
           },
         ]);
         expect(
-          (await db.getFileRecord("quality/rescan.jpg"))?.photoQualityScore,
+          (await db.files.getFileRecord("quality/rescan.jpg"))?.photoQualityScore,
         ).toBeUndefined();
       });
     });
 
     it("recomputes photoQualityScore via the attribute backfill path (saveFaceAttributes)", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("quality/backfill.jpg"));
+        await db.files.addFile(createRecord("quality/backfill.jpg"));
 
         // Simulates a face detected before the attribute feature existed:
         // no attributes yet, so no quality signal.
@@ -775,7 +785,7 @@ describe("IndexDatabase", () => {
           },
         ]);
         expect(
-          (await db.getFileRecord("quality/backfill.jpg"))?.photoQualityScore,
+          (await db.files.getFileRecord("quality/backfill.jpg"))?.photoQualityScore,
         ).toBeUndefined();
 
         const faces = await db.faces.getFaceBoxesForAttributes("quality/backfill.jpg");
@@ -788,7 +798,7 @@ describe("IndexDatabase", () => {
           },
         ]);
 
-        const record = await db.getFileRecord("quality/backfill.jpg");
+        const record = await db.files.getFileRecord("quality/backfill.jpg");
         expect(record?.photoQualityScore).toBeCloseTo(0.6, 5);
       });
     });
@@ -796,7 +806,7 @@ describe("IndexDatabase", () => {
     it("sorts by quality with unscored files always last, in both directions", async () => {
       await withTempDb(async (db) => {
         const withScore = async (name: string, score: number) => {
-          await db.addFile(createRecord(name));
+          await db.files.addFile(createRecord(name));
           await db.faces.saveFaceDetectionResult(name, [
             {
               box: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 },
@@ -815,7 +825,7 @@ describe("IndexDatabase", () => {
         await withScore("quality/high.jpg", 0.9);
         await withScore("quality/mid.jpg", 0.5);
         await withScore("quality/low.jpg", 0.1);
-        await db.addFile(createRecord("quality/none.jpg"));
+        await db.files.addFile(createRecord("quality/none.jpg"));
 
         const desc = await db.queryFiles({
           filter: {},
@@ -849,16 +859,16 @@ describe("IndexDatabase", () => {
 
     it("reports missingFaceDetection in status counts and clears it after save", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("a.jpg"));
-        await db.addFile(createRecord("b.jpg"));
+        await db.files.addFile(createRecord("a.jpg"));
+        await db.files.addFile(createRecord("b.jpg"));
 
-        const before = await db.getStatusCounts();
+        const before = await db.stats.getStatusCounts();
         expect(before.imageEntries).toBe(2);
         expect(before.missingFaceDetection).toBe(2);
 
         await db.faces.saveFaceDetectionResult("a.jpg", []);
 
-        const after = await db.getStatusCounts();
+        const after = await db.stats.getStatusCounts();
         expect(after.missingFaceDetection).toBe(1);
       });
     });
@@ -873,10 +883,10 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/a-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/a-2.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/a-3.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/b-1.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("people/a-1.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("people/a-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("people/a-3.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("people/b-1.jpg", { dimensionsWidth: 2000 }));
 
         await db.faces.saveFaceDetectionResult("people/a-1.jpg", [
           {
@@ -946,9 +956,9 @@ describe("IndexDatabase", () => {
         // would all land in one cluster (count 3). The third is below the
         // confidence floor, so it must be excluded — leaving a cluster of 2.
         const embedding = unit([1, 0, 0]);
-        await db.addFile(createRecord("gate/a-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("gate/a-2.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("gate/low.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("gate/a-1.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("gate/a-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("gate/low.jpg", { dimensionsWidth: 2000 }));
 
         await db.faces.saveFaceDetectionResult("gate/a-1.jpg", [
           {
@@ -998,7 +1008,7 @@ describe("IndexDatabase", () => {
         const seedVec = unit([1, 0]);
         const nearVec = unit([1, 1]);
 
-        await db.addFile(createRecord("drift/seed.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("drift/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("drift/seed.jpg", [
           {
             box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
@@ -1008,7 +1018,7 @@ describe("IndexDatabase", () => {
         ]);
         for (let i = 0; i < 9; i += 1) {
           const path = `drift/near-${i}.jpg`;
-          await db.addFile(createRecord(path, { dimensionsWidth: 2000 }));
+          await db.files.addFile(createRecord(path, { dimensionsWidth: 2000 }));
           await db.faces.saveFaceDetectionResult(path, [
             {
               box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
@@ -1057,7 +1067,7 @@ describe("IndexDatabase", () => {
         // the seed. Every stored similarity is now strictly below 1.0.
         const seedVec = unit([1, 0, 0]);
         const nearVec = unit([1, 1, 0]);
-        await db.addFile(createRecord("main/seed.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("main/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main/seed.jpg", [
           {
             box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
@@ -1067,7 +1077,7 @@ describe("IndexDatabase", () => {
         ]);
         for (let i = 0; i < 9; i += 1) {
           const path = `main/near-${i}.jpg`;
-          await db.addFile(createRecord(path, { dimensionsWidth: 2000 }));
+          await db.files.addFile(createRecord(path, { dimensionsWidth: 2000 }));
           await db.faces.saveFaceDetectionResult(path, [
             {
               box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
@@ -1081,7 +1091,7 @@ describe("IndexDatabase", () => {
         // A tiny sub-cluster on an orthogonal axis: it never joins main (so it
         // stays separate), and its seed keeps the artificial clusterSimilarity of
         // 1.0. Two faces so it clears the single-face hidden-cluster floor.
-        await db.addFile(createRecord("bg/seed.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("bg/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg/seed.jpg", [
           {
             box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
@@ -1089,7 +1099,7 @@ describe("IndexDatabase", () => {
             embedding: unit([0, 0, 1]),
           },
         ]);
-        await db.addFile(createRecord("bg/second.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("bg/second.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg/second.jpg", [
           {
             box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
@@ -1136,7 +1146,7 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("main2/a.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("main2/a.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main2/a.jpg", [
           {
             box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
@@ -1144,7 +1154,7 @@ describe("IndexDatabase", () => {
             embedding: unit([1, 0, 0]),
           },
         ]);
-        await db.addFile(createRecord("main2/b.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("main2/b.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main2/b.jpg", [
           {
             box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
@@ -1153,7 +1163,7 @@ describe("IndexDatabase", () => {
           },
         ]);
 
-        await db.addFile(createRecord("bg2/seed.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("bg2/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg2/seed.jpg", [
           {
             box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
@@ -1161,7 +1171,7 @@ describe("IndexDatabase", () => {
             embedding: unit([0, 0, 1]),
           },
         ]);
-        await db.addFile(createRecord("bg2/second.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord("bg2/second.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg2/second.jpg", [
           {
             box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
@@ -1210,8 +1220,12 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/named-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/named-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/named-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/named-2.jpg", { dimensionsWidth: 2000 }),
+        );
 
         await db.faces.saveFaceDetectionResult("people/named-1.jpg", [
           {
@@ -1264,8 +1278,12 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/overlay-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/overlay-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/overlay-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/overlay-2.jpg", { dimensionsWidth: 2000 }),
+        );
 
         await db.faces.saveFaceDetectionResult("people/overlay-1.jpg", [
           {
@@ -1303,7 +1321,9 @@ describe("IndexDatabase", () => {
         expect(typeof faces[0]?.faceId).toBe("number");
 
         // Files with no detected faces yield an empty list, not an error.
-        await db.addFile(createRecord("people/no-faces.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/no-faces.jpg", { dimensionsWidth: 2000 }),
+        );
         expect(await db.faces.getPeopleFacesForFile("people/no-faces.jpg")).toEqual([]);
       });
     });
@@ -1318,8 +1338,12 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/named-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/named-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/named-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/named-2.jpg", { dimensionsWidth: 2000 }),
+        );
         await db.faces.saveFaceDetectionResult("people/named-1.jpg", [
           {
             box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
@@ -1370,8 +1394,12 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/preview-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/preview-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/preview-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/preview-2.jpg", { dimensionsWidth: 2000 }),
+        );
         await db.faces.saveFaceDetectionResult("people/preview-1.jpg", [
           {
             box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
@@ -1420,26 +1448,38 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/alex-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/alex-2.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/jordan-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/jordan-2.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(
+        await db.files.addFile(
+          createRecord("people/alex-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/alex-2.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/jordan-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/jordan-2.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
           createRecord("people/casey-1.jpg", {
             dimensionsWidth: 2000,
             exifProcessedAt: "2026-01-01T00:00:00.000Z",
             dateTaken: new Date("1998-06-01T00:00:00.000Z"),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("people/casey-2.jpg", {
             dimensionsWidth: 2000,
             exifProcessedAt: "2026-01-01T00:00:00.000Z",
             dateTaken: new Date("2001-08-15T00:00:00.000Z"),
           }),
         );
-        await db.addFile(createRecord("people/taylor-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/taylor-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/taylor-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/taylor-2.jpg", { dimensionsWidth: 2000 }),
+        );
 
         await db.faces.saveFaceDetectionResult("people/alex-1.jpg", [
           {
@@ -1583,10 +1623,18 @@ describe("IndexDatabase", () => {
           return arr;
         };
 
-        await db.addFile(createRecord("people/alex-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/alex-2.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/jordan-1.jpg", { dimensionsWidth: 2000 }));
-        await db.addFile(createRecord("people/jordan-2.jpg", { dimensionsWidth: 2000 }));
+        await db.files.addFile(
+          createRecord("people/alex-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/alex-2.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/jordan-1.jpg", { dimensionsWidth: 2000 }),
+        );
+        await db.files.addFile(
+          createRecord("people/jordan-2.jpg", { dimensionsWidth: 2000 }),
+        );
 
         await db.faces.saveFaceDetectionResult("people/alex-1.jpg", [
           {
@@ -1662,7 +1710,7 @@ describe("IndexDatabase", () => {
         };
 
         const addCluster = async (relativePath: string, axis: number, count: number) => {
-          await db.addFile(
+          await db.files.addFile(
             createRecord(relativePath, {
               dimensionsWidth: 2000,
               dimensionsHeight: 1500,
@@ -1717,7 +1765,7 @@ describe("IndexDatabase", () => {
       relativePath: string,
       transcript: string,
     ) => {
-      await db.addFile(createRecord(relativePath, { mimeType: "video/mp4" }));
+      await db.files.addFile(createRecord(relativePath, { mimeType: "video/mp4" }));
       await db.analysis.saveAudioTranscription(relativePath, [
         { start: 0, end: 1, text: transcript },
       ]);
@@ -1756,21 +1804,21 @@ describe("IndexDatabase", () => {
 
     it("finds files by a tagged person or tag, case-insensitively (feedback #183)", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("old/tagged.jpg", {
             mimeType: "image/jpeg",
             personInImage: ["Nate Shipp"],
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("old/keyword.jpg", {
             mimeType: "image/jpeg",
             tags: ["Nate", "lake"],
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("old/other.jpg", {
             mimeType: "image/jpeg",
             personInImage: ["Sam"],
@@ -1790,23 +1838,26 @@ describe("IndexDatabase", () => {
 
     it("finds files by caption or AI description, whole words only", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("xmas/house.jpg", {
             mimeType: "image/jpeg",
             description: "Gingerbread house contest",
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(createRecord("xmas/ai.jpg", { mimeType: "image/jpeg" }));
-        await db.setAiDescription("xmas/ai.jpg", "A child decorating a gingerbread man.");
-        await db.addFile(
+        await db.files.addFile(createRecord("xmas/ai.jpg", { mimeType: "image/jpeg" }));
+        await db.files.setAiDescription(
+          "xmas/ai.jpg",
+          "A child decorating a gingerbread man.",
+        );
+        await db.files.addFile(
           createRecord("xmas/other.jpg", {
             mimeType: "image/jpeg",
             description: "Gingerbreadish",
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(createRecord("xmas/none.jpg", { mimeType: "image/jpeg" }));
+        await db.files.addFile(createRecord("xmas/none.jpg", { mimeType: "image/jpeg" }));
 
         const both = await db.analysis.captionSearch("Gingerbread", {}, 10);
         expect(both.map((r) => r.fileName).sort()).toEqual(["ai.jpg", "house.jpg"]);
@@ -1820,19 +1871,19 @@ describe("IndexDatabase", () => {
 
     it("finds files by folder or file name, whole words only", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("2019/Gingerbread house/IMG_0001.jpg", {
             mimeType: "image/jpeg",
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("misc/gingerbread_contest.jpg", {
             mimeType: "image/jpeg",
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("Vacation/beach.jpg", {
             mimeType: "image/jpeg",
             exifProcessedAt: new Date(),
@@ -1864,7 +1915,7 @@ describe("IndexDatabase", () => {
 
     it("finds geotagged files by place once the place backfill has named them (feedback #203)", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(
+        await db.files.addFile(
           createRecord("trip/gate.jpg", {
             mimeType: "image/jpeg",
             locationLatitude: 37.8199,
@@ -1872,7 +1923,7 @@ describe("IndexDatabase", () => {
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("trip/nowhere.jpg", {
             mimeType: "image/jpeg",
             locationLatitude: 0,
@@ -1880,7 +1931,7 @@ describe("IndexDatabase", () => {
             exifProcessedAt: new Date(),
           }),
         );
-        await db.addFile(
+        await db.files.addFile(
           createRecord("trip/untagged.jpg", {
             mimeType: "image/jpeg",
             exifProcessedAt: new Date(),
@@ -1913,7 +1964,7 @@ describe("IndexDatabase", () => {
       relativePath: string,
       embedding: number[],
     ) => {
-      await db.addFile(createRecord(relativePath, { mimeType: "image/jpeg" }));
+      await db.files.addFile(createRecord(relativePath, { mimeType: "image/jpeg" }));
       await db.analysis.saveImageEmbedding(relativePath, Float32Array.from(embedding));
     };
 
@@ -1961,7 +2012,7 @@ describe("IndexDatabase", () => {
     it("ignores images without an embedding", async () => {
       await withTempDb(async (db) => {
         await addImageWithEmbedding(db, "embedded.jpg", [1, 0, 0, 0]);
-        await db.addFile(createRecord("plain.jpg", { mimeType: "image/jpeg" }));
+        await db.files.addFile(createRecord("plain.jpg", { mimeType: "image/jpeg" }));
 
         const results = await db.analysis.semanticSearch(
           Float32Array.from([1, 0, 0, 0]),
@@ -1993,7 +2044,7 @@ describe("IndexDatabase", () => {
         // More near-perfect matches outside the folder than the over-fetch
         // considers, so the answer can only come from ranking the allowed set.
         const decoys = Array.from({ length: 2_100 }, (_, i) => `decoys/${i}.jpg`);
-        await db.addPaths(decoys);
+        await db.files.addPaths(decoys);
         for (const path of decoys)
           await db.analysis.saveImageEmbedding(path, Float32Array.from([1, 0.01, 0, 0]));
         await addImageWithEmbedding(db, "trip/a.jpg", [0.6, 0.4, 0, 0]);
@@ -2014,8 +2065,8 @@ describe("IndexDatabase", () => {
         await addImageWithEmbedding(db, "old.jpg", [1, 0, 0, 0]);
         await addImageWithEmbedding(db, "gone.jpg", [0.9, 0.1, 0, 0]);
 
-        await db.moveFile("old.jpg", "renamed.jpg");
-        await db.removeFile("gone.jpg");
+        await db.files.moveFile("old.jpg", "renamed.jpg");
+        await db.files.removeFile("gone.jpg");
         const results = await db.analysis.semanticSearch(
           Float32Array.from([1, 0, 0, 0]),
           {},
@@ -2028,9 +2079,9 @@ describe("IndexDatabase", () => {
 
     it("ranks audio-bearing files for audio search and skips everything else", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("song.mp3", { mimeType: "audio/mpeg" }));
+        await db.files.addFile(createRecord("song.mp3", { mimeType: "audio/mpeg" }));
         await db.analysis.saveAudioEmbedding("song.mp3", Float32Array.from([1, 0, 0, 0]));
-        await db.addFile(createRecord("silent.jpg", { mimeType: "image/jpeg" }));
+        await db.files.addFile(createRecord("silent.jpg", { mimeType: "image/jpeg" }));
         await db.analysis.saveAudioEmbedding(
           "silent.jpg",
           Float32Array.from([1, 0, 0, 0]),
@@ -2079,11 +2130,11 @@ describe("IndexDatabase", () => {
 
     it("groups nearby items into one bucket and leaves distant ones apart", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(geoRecord("a.jpg", ...SAME_CELL[0]));
-        await db.addFile(geoRecord("b.jpg", ...SAME_CELL[1]));
-        await db.addFile(geoRecord("far.jpg", 34.05, -118.24));
+        await db.files.addFile(geoRecord("a.jpg", ...SAME_CELL[0]));
+        await db.files.addFile(geoRecord("b.jpg", ...SAME_CELL[1]));
+        await db.files.addFile(geoRecord("far.jpg", 34.05, -118.24));
 
-        const { clusters, total } = await db.queryGeoClusters({
+        const { clusters, total } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2100,10 +2151,10 @@ describe("IndexDatabase", () => {
 
     it("skips items with no coordinates", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(geoRecord("located.jpg", ...SAME_CELL[0]));
-        await db.addFile(createRecord("no-gps.jpg"));
+        await db.files.addFile(geoRecord("located.jpg", ...SAME_CELL[0]));
+        await db.files.addFile(createRecord("no-gps.jpg"));
 
-        const { clusters, total } = await db.queryGeoClusters({
+        const { clusters, total } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2117,10 +2168,10 @@ describe("IndexDatabase", () => {
       await withTempDb(async (db) => {
         const older = new Date("2019-06-01T12:00:00Z");
         const newer = new Date("2023-09-14T08:30:00Z");
-        await db.addFile(geoRecord("older.jpg", ...SAME_CELL[0], older));
-        await db.addFile(geoRecord("newer.jpg", ...SAME_CELL[1], newer));
+        await db.files.addFile(geoRecord("older.jpg", ...SAME_CELL[0], older));
+        await db.files.addFile(geoRecord("newer.jpg", ...SAME_CELL[1], newer));
 
-        const { clusters } = await db.queryGeoClusters({
+        const { clusters } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2135,10 +2186,10 @@ describe("IndexDatabase", () => {
         // "/IMG.jpg" sorts first by (folder, fileName) because "/" precedes
         // "/2014/"; concatenating without a separator would instead compare
         // "/IMG.jpg" against "/2014/a.jpg" and pick the latter.
-        await db.addFile(geoRecord("2014/a.jpg", ...SAME_CELL[0]));
-        await db.addFile(geoRecord("IMG.jpg", ...SAME_CELL[1]));
+        await db.files.addFile(geoRecord("2014/a.jpg", ...SAME_CELL[0]));
+        await db.files.addFile(geoRecord("IMG.jpg", ...SAME_CELL[1]));
 
-        const { clusters } = await db.queryGeoClusters({
+        const { clusters } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2151,13 +2202,13 @@ describe("IndexDatabase", () => {
     it("keeps the densest buckets when the limit trims the result, and still counts all items", async () => {
       await withTempDb(async (db) => {
         // One bucket of three, two of one each; a limit of 1 keeps the dense one.
-        await db.addFile(geoRecord("dense-1.jpg", ...SAME_CELL[0]));
-        await db.addFile(geoRecord("dense-2.jpg", ...SAME_CELL[1]));
-        await db.addFile(geoRecord("dense-3.jpg", ...SAME_CELL[2]));
-        await db.addFile(geoRecord("sparse-1.jpg", 40.7, -74.0));
-        await db.addFile(geoRecord("sparse-2.jpg", 34.05, -118.24));
+        await db.files.addFile(geoRecord("dense-1.jpg", ...SAME_CELL[0]));
+        await db.files.addFile(geoRecord("dense-2.jpg", ...SAME_CELL[1]));
+        await db.files.addFile(geoRecord("dense-3.jpg", ...SAME_CELL[2]));
+        await db.files.addFile(geoRecord("sparse-1.jpg", 40.7, -74.0));
+        await db.files.addFile(geoRecord("sparse-2.jpg", 34.05, -118.24));
 
-        const { clusters, total } = await db.queryGeoClusters({
+        const { clusters, total } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
           limit: 1,
@@ -2173,10 +2224,10 @@ describe("IndexDatabase", () => {
 
     it("applies the filter before clustering", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(geoRecord("keep.jpg", ...SAME_CELL[0]));
-        await db.addFile(geoRecord("drop.heic", ...SAME_CELL[1]));
+        await db.files.addFile(geoRecord("keep.jpg", ...SAME_CELL[0]));
+        await db.files.addFile(geoRecord("drop.heic", ...SAME_CELL[1]));
 
-        const { clusters, total } = await db.queryGeoClusters({
+        const { clusters, total } = await db.geo.queryGeoClusters({
           filter: { mimeType: "image/jpeg" },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2188,9 +2239,9 @@ describe("IndexDatabase", () => {
 
     it("returns nothing for a library with no geotagged items", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("no-gps.jpg"));
+        await db.files.addFile(createRecord("no-gps.jpg"));
 
-        const { clusters, total } = await db.queryGeoClusters({
+        const { clusters, total } = await db.geo.queryGeoClusters({
           filter: { operation: "and", conditions: [] },
           clusterSize: CLUSTER_SIZE,
         });
@@ -2204,9 +2255,9 @@ describe("IndexDatabase", () => {
   describe("moment clustering query support", () => {
     it("collapses a cluster to its representative by default, exposing size and ranked preview paths only on that row", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("burst/a.jpg"));
-        await db.addFile(createRecord("burst/b.jpg"));
-        await db.addFile(createRecord("burst/c.jpg"));
+        await db.files.addFile(createRecord("burst/a.jpg"));
+        await db.files.addFile(createRecord("burst/b.jpg"));
+        await db.files.addFile(createRecord("burst/c.jpg"));
 
         const clusterId = await db.moments.createMomentCluster();
         await db.moments.promoteFileToMomentCluster("/burst/", "a.jpg", clusterId);
@@ -2266,7 +2317,7 @@ describe("IndexDatabase", () => {
 
     it("omits momentClusterSize/momentClusterPreviewPaths unless explicitly requested, and both stay null for a non-clustered photo", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("solo.jpg"));
+        await db.files.addFile(createRecord("solo.jpg"));
 
         const withoutRequest = await db.queryFiles({ filter: {}, metadata: [] });
         expect(withoutRequest.items[0]).not.toHaveProperty("momentClusterSize");
@@ -2291,39 +2342,43 @@ describe("IndexDatabase", () => {
 
     it("matches a recursive folder case-sensitively", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("Family/a.jpg"));
-        await db.addFile(createRecord("FAMILY/secret.jpg"));
-        await db.addFile(createRecord("family/kids/secret.jpg"));
+        await db.files.addFile(createRecord("Family/a.jpg"));
+        await db.files.addFile(createRecord("FAMILY/secret.jpg"));
+        await db.files.addFile(createRecord("family/kids/secret.jpg"));
         const scope = { folder: { folder: "/Family/", recursive: true } };
 
         const { items } = await db.queryFiles({ filter: scope, metadata: [] });
         expect(items.map((i) => i.folder + i.fileName)).toEqual(["/Family/a.jpg"]);
-        await expect(db.fileMatchesFilter("/FAMILY/secret.jpg", scope)).resolves.toBe(
-          false,
-        );
-        await expect(db.getIndexedPaths("/Family/")).resolves.toEqual(["/Family/a.jpg"]);
+        await expect(
+          db.fileQueries.fileMatchesFilter("/FAMILY/secret.jpg", scope),
+        ).resolves.toBe(false);
+        await expect(db.files.getIndexedPaths("/Family/")).resolves.toEqual([
+          "/Family/a.jpg",
+        ]);
       });
     });
 
     it("removes and lists only the folder whose name matches case-sensitively", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("Family/kids/a.jpg"));
-        await db.addFile(createRecord("FAMILY/other/b.jpg"));
+        await db.files.addFile(createRecord("Family/kids/a.jpg"));
+        await db.files.addFile(createRecord("FAMILY/other/b.jpg"));
 
-        await expect(db.getFolders("/Family/", {})).resolves.toEqual([
+        await expect(db.stats.getFolders("/Family/", {})).resolves.toEqual([
           { name: "kids", count: 1 },
         ]);
-        await db.removeFolder("/Family/");
-        await expect(db.getIndexedPaths()).resolves.toEqual(["/FAMILY/other/b.jpg"]);
+        await db.files.removeFolder("/Family/");
+        await expect(db.files.getIndexedPaths()).resolves.toEqual([
+          "/FAMILY/other/b.jpg",
+        ]);
       });
     });
 
     it("keeps expandToFolder inside the scope", async () => {
       await withTempDb(async (db) => {
-        await db.addFile(createRecord("shared/a.jpg"));
-        await db.addFile(createRecord("shared/shared-b.jpg"));
-        await db.addFile(createRecord("trip/shared-pick.jpg"));
-        await db.addFile(createRecord("trip/private.jpg"));
+        await db.files.addFile(createRecord("shared/a.jpg"));
+        await db.files.addFile(createRecord("shared/shared-b.jpg"));
+        await db.files.addFile(createRecord("trip/shared-pick.jpg"));
+        await db.files.addFile(createRecord("trip/private.jpg"));
         const scope = {
           operation: "or" as const,
           conditions: [share, { fileName: "shared-pick.jpg" }],
@@ -2345,9 +2400,9 @@ describe("IndexDatabase", () => {
     });
 
     const addStack = async (db: IndexDatabase) => {
-      await db.addFile(createRecord("private/rep.jpg"));
-      await db.addFile(createRecord("shared/b.jpg"));
-      await db.addFile(createRecord("shared/c.jpg"));
+      await db.files.addFile(createRecord("private/rep.jpg"));
+      await db.files.addFile(createRecord("shared/b.jpg"));
+      await db.files.addFile(createRecord("shared/c.jpg"));
       const clusterId = await db.moments.createMomentCluster();
       await db.moments.promoteFileToMomentCluster("/private/", "rep.jpg", clusterId);
       await db.moments.saveMomentClusteringBatch([

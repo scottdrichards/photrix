@@ -12,7 +12,7 @@ jest.unstable_mockModule("../audioProcessing/clapWorker.ts", () => ({
 
 const { resolveShareFilter, ShareScopeError } = await import("./shareScope.ts");
 
-const noExclusions = { getDefaultExclusionFilter: async () => null };
+const noExclusions = { maintenance: { getDefaultExclusionFilter: async () => null } };
 
 /**
  * Tokens minted before the search kinds merged name the old sources; these
@@ -101,7 +101,9 @@ describe("resolveShareFilter", () => {
   // A share sees what the owner sees: the standing "hide by default" filter
   // (feedback #95) applies to every request a share link makes.
   it("excludes what the owner hides by default", async () => {
-    const database = { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) };
+    const database = {
+      maintenance: { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) },
+    };
     await expect(
       resolveShareFilter({ filter: { folder: { folder: "/a" } } }, database, "t4"),
     ).resolves.toEqual({

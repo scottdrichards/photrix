@@ -11,7 +11,7 @@ const addVideo = async (
   extra: { duration?: number; exif?: boolean; dateTaken?: Date } = {},
 ) => {
   const { folder, fileName } = splitPath(relativePath);
-  await db.addFile({
+  await db.files.addFile({
     folder,
     fileName,
     mimeType: "video/mp4",
@@ -60,7 +60,7 @@ describe("video face queue", () => {
     await withTempDb(async (db) => {
       await addVideo(db, "lp/IMG_1.MOV");
       await addVideo(db, "lp/solo.mp4");
-      await db.addFile({
+      await db.files.addFile({
         folder: "/lp/",
         fileName: "IMG_1.HEIC",
         mimeType: "image/heic",
@@ -126,7 +126,7 @@ describe("video face queue", () => {
 
   it("hands the queue's sizes and resolutions to the ETA", async () => {
     await withTempDb(async (db) => {
-      await db.addFile({
+      await db.files.addFile({
         folder: "/v/",
         fileName: "4k.mp4",
         mimeType: "video/mp4",
@@ -183,7 +183,7 @@ describe("video face queue", () => {
       const rows = () =>
         sqlite.all<{ n: number }>("SELECT COUNT(*) AS n FROM faceAppearances");
       expect((await rows())[0].n).toBe(1);
-      await db.removeFile("v/party.mp4");
+      await db.files.removeFile("v/party.mp4");
       expect((await rows())[0].n).toBe(0);
     });
   });
@@ -200,7 +200,11 @@ describe("video face queue", () => {
         },
       ]);
       // A photo face alongside it, with no frame time.
-      await db.addFile({ folder: "/p/", fileName: "a.jpg", mimeType: "image/jpeg" });
+      await db.files.addFile({
+        folder: "/p/",
+        fileName: "a.jpg",
+        mimeType: "image/jpeg",
+      });
       await db.faces.saveFaceDetectionResult("p/a.jpg", [
         {
           box: { x: 0.1, y: 0.2, width: 0.2, height: 0.3 },
@@ -251,7 +255,7 @@ describe("video face queue", () => {
         ...(frameTimeMs !== undefined ? { frameTimeMs } : {}),
       });
       for (let i = 0; i < 6; i++) {
-        await db.addFile({
+        await db.files.addFile({
           folder: "/f/",
           fileName: `p${i}.jpg`,
           mimeType: "image/jpeg",

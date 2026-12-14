@@ -267,7 +267,7 @@ const buildDeps = (database: IndexDatabase, storageRoot: string): NegotiationDep
   },
   isGpuAvailable: async () => (await getGpuAcceleration()) !== null,
   getFileMetadata: async (subPath: string) => {
-    const record = await database.getFileRecord(subPath);
+    const record = await database.files.getFileRecord(subPath);
     if (!record) return undefined;
     return {
       sizeInBytes: record.sizeInBytes,
@@ -316,7 +316,10 @@ export const videoNegotiationRequestHandler = async (
   }
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(resolved.relativePath, shareFilter);
+    const allowed = await database.fileQueries.fileMatchesFilter(
+      resolved.relativePath,
+      shareFilter,
+    );
     if (!allowed) {
       return writeJson(res, 403, { error: "Access denied" });
     }

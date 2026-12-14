@@ -108,7 +108,7 @@ describe("selection share links", () => {
     database = new IndexDatabase(mediaRoot, indexSqlite);
     await database.init();
     await database.startupMaintenance;
-    await database.addPaths(
+    await database.files.addPaths(
       [...walkFiles(mediaRoot)].map((filePath) => path.relative(mediaRoot, filePath)),
     );
     await initAuthService(sqlite);
@@ -157,7 +157,7 @@ describe("selection share links", () => {
       path.join(mediaRoot, "Trip", "GrandCanyon_2024-06-12.jpg"),
       path.join(mediaRoot, "Trip", "Added_later.jpg"),
     );
-    await database.addPaths(["Trip/Added_later.jpg"]);
+    await database.files.addPaths(["Trip/Added_later.jpg"]);
 
     expect(await listing(token)).not.toContain("/Trip/Added_later.jpg");
     expect((await file("/Trip/Added_later.jpg", token)).status).toBe(403);

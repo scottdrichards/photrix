@@ -51,7 +51,7 @@ const callFolders = async (
     } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
     res,
     {
-      database: { getFolders } as unknown as IndexDatabase,
+      database: { stats: { getFolders } } as unknown as IndexDatabase,
       ...("shareFilter" in options
         ? { shareFilter: options.shareFilter, shareFolderRoots }
         : {}),
