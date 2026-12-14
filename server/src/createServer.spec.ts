@@ -308,6 +308,23 @@ describe("createServer", () => {
       expect((await request("/api/folders/", { token: issueToken() })).status).toBe(200);
     });
 
+    // `auth` on a route: the server answers before the handler runs.
+    it("lets only the right kind of caller reach a route that acts for an account", async () => {
+      const mint = (token?: string) =>
+        request("/api/auth/share-token", {
+          method: "POST",
+          token,
+          body: { filter: { rating: { min: 5 } } },
+        });
+      expect((await mint()).status).toBe(401);
+      expect((await mint(issueShareToken(shareScope))).status).toBe(403);
+      expect((await mint(issueToken())).status).toBe(200);
+
+      const share = issueShareToken(shareScope);
+      expect((await request("/api/account", { token: share })).status).toBe(403);
+      expect((await request("/api/account", { token: issueToken() })).status).toBe(200);
+    });
+
     it("narrows a share link's library to the share's filter", async () => {
       const response = await request("/api/files/?includeSubfolders=true", {
         token: issueShareToken(shareScope),

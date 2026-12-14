@@ -53,9 +53,20 @@ const fakeDatabase = {
   },
 } as unknown as import("../indexDatabase/indexDatabase.ts").IndexDatabase;
 
+// Runs the handler as createServer runs its route, whose `auth: "owner"`
+// resolves the account the link is recorded under.
 const loadShareHandler = async () => {
   const { authShareTokenHandler } = await import("./authRequestHandler.ts");
-  return authShareTokenHandler;
+  const { resolveRouteCaller } = await import("../auth/routeAuth.ts");
+  return async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    database: import("../indexDatabase/indexDatabase.ts").IndexDatabase,
+  ) => {
+    const caller = resolveRouteCaller(req, "owner");
+    if ("status" in caller) throw new Error(`Route refused the caller: ${caller.status}`);
+    await authShareTokenHandler(req, res, database, caller.username);
+  };
 };
 
 describe("authShareTokenHandler", () => {
@@ -312,57 +323,30 @@ describe("passkey registration", () => {
     return { generatePasskeyRegistrationOptions, verifyPasskeyRegistration };
   };
 
-  it("registers for the signed-in account, not the one named in the body", async () => {
+  it("registers for the account the route resolved", async () => {
     const { generatePasskeyRegistrationOptions } = mockPasskeys();
-    const { issueToken } = await import("../auth/authService.ts");
     const { passkeyRegistrationOptionsHandler } = await import("./authRequestHandler.ts");
     const { res, getStatus } = createJsonResponse();
 
-    await passkeyRegistrationOptionsHandler(
-      makeReq(
-        issueToken("alice"),
-        { username: "admin" },
-        "/api/auth/passkey/registration-options",
-      ),
-      res,
-    );
+    await passkeyRegistrationOptionsHandler(res, "alice");
 
     expect(getStatus()).toBe(200);
     expect(generatePasskeyRegistrationOptions).toHaveBeenCalledWith("alice");
   });
 
-  it("refuses an API key, which has no interactive session", async () => {
-    const { generatePasskeyRegistrationOptions } = mockPasskeys();
-    const { issueApiToken } = await import("../auth/authService.ts");
-    const { passkeyRegistrationOptionsHandler } = await import("./authRequestHandler.ts");
-    const { res, getStatus } = createJsonResponse();
-
-    await passkeyRegistrationOptionsHandler(
-      makeReq(
-        issueApiToken("alice", "mcp").token,
-        {},
-        "/api/auth/passkey/registration-options",
-      ),
-      res,
-    );
-
-    expect(getStatus()).toBe(403);
-    expect(generatePasskeyRegistrationOptions).not.toHaveBeenCalled();
-  });
-
   it("verifies a registration only for the account that started it", async () => {
     const { verifyPasskeyRegistration } = mockPasskeys();
-    const { issueToken } = await import("../auth/authService.ts");
     const { passkeyRegistrationVerifyHandler } = await import("./authRequestHandler.ts");
     const { res, getStatus } = createJsonResponse();
 
     await passkeyRegistrationVerifyHandler(
       makeReq(
-        issueToken("alice"),
+        "unused",
         { sessionId: "s1", response: { id: "x" } },
         "/api/auth/passkey/registration-verify",
       ),
       res,
+      "alice",
     );
 
     expect(getStatus()).toBe(200);
