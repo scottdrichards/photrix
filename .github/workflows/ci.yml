@@ -85,6 +85,13 @@ jobs:
       # above has just refreshed the package lists.
       - name: Install ffmpeg
         run: sudo apt-get install -y --no-install-recommends ffmpeg
+      # apt wrote the cached folder as root, with a lock file and a partial
+      # downloads folder the cache step cannot read. Hand the .deb files back
+      # to the runner user and drop apt's own bookkeeping so the cache saves.
+      - name: Let the cache step read apt's downloaded packages
+        run: |
+          sudo rm -rf "$HOME/.cache/apt-archives/lock" "$HOME/.cache/apt-archives/partial"
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/apt-archives"
       - run: bun run test:e2e
         env:
           CI: "true"
