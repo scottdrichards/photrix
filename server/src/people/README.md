@@ -40,6 +40,7 @@ are declared in `indexDatabase/tables.ts`.
 | `faceStore.ts` | `database.faces`: face rows, embeddings, attributes, video faces |
 | `fileFacesQueries.ts` | read-only: one file's faces for the viewer overlay, video appearances, a person's preview faces |
 | `faceClusterEngine.ts` | the in-memory cluster index (centroids, caps, anchors) and its writes to `faceClusters` |
+| `faceSimilarityRescore.ts` | rescoring members' stored similarity against a centroid, and which clusters have drifted enough to need it |
 | `faceClusterStore.ts` | `database.faceClusters`: a facade forwarding to the five stores below |
 | `faceClusterLayout.ts` | the People-tab 3D layout, merge suggestions, and the caches every write invalidates |
 | `peopleQueries.ts` | the People list, a person's page, tags, named centroids, clustering progress |
