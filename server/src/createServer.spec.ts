@@ -14,6 +14,7 @@ import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import { issueApiToken, issueShareToken, issueToken } from "./auth/authService.ts";
 import { resetLoginThrottle } from "./auth/loginThrottle.ts";
+import { resetShareLinkLimits } from "./shareScope/shareLinkLimit.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
 
 // Port 0: the OS picks a free port, so this suite can run alongside the others.
@@ -330,6 +331,23 @@ describe("createServer", () => {
       expect(diagnostics.status).not.toBe(403);
     });
 
+    it("caps how much feedback one share link can submit, and leaves a signed-in user alone", async () => {
+      resetShareLinkLimits();
+      const send = (token: string) =>
+        request("/api/feedback", { method: "POST", token, body: { text: "again" } });
+      const shareToken = issueShareToken(shareScope);
+      for (let n = 0; n < 10; n++) expect((await send(shareToken)).status).not.toBe(429);
+
+      const refused = await send(shareToken);
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+
+      // Another link has its own budget, and the owner has none.
+      expect((await send(issueShareToken(shareScope))).status).not.toBe(429);
+      expect((await send(issueToken())).status).not.toBe(429);
+      resetShareLinkLimits();
+    });
+
     // Every route a share link must never reach: owner-only state, the whole
     // library's diagnostics, or anything that mutates the index.
     it.each([
@@ -350,6 +368,7 @@ describe("createServer", () => {
       ["GET", "/api/people/tags"],
       ["GET", "/api/settings/default-exclusion"],
       ["POST", "/api/moment-clusters/dissolve"],
+      ["PATCH", "/api/files/subFolder/child.jpg"],
     ])("forbids a share link from %s %s", async (method, route) => {
       const response = await request(route, {
         method,

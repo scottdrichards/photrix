@@ -5,6 +5,7 @@ import type { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import type { FeedbackStore } from "./feedback/feedbackStore.ts";
 import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import type { ShareScope } from "@photrix/filter-contract";
+import type { ShareLinkLimit } from "./shareScope/shareLinkLimit.ts";
 import type { FilterElement } from "./indexDatabase/indexDatabase.type.ts";
 import { writeJson } from "./common/writeJson.ts";
 import { decodeRequestPath } from "./common/decodeRequestPath.ts";
@@ -84,6 +85,8 @@ export type Route = {
   /** An exact pathname, or a prefix when it ends in `*`. Matched against the pathname, never the query. */
   path: string;
   shareLink: ShareLinkAccess;
+  /** A request budget for each share link on this route; signed-in callers have none. */
+  shareLinkLimit?: ShareLinkLimit;
   handle: (ctx: RouteContext) => Promise<void> | void;
 };
 
@@ -232,6 +235,8 @@ export const createRoutes = ({
       method: "POST",
       path: "/api/diagnostics/events*",
       shareLink: "allowed",
+      // The client sends batches of up to 50 events, so this is far above a real viewer.
+      shareLinkLimit: { requests: 120, windowSeconds: 60 },
       handle: ({ req, res }) => diagnosticsEventsRequestHandler(req, res),
     },
     {
@@ -336,6 +341,8 @@ export const createRoutes = ({
       method: "POST",
       path: "/api/page-title",
       shareLink: "scoped",
+      // Each call asks the language model; the client asks once per filter change.
+      shareLinkLimit: { requests: 30, windowSeconds: 60 },
       handle: ({ req, res, shareFilter }) =>
         pageTitleRequestHandler(req, res, database, shareFilter),
     },
@@ -365,6 +372,8 @@ export const createRoutes = ({
       method: "GET",
       path: "/api/video/negotiate*",
       shareLink: "scoped",
+      // Can start a transcode. Generous, so a slideshow or a grid of video previews isn't cut off.
+      shareLinkLimit: { requests: 240, windowSeconds: 60 },
       handle: ({ req, res, shareFilter }) =>
         videoNegotiationRequestHandler(req, res, {
           database,
@@ -404,14 +413,13 @@ export const createRoutes = ({
     {
       method: "PATCH",
       path: "/api/files/*",
-      shareLink: "scoped",
-      handle: ({ req, res, pathname, shareFilter }) =>
+      shareLink: "forbidden",
+      handle: ({ req, res, pathname }) =>
         updateFileMetadataHandler(
           req,
           decodeRequestPath(pathname.slice("/api/files/".length)),
           res,
           database,
-          shareFilter,
         ),
     },
     // A trailing slash queries a folder (`/api/files/sub/`); none serves a file (`/api/files/sub/a.jpg`).
@@ -435,6 +443,8 @@ export const createRoutes = ({
       method: "POST",
       path: "/api/feedback",
       shareLink: "allowed",
+      // Each item is stored and shown in the triage queue.
+      shareLinkLimit: { requests: 10, windowSeconds: 60 * 60 },
       handle: ({ req, res, shareScope }) =>
         feedbackRequestHandler(req, res, feedback, {
           markExternal: Boolean(shareScope),
