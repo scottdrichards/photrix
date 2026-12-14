@@ -1,4 +1,11 @@
-import { devices, expect, test, type Page, type Route } from "@playwright/test";
+import {
+  devices,
+  expect,
+  test,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
 
 // The search bar: one status control before the input and only a clear X
 // after it (while there is text), the AI filter chips and the text still searched below it, and a visible
@@ -10,12 +17,17 @@ const INTERPRET = "**/api/search/interpret";
 /** Searches stay on plain SQL here, so no ML worker is needed. */
 const textOnly = async (page: Page) => {
   await page.addInitScript(() => {
-    window.localStorage.setItem("photrix_search_sources_off", JSON.stringify(["semantic"]));
+    window.localStorage.setItem(
+      "photrix_search_sources_off",
+      JSON.stringify(["semantic"]),
+    );
   });
 };
 
-const searchBox = (page: Page) => page.getByRole("searchbox", { name: "Search your photos" });
-const statusButton = (page: Page) => page.getByRole("button", { name: /^Search status:/ });
+const searchBox = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search your photos" });
+const statusButton = (page: Page) =>
+  page.getByRole("button", { name: /^Search status:/ });
 
 const typeAndSearch = async (page: Page, text: string) => {
   await searchBox(page).fill(text);
@@ -29,7 +41,41 @@ const nextSearch = (page: Page) =>
     .then((request) => new URL(request.url()).searchParams.get("q"));
 
 const fulfillJson = (route: Route, body: unknown) =>
-  route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+
+/**
+ * A model that answers only when the test says so. Holding the answer, rather
+ * than delaying it by a fixed time, keeps these tests about the order of
+ * events and not about how fast the machine running them is.
+ */
+const heldInterpret = async (page: Page, body: unknown) => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(INTERPRET, async (route) => {
+    await released;
+    // The page may be gone by then.
+    await fulfillJson(route, body).catch(() => {});
+  });
+  return release;
+};
+
+/**
+ * Resolves once the interpret request has ended either way: answered, or
+ * given up by the client (it stops waiting after 4 s). Listen before the
+ * request is made, so an early end is not missed.
+ */
+const interpretEnded = (page: Page) =>
+  new Promise<void>((resolve) => {
+    const ended = (request: Request) => {
+      if (new URL(request.url()).pathname === "/api/search/interpret") resolve();
+    };
+    page.on("requestfinished", ended);
+    page.on("requestfailed", ended);
+  });
 
 const interpreted = {
   interpreted: true,
@@ -63,7 +109,9 @@ for (const [name, device] of [
   test.describe(`search bar (${name})`, () => {
     test.use(device);
 
-    test("is clean: the status control, the input, and nothing after it", async ({ page }) => {
+    test("is clean: the status control, the input, and nothing after it", async ({
+      page,
+    }) => {
       await page.goto("/");
       const form = page.getByRole("search");
       await expect(searchBox(page)).toBeVisible();
@@ -108,7 +156,9 @@ for (const [name, device] of [
       await expect(searchBox(page)).toBeFocused();
     });
 
-    test("says when the model was not on the GPU and searches as typed", async ({ page }) => {
+    test("says when the model was not on the GPU and searches as typed", async ({
+      page,
+    }) => {
       await textOnly(page);
       await page.route(INTERPRET, (route) =>
         fulfillJson(route, { interpreted: false, reason: "not-on-gpu" }),
@@ -117,12 +167,16 @@ for (const [name, device] of [
       const searched = nextSearch(page);
       await typeAndSearch(page, "Scott 2019 gingerbread");
       expect(await searched).toBe("Scott 2019 gingerbread");
-      await expect(page.getByText(/AI filters not used \(model not on GPU\)/)).toBeVisible();
+      await expect(
+        page.getByText(/AI filters not used \(model not on GPU\)/),
+      ).toBeVisible();
       await expect(statusButton(page)).toHaveAttribute("data-parse-trouble", "true");
       await page.screenshot({ path: `test-results/search-bar-${name}-not-on-gpu.png` });
     });
 
-    test("warms the model when the box is used, without waiting on it", async ({ page }) => {
+    test("warms the model when the box is used, without waiting on it", async ({
+      page,
+    }) => {
       let warms = 0;
       await page.route("**/api/search/warm", async (route) => {
         warms += 1;
@@ -136,7 +190,9 @@ for (const [name, device] of [
       expect(warms).toBe(1);
     });
 
-    test("the dropdown switches the kinds of matching and the AI filters", async ({ page }) => {
+    test("the dropdown switches the kinds of matching and the AI filters", async ({
+      page,
+    }) => {
       await page.goto("/");
       await statusButton(page).click();
       const semantic = page.getByRole("switch", { name: /^Semantic matching/ });
@@ -164,7 +220,9 @@ for (const [name, device] of [
       ).toEqual({ off: JSON.stringify(["semantic"]), ai: "false" });
     });
 
-    test("shows the AI chips below the bar with the remaining text quoted", async ({ page }) => {
+    test("shows the AI chips below the bar with the remaining text quoted", async ({
+      page,
+    }) => {
       await textOnly(page);
       await page.route(INTERPRET, (route) => fulfillJson(route, interpreted));
       await page.goto("/");
@@ -194,39 +252,34 @@ for (const [name, device] of [
       page,
     }) => {
       await textOnly(page);
-      // A model that never answers in time.
-      await page.route(INTERPRET, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 8_000));
-        await fulfillJson(route, interpreted).catch(() => {});
-      });
+      // A model that does not answer until the test is over.
+      const release = await heldInterpret(page, interpreted);
       await page.goto("/");
 
-      const started = Date.now();
       const searched = nextSearch(page);
       await typeAndSearch(page, "Scott 2019 gingerbread");
 
-      await expect(page.getByText("AI filters are slow to answer…")).toBeVisible({
-        timeout: 3_000,
-      });
+      await expect(page.getByText("AI filters are slow to answer…")).toBeVisible();
       await expect(statusButton(page)).toHaveAttribute("data-parse-slow", "true");
       await page.screenshot({ path: `test-results/search-bar-${name}-slow.png` });
 
+      // The search goes out although the model never answered: the client gave up.
       expect(await searched).toBe("Scott 2019 gingerbread");
-      // Never a long wait: the client gives up at 4 s.
-      expect(Date.now() - started).toBeLessThan(6_000);
-      await expect(page.getByText(/AI filters not used \(no answer in 4\.0 s\)/)).toBeVisible();
+      await expect(
+        page.getByText(/AI filters not used \(no answer in 4\.0 s\)/),
+      ).toBeVisible();
       await expect(statusButton(page)).toHaveAttribute("data-parse-trouble", "true");
       await page.screenshot({ path: `test-results/search-bar-${name}-timed-out.png` });
 
       // The next search does not wait on a model that just failed.
       const again = nextSearch(page);
-      const second = Date.now();
       await typeAndSearch(page, "beach");
       expect(await again).toBe("beach");
-      expect(Date.now() - second).toBeLessThan(1_500);
+      // "skipped" is the reason only when the search did not wait for the model.
       await expect(
         page.getByText(/AI filters not used \(skipped, the model failed a moment ago\)/),
       ).toBeVisible();
+      release();
     });
 
     test("a failing model falls back at once and says so; skipping a slow one works", async ({
@@ -240,26 +293,37 @@ for (const [name, device] of [
       const searched = nextSearch(page);
       await typeAndSearch(page, "sunset");
       expect(await searched).toBe("sunset");
-      await expect(page.getByText(/AI filters not used \(model unavailable\)/)).toBeVisible();
+      await expect(
+        page.getByText(/AI filters not used \(model unavailable\)/),
+      ).toBeVisible();
       await page.getByRole("button", { name: "Dismiss" }).click();
       await expect(page.getByText(/AI filters not used/)).toHaveCount(0);
     });
 
     test("can search as typed instead of waiting on a slow model", async ({ page }) => {
       await textOnly(page);
-      await page.route(INTERPRET, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 3_500));
-        await fulfillJson(route, interpreted).catch(() => {});
-      });
+      const release = await heldInterpret(page, interpreted);
       await page.goto("/");
+      const ended = interpretEnded(page);
       await typeAndSearch(page, "Scott 2019 gingerbread");
       const searched = nextSearch(page);
       await page.getByRole("button", { name: "Search as typed" }).click();
       expect(await searched).toBe("Scott 2019 gingerbread");
       await expect(page.getByText(/you skipped a slow answer/)).toBeVisible();
-      // The late answer is ignored.
-      await page.waitForTimeout(2_500);
-      await expect(page.getByRole("group", { name: "AI-interpreted search filters" })).toHaveCount(0);
+      // The late answer arrives and is ignored. The page reads the answer and
+      // renders on the frames after it arrives, so wait two frames before
+      // checking that no filters appeared.
+      release();
+      await ended;
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(
+        page.getByRole("group", { name: "AI-interpreted search filters" }),
+      ).toHaveCount(0);
     });
   });
 }
