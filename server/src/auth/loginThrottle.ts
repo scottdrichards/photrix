@@ -2,19 +2,26 @@ import { config } from "../config/config.ts";
 /**
  * Limits on password login, which is unauthenticated and costs a scrypt hash.
  *
- * Two independent limits, because neither is enough alone:
+ * Three independent limits, because none is enough alone:
  *
  * - **A global cap on hashes in flight.** Each hash runs on libuv's small
  *   thread pool, which file and DNS I/O share, so a flood of logins could still
  *   stall the site after the hash left the event loop. Past the cap a login
  *   waits in a short queue; past the queue it is refused.
- * - **A failure budget per client IP.** The IP comes from `X-Forwarded-For`,
- *   and behind the tunnel every outside visitor may share one address, so this
- *   budget is generous and only slows guessing; the global cap is what keeps
- *   the site up.
+ * - **A failure budget per client IP.** The IP is the one the trusted proxies
+ *   vouch for (see clientIpFromRequest). Behind a tunnel every outside visitor
+ *   may share one address, so this budget is generous.
+ * - **A failure budget per username**, whatever address the attempts come
+ *   from. This is what bounds password guessing against one account: an
+ *   attacker who spreads guesses over many addresses still gets only this
+ *   many per window. Unknown usernames get a budget too, so the limit doesn't
+ *   reveal which names exist.
  */
 
 const FAILURE_WINDOW_MS = 15 * 60_000;
+
+/** Usernames are attacker-chosen; a key never needs more than this. */
+const MAX_ACCOUNT_KEY_LENGTH = 256;
 
 export class LoginThrottledError extends Error {
   constructor(readonly retryAfterSeconds: number) {
@@ -47,52 +54,78 @@ const releaseHashSlot = (): void => {
 };
 
 type FailureWindow = { startedAt: number; failures: number };
-const failuresByClient = new Map<string, FailureWindow>();
 
-const currentWindow = (client: string, now: number): FailureWindow | undefined => {
-  const window = failuresByClient.get(client);
-  if (window && now - window.startedAt >= FAILURE_WINDOW_MS) {
-    failuresByClient.delete(client);
-    return undefined;
-  }
-  return window;
+/** Failures per key in fixed 15-minute windows. */
+const createFailureBudget = () => {
+  const windows = new Map<string, FailureWindow>();
+
+  const current = (key: string, now: number): FailureWindow | undefined => {
+    const window = windows.get(key);
+    if (window && now - window.startedAt >= FAILURE_WINDOW_MS) {
+      windows.delete(key);
+      return undefined;
+    }
+    return window;
+  };
+
+  return {
+    /** Seconds until `key` may try again, or null when it is under `limit`. */
+    retryAfter: (key: string, limit: number, now: number): number | null => {
+      const window = current(key, now);
+      if (!window || window.failures < limit) return null;
+      return Math.ceil((window.startedAt + FAILURE_WINDOW_MS - now) / 1000);
+    },
+    record: (key: string, now: number): void => {
+      const window = current(key, now);
+      if (window) {
+        window.failures++;
+        return;
+      }
+      // Drop expired windows as new ones open, so the map stays bounded by the
+      // number of keys seen in the last window.
+      for (const [other, entry] of windows) {
+        if (now - entry.startedAt >= FAILURE_WINDOW_MS) windows.delete(other);
+      }
+      windows.set(key, { startedAt: now, failures: 1 });
+    },
+    clear: () => windows.clear(),
+  };
 };
 
-const recordFailure = (client: string, now: number): void => {
-  const window = currentWindow(client, now);
-  if (window) {
-    window.failures++;
-    return;
-  }
-  // Drop expired windows as new ones open, so the map stays bounded by the
-  // number of clients seen in the last window.
-  for (const [key, entry] of failuresByClient) {
-    if (now - entry.startedAt >= FAILURE_WINDOW_MS) failuresByClient.delete(key);
-  }
-  failuresByClient.set(client, { startedAt: now, failures: 1 });
-};
+const failuresByClient = createFailureBudget();
+const failuresByAccount = createFailureBudget();
+
+const accountKey = (username: string): string =>
+  username.toLowerCase().slice(0, MAX_ACCOUNT_KEY_LENGTH);
 
 /**
- * Runs one credential check under both limits. `check` resolves to the session
- * token, or null for wrong credentials (which counts against the client).
+ * Runs one credential check under all three limits. `check` resolves to the
+ * session token, or null for wrong credentials, which counts against both the
+ * client and the username.
  */
 export const throttleLogin = async (
   clientIp: string | null,
+  username: string,
   check: () => Promise<string | null>,
 ): Promise<string | null> => {
   const client = clientIp ?? "unknown";
+  const account = accountKey(username);
+  const { maxFailures, maxAccountFailures } = config().auth.login;
   const now = Date.now();
-  const window = currentWindow(client, now);
-  if (window && window.failures >= config().auth.login.maxFailures) {
-    throw new LoginThrottledError(
-      Math.ceil((window.startedAt + FAILURE_WINDOW_MS - now) / 1000),
-    );
-  }
+  const retryAfter = Math.max(
+    failuresByClient.retryAfter(client, maxFailures, now) ?? 0,
+    failuresByAccount.retryAfter(account, maxAccountFailures, now) ?? 0,
+  );
+  if (retryAfter > 0) throw new LoginThrottledError(retryAfter);
 
   await acquireHashSlot();
   try {
     const token = await check();
-    if (token === null) recordFailure(client, Date.now());
+    if (token === null) {
+      const failedAt = Date.now();
+      failuresByClient.record(client, failedAt);
+      failuresByAccount.record(account, failedAt);
+    }
     return token;
   } finally {
     releaseHashSlot();
@@ -102,4 +135,5 @@ export const throttleLogin = async (
 /** For tests. */
 export const resetLoginThrottle = (): void => {
   failuresByClient.clear();
+  failuresByAccount.clear();
 };

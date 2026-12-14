@@ -27,6 +27,7 @@ import {
   type FileHandlingContext,
 } from "./fileHandlingContext.ts";
 import { streamCachedFile, streamFile } from "./streamFile.ts";
+import { getLogger } from "../../observability/logger.ts";
 import {
   serveLivePhoto,
   serveScrubFrame,
@@ -40,6 +41,8 @@ import {
 // `/api/files/…`: a folder query, or one file in the representation asked for.
 // This file parses the request and checks access; the work is in
 // imageProcessing/ and videoProcessing/ (see videoRepresentations.ts).
+
+const log = getLogger("filesRequestHandler");
 
 type Options = {
   database: IndexDatabase;
@@ -71,11 +74,9 @@ export const filesEndpointRequestHandler = async (
       shareFilter,
     );
   } catch (error) {
-    if (!res.headersSent)
-      writeJson(res, 500, {
-        error: "Internal server error",
-        message: messageOf(error),
-      });
+    // The message stays in the log: it can name absolute paths or SQL.
+    log.error({ err: error }, "File request failed");
+    if (!res.headersSent) writeJson(res, 500, { error: "Internal server error" });
   }
 };
 

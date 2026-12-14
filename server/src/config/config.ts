@@ -123,6 +123,9 @@ const read = (env: Env, role: Role) => {
       help: "The public origin people open the app at. Share-link previews and links returned by the MCP server point here. Defaults to the request's own origin for previews, and to PHOTRIX_BASE_URL for MCP links.",
       example: "https://photos.example.com",
     }),
+    trustedProxyHops: r.countOrZero("PHOTRIX_TRUSTED_PROXY_HOPS", 1, {
+      help: "How many reverse proxies in front of the server append to X-Forwarded-For (a tunnel plus nginx is 2). The client address is the entry this many places from the right; entries further left are whatever the client sent, so they are ignored. 0 ignores the header and uses the connection's own address. Sets the address that login limits and the sessions list use.",
+    }),
     slowRequestMs: r.ms("PHOTRIX_SLOW_REQUEST_MS", 1_000, {
       help: "Requests slower than this (ms) are recorded as server.request.slow diagnostics events with their span breakdown (documentation/DIAGNOSTICS.md).",
     }),
@@ -182,6 +185,9 @@ const read = (env: Env, role: Role) => {
       }),
       maxFailures: r.count("PHOTRIX_LOGIN_MAX_FAILURES", 20, {
         help: "Failed logins allowed per client IP per 15 minutes. Generous, because visitors behind one proxy share an address.",
+      }),
+      maxAccountFailures: r.count("PHOTRIX_LOGIN_MAX_ACCOUNT_FAILURES", 10, {
+        help: "Failed password logins allowed per username per 15 minutes, from any address. Past this the account's password login pauses until the window ends; passkeys and existing sessions keep working.",
       }),
     },
     ipLocation: r.flag("PHOTRIX_IP_LOCATION", true, ["on", "off"], {

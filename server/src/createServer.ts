@@ -250,11 +250,11 @@ export const createServer = (
             writeJson(res, 400, { error: `Invalid filter: ${error.message}` });
             return;
           }
+          // The message stays in the log: it can name absolute paths, SQL or
+          // library internals. The response carries X-Request-Id to find it.
+          log.error({ err: error }, "Request failed");
           if (!res.headersSent) {
-            writeJson(res, 500, {
-              error: "Internal server error",
-              message: error instanceof Error ? error.message : String(error),
-            });
+            writeJson(res, 500, { error: "Internal server error" });
             return;
           }
           res.destroy(error instanceof Error ? error : undefined);
