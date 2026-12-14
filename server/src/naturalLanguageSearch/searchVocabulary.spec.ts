@@ -58,7 +58,11 @@ describe("loadSearchVocabulary folders (feedback #111)", () => {
     clearSearchVocabularyCache();
     const database = {
       getFolders: async (path: string) => {
-        if (path === "/") return [{ name: "Trips", count: 5 }, { name: "OK", count: 3 }];
+        if (path === "/")
+          return [
+            { name: "Trips", count: 5 },
+            { name: "OK", count: 3 },
+          ];
         if (path === "/Trips/") throw new Error("boom");
         if (path === "/OK/") return [{ name: "Fine", count: 1 }];
         return [];
@@ -93,7 +97,10 @@ describe("loadSearchVocabulary people (feedback #193)", () => {
     expect(vocabulary.people).toHaveLength(40);
     expect(vocabulary.people[0]).toEqual({ name: "Person 1", clusterId: "person-1" });
     expect(vocabulary.knownPeople).toHaveLength(56);
-    expect(vocabulary.knownPeople).toContainEqual({ name: "Person 55", clusterId: "person-55" });
+    expect(vocabulary.knownPeople).toContainEqual({
+      name: "Person 55",
+      clusterId: "person-55",
+    });
     // A tag that repeats a named face adds nothing; a new one is kept, untied to a face.
     expect(vocabulary.knownPeople).toContainEqual({ name: "Tagged Only" });
   });

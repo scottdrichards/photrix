@@ -162,8 +162,10 @@ export class IndexDatabase {
     await this.files.reconcileMissingMimeTypes();
     const loadStarted = Date.now();
     void this.vectorIndex.loaded.then(
-      (counts) => log.info({ ...counts, ms: Date.now() - loadStarted }, "Vector index loaded"),
-      (err: unknown) => log.error({ err }, "Vector index failed to load; semantic search is unavailable"),
+      (counts) =>
+        log.info({ ...counts, ms: Date.now() - loadStarted }, "Vector index loaded"),
+      (err: unknown) =>
+        log.error({ err }, "Vector index failed to load; semantic search is unavailable"),
     );
 
     await this.db.get<{ count: number }>("SELECT COUNT(*) as count FROM files");
@@ -204,7 +206,6 @@ export class IndexDatabase {
       log.warn({ err }, "Background startup maintenance failed (non-fatal)");
     });
   }
-
 
   /**
    * Stop the WAL timer and the worker threads. The server never calls this (it
@@ -248,7 +249,9 @@ export class IndexDatabase {
   updateUserMetadata(...args: Parameters<FileStore["updateUserMetadata"]>) {
     return this.files.updateUserMetadata(...args);
   }
-  getFilesPendingMetadataWriteback(...args: Parameters<FileStore["getFilesPendingMetadataWriteback"]>) {
+  getFilesPendingMetadataWriteback(
+    ...args: Parameters<FileStore["getFilesPendingMetadataWriteback"]>
+  ) {
     return this.files.getFilesPendingMetadataWriteback(...args);
   }
   clearMetadataWriteback(...args: Parameters<FileStore["clearMetadataWriteback"]>) {
@@ -275,7 +278,9 @@ export class IndexDatabase {
   getIndexedPaths(...args: Parameters<FileStore["getIndexedPaths"]>) {
     return this.files.getIndexedPaths(...args);
   }
-  markImageVariantsGenerated(...args: Parameters<FileStore["markImageVariantsGenerated"]>) {
+  markImageVariantsGenerated(
+    ...args: Parameters<FileStore["markImageVariantsGenerated"]>
+  ) {
     return this.files.markImageVariantsGenerated(...args);
   }
   markHLSGenerated(...args: Parameters<FileStore["markHLSGenerated"]>) {
@@ -300,7 +305,9 @@ export class IndexDatabase {
   getStatusCounts(...args: Parameters<StatsStore["getStatusCounts"]>) {
     return this.stats.getStatusCounts(...args);
   }
-  getMostRecentExifProcessedEntry(...args: Parameters<StatsStore["getMostRecentExifProcessedEntry"]>) {
+  getMostRecentExifProcessedEntry(
+    ...args: Parameters<StatsStore["getMostRecentExifProcessedEntry"]>
+  ) {
     return this.stats.getMostRecentExifProcessedEntry(...args);
   }
   getRatingStats(...args: Parameters<StatsStore["getRatingStats"]>) {
@@ -326,7 +333,9 @@ export class IndexDatabase {
   queryFieldSuggestions(...args: Parameters<SuggestionStore["queryFieldSuggestions"]>) {
     return this.suggestions.queryFieldSuggestions(...args);
   }
-  queryFieldSuggestionsWithCounts(...args: Parameters<SuggestionStore["queryFieldSuggestionsWithCounts"]>) {
+  queryFieldSuggestionsWithCounts(
+    ...args: Parameters<SuggestionStore["queryFieldSuggestionsWithCounts"]>
+  ) {
     return this.suggestions.queryFieldSuggestionsWithCounts(...args);
   }
   // --- geo: see geoStore.ts
@@ -334,16 +343,24 @@ export class IndexDatabase {
     return this.geo.queryGeoClusters(...args);
   }
   // --- tasks: see taskQueueStore.ts
-  countFilesNeedingMetadataUpdate(...args: Parameters<TaskQueueStore["countFilesNeedingMetadataUpdate"]>) {
+  countFilesNeedingMetadataUpdate(
+    ...args: Parameters<TaskQueueStore["countFilesNeedingMetadataUpdate"]>
+  ) {
     return this.tasks.countFilesNeedingMetadataUpdate(...args);
   }
-  getFilesNeedingMetadataUpdate(...args: Parameters<TaskQueueStore["getFilesNeedingMetadataUpdate"]>) {
+  getFilesNeedingMetadataUpdate(
+    ...args: Parameters<TaskQueueStore["getFilesNeedingMetadataUpdate"]>
+  ) {
     return this.tasks.getFilesNeedingMetadataUpdate(...args);
   }
-  getImagesMissingDimensions(...args: Parameters<TaskQueueStore["getImagesMissingDimensions"]>) {
+  getImagesMissingDimensions(
+    ...args: Parameters<TaskQueueStore["getImagesMissingDimensions"]>
+  ) {
     return this.tasks.getImagesMissingDimensions(...args);
   }
-  getThumbnailBackfillCandidates(...args: Parameters<TaskQueueStore["getThumbnailBackfillCandidates"]>) {
+  getThumbnailBackfillCandidates(
+    ...args: Parameters<TaskQueueStore["getThumbnailBackfillCandidates"]>
+  ) {
     return this.tasks.getThumbnailBackfillCandidates(...args);
   }
   getNextBackgroundTask(...args: Parameters<TaskQueueStore["getNextBackgroundTask"]>) {
@@ -359,10 +376,14 @@ export class IndexDatabase {
   getOnDiskSize(...args: Parameters<MaintenanceStore["getOnDiskSize"]>) {
     return this.maintenance.getOnDiskSize(...args);
   }
-  getDefaultExclusionFilter(...args: Parameters<MaintenanceStore["getDefaultExclusionFilter"]>) {
+  getDefaultExclusionFilter(
+    ...args: Parameters<MaintenanceStore["getDefaultExclusionFilter"]>
+  ) {
     return this.maintenance.getDefaultExclusionFilter(...args);
   }
-  setDefaultExclusionFilter(...args: Parameters<MaintenanceStore["setDefaultExclusionFilter"]>) {
+  setDefaultExclusionFilter(
+    ...args: Parameters<MaintenanceStore["setDefaultExclusionFilter"]>
+  ) {
     return this.maintenance.setDefaultExclusionFilter(...args);
   }
 }

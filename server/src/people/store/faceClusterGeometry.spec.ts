@@ -66,7 +66,9 @@ describe("cluster geometry", () => {
 
       // Preview first: it must name both stragglers, since evicting the outer
       // one cannot leave the one beyond it behind.
-      const preview = (await db.faceClusters.shrinkToExcludeFace(personId, farB, { dryRun: true }))!;
+      const preview = (await db.faceClusters.shrinkToExcludeFace(personId, farB, {
+        dryRun: true,
+      }))!;
       expect(preview.excludable).toBe(true);
       expect(preview.affected).toBe(1);
       expect(preview.sample).toHaveLength(1);
@@ -101,7 +103,9 @@ describe("cluster geometry", () => {
       const personId = (await db.faces.getPeopleFacesForFile("p/band-0.jpg"))[0].personId;
       const interior = await faceIdOf(db, "p/interior.jpg");
 
-      const preview = (await db.faceClusters.shrinkToExcludeFace(personId, interior, { dryRun: true }))!;
+      const preview = (await db.faceClusters.shrinkToExcludeFace(personId, interior, {
+        dryRun: true,
+      }))!;
       // Removing it costs the whole band — the signal the UI uses to offer a
       // per-face rejection instead.
       expect(preview.affected).toBeGreaterThanOrEqual(10);
@@ -124,10 +128,13 @@ describe("cluster geometry", () => {
       await drain(db);
 
       const wanted = await faceIdOf(db, "p/wanted.jpg");
-      const strangerPerson = (await db.faces.getPeopleFacesForFile("p/stranger.jpg"))[0].personId;
+      const strangerPerson = (await db.faces.getPeopleFacesForFile("p/stranger.jpg"))[0]
+        .personId;
       expect(strangerPerson).not.toBe(personId);
 
-      const preview = (await db.faceClusters.growToIncludeFace(personId, wanted, { dryRun: true }))!;
+      const preview = (await db.faceClusters.growToIncludeFace(personId, wanted, {
+        dryRun: true,
+      }))!;
       // The stranger is on the far side, so the moved centre must not reach it.
       expect(preview.faceIds).not.toContain(await faceIdOf(db, "p/stranger.jpg"));
 
@@ -176,7 +183,9 @@ describe("cluster geometry", () => {
       expect(ada).not.toBe(bo);
       await db.faceClusters.renameCluster(ada, "Ada");
       await db.faceClusters.renameCluster(bo, "Bo");
-      expect((await db.faces.getPeopleFacesForFile("p/misfiled.jpg"))[0].name).toBe("Ada");
+      expect((await db.faces.getPeopleFacesForFile("p/misfiled.jpg"))[0].name).toBe(
+        "Ada",
+      );
 
       const faceId = await faceIdOf(db, "p/misfiled.jpg");
       const result = await db.faceClusters.assignFaceToPerson(faceId, { personId: bo });
@@ -194,7 +203,9 @@ describe("cluster geometry", () => {
       // default threshold of the moved face, so only the radius keeps it out.
       await addFacePhoto(db, "p/look-alike.jpg", 1.0);
       await drain(db);
-      expect((await db.faces.getPeopleFacesForFile("p/look-alike.jpg"))[0].name).toBeNull();
+      expect(
+        (await db.faces.getPeopleFacesForFile("p/look-alike.jpg"))[0].name,
+      ).toBeNull();
 
       // And the verdict is "confirmed for Bo", so re-applying verdicts after a
       // re-cluster leaves it where it is.
@@ -213,16 +224,25 @@ describe("cluster geometry", () => {
       await db.faceClusters.renameCluster(ada, "Ada");
 
       const faceId = await faceIdOf(db, "p/ada-3.jpg");
-      const result = (await db.faceClusters.assignFaceToPerson(faceId, { name: "  Cy " }))!;
+      const result = (await db.faceClusters.assignFaceToPerson(faceId, {
+        name: "  Cy ",
+      }))!;
       expect(result.name).toBe("Cy");
       expect(result.personId).not.toBe(ada);
       expect((await db.faces.getPeopleFacesForFile("p/ada-3.jpg"))[0].name).toBe("Cy");
-      expect((await db.faces.listNamedPeople()).map((p) => p.name).sort()).toEqual(["Ada", "Cy"]);
+      expect((await db.faces.listNamedPeople()).map((p) => p.name).sort()).toEqual([
+        "Ada",
+        "Cy",
+      ]);
     });
   });
 
   describe("a face the confidence gate left unclustered (feedback #191)", () => {
-    const addUnclusteredFace = async (db: IndexDatabase, relativePath: string, angle: number) => {
+    const addUnclusteredFace = async (
+      db: IndexDatabase,
+      relativePath: string,
+      angle: number,
+    ) => {
       const { folder, fileName } = splitPath(relativePath);
       await db.addFile({ folder, fileName, mimeType: "image/jpeg" });
       await db.faces.saveFaceDetectionResult(
@@ -247,7 +267,9 @@ describe("cluster geometry", () => {
 
         expect(await db.faces.getPeopleFacesForFile("p/faint.jpg")).toEqual([]);
         expect(
-          await db.faces.getPeopleFacesForFile("p/faint.jpg", { includeUnclustered: true }),
+          await db.faces.getPeopleFacesForFile("p/faint.jpg", {
+            includeUnclustered: true,
+          }),
         ).toEqual([
           {
             faceId,
@@ -267,7 +289,9 @@ describe("cluster geometry", () => {
         await drain(db);
         const faceId = await faceIdOf(db, "p/faint.jpg");
 
-        const result = (await db.faceClusters.assignFaceToPerson(faceId, { name: "Di" }))!;
+        const result = (await db.faceClusters.assignFaceToPerson(faceId, {
+          name: "Di",
+        }))!;
         expect(result.name).toBe("Di");
 
         // Now an ordinary named face: listed without asking, no longer flagged.
@@ -289,7 +313,9 @@ describe("cluster geometry", () => {
         await db.faceClusters.renameCluster(ada, "Ada");
         const faceId = await faceIdOf(db, "p/faint.jpg");
 
-        expect(await db.faceClusters.assignFaceToPerson(faceId, { personId: ada })).toEqual({
+        expect(
+          await db.faceClusters.assignFaceToPerson(faceId, { personId: ada }),
+        ).toEqual({
           personId: ada,
           name: "Ada",
         });
@@ -311,8 +337,12 @@ describe("cluster geometry", () => {
       await drain(db);
       const faceId = await faceIdOf(db, "p/a.jpg");
       expect(await db.faceClusters.assignFaceToPerson(987654, { name: "X" })).toBeNull();
-      expect(await db.faceClusters.assignFaceToPerson(faceId, { personId: "person-987654" })).toBeNull();
-      expect(await db.faceClusters.assignFaceToPerson(faceId, { name: "   " })).toBeNull();
+      expect(
+        await db.faceClusters.assignFaceToPerson(faceId, { personId: "person-987654" }),
+      ).toBeNull();
+      expect(
+        await db.faceClusters.assignFaceToPerson(faceId, { name: "   " }),
+      ).toBeNull();
     });
   });
 
@@ -328,7 +358,10 @@ describe("cluster geometry", () => {
       const before = (await db.faceClusters.getFaceClusterReview(personId))!;
 
       // Reject the straggler that was dragging the centre, then refit.
-      await db.faceClusters.setFaceVerdicts([await faceIdOf(db, "p/far.jpg")], "rejected");
+      await db.faceClusters.setFaceVerdicts(
+        [await faceIdOf(db, "p/far.jpg")],
+        "rejected",
+      );
       const result = (await db.faceClusters.refitFaceCluster(personId))!;
       expect(result.caps).toBeGreaterThanOrEqual(1);
       expect(result.uncovered).toBe(0);
@@ -347,16 +380,21 @@ describe("cluster geometry", () => {
     await withTempDb(async (db) => {
       // Two separated looks, with a rejected stranger in the gap between them.
       for (let i = 0; i < 5; i += 1) await addFacePhoto(db, `p/young-${i}.jpg`, 0.02 * i);
-      for (let i = 0; i < 5; i += 1) await addFacePhoto(db, `p/old-${i}.jpg`, 0.9 + 0.02 * i);
+      for (let i = 0; i < 5; i += 1)
+        await addFacePhoto(db, `p/old-${i}.jpg`, 0.9 + 0.02 * i);
       await addFacePhoto(db, "p/stranger.jpg", 0.45);
       await drain(db);
 
-      const personId = (await db.faces.getPeopleFacesForFile("p/young-0.jpg"))[0].personId;
+      const personId = (await db.faces.getPeopleFacesForFile("p/young-0.jpg"))[0]
+        .personId;
       const review = (await db.faceClusters.getFaceClusterReview(personId))!;
       // All eleven landed together, which is the situation worth repairing.
       expect(review.faces.length).toBe(11);
 
-      await db.faceClusters.setFaceVerdicts([await faceIdOf(db, "p/stranger.jpg")], "rejected");
+      await db.faceClusters.setFaceVerdicts(
+        [await faceIdOf(db, "p/stranger.jpg")],
+        "rejected",
+      );
       const result = (await db.faceClusters.refitFaceCluster(personId))!;
 
       expect(result.caps).toBeGreaterThanOrEqual(2);

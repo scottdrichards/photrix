@@ -52,10 +52,7 @@ export const foldersRequestHandler = async (
 
     const filterParam = url.searchParams.get("filter");
     const requestFilter = filterParam ? (JSON.parse(filterParam) as FilterElement) : {};
-    const filter = combineFilters([
-      requestFilter,
-      ...(shareFilter ? [shareFilter] : []),
-    ]);
+    const filter = combineFilters([requestFilter, ...(shareFilter ? [shareFilter] : [])]);
     const folders = await (() => database.getFolders(normalizedPath, filter))();
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ folders }));

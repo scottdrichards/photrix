@@ -103,7 +103,6 @@ export const createReadPacer = (
   };
 };
 
-
 type PlannedWork = { readBytes: number; run: () => Promise<unknown> };
 
 /**
@@ -216,7 +215,7 @@ export const processThumbnailBackfill = (
     // CANDIDATE_REFRESH_MS) resumes where it was and only adds what is new.
     const done = new Set<string>();
 
-    for (let fresh = true; fresh;) {
+    for (let fresh = true; fresh; ) {
       fresh = false;
       const listedAt = now();
       const candidates = await database.getThumbnailBackfillCandidates();

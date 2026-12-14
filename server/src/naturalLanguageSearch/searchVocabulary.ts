@@ -135,7 +135,10 @@ const loadFolders = async (database: IndexDatabase): Promise<string[]> => {
             count: child.count,
           }));
         } catch (error) {
-          log.debug({ err: error, folder: parent.name }, "nested folder listing unavailable");
+          log.debug(
+            { err: error, folder: parent.name },
+            "nested folder listing unavailable",
+          );
           return [];
         }
       }),

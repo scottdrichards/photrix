@@ -56,9 +56,11 @@ const makeDb = (
         return rows;
       }),
       hasImagesPendingAnalysisPrerequisites: jest.fn(async () => false),
-      saveImageEmbedding: jest.fn(async (relativePath: string, embedding: Float32Array) => {
-        calls.embeddingSaves.push({ relativePath, embedding });
-      }),
+      saveImageEmbedding: jest.fn(
+        async (relativePath: string, embedding: Float32Array) => {
+          calls.embeddingSaves.push({ relativePath, embedding });
+        },
+      ),
       saveImageEmbeddingError: jest.fn(async (relativePath: string) => {
         calls.embeddingErrors.push(relativePath);
       }),

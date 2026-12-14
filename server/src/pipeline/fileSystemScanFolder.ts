@@ -63,8 +63,13 @@ export const fileSystemScanFolder = (
             if (isNotFound(stats.error)) return null;
             // Listed but unreadable right now (a share hiccup): keep its index
             // entry rather than prune a file that exists, with its faces and names.
-            log.warn({ err: stats.error }, "Could not stat a listed file; keeping its index entry");
-            seenPaths.add(canonicalRelativePath(path.relative(database.storagePath, absolutePath)));
+            log.warn(
+              { err: stats.error },
+              "Could not stat a listed file; keeping its index entry",
+            );
+            seenPaths.add(
+              canonicalRelativePath(path.relative(database.storagePath, absolutePath)),
+            );
             return null;
           }
           if (!stats.value.isFile() || stats.value.size === 0) {

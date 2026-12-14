@@ -8,9 +8,15 @@ import { fakeRequest, recordResponse } from "./handlerTest.fixture.ts";
 // contract under test is everything around them.
 const getCachedPhotoCaption = jest.fn(async (): Promise<string | null> => null);
 const setCachedPhotoCaption = jest.fn(async () => undefined);
-const generatePhotoCaption = jest.fn(async (): Promise<string | null> => "A dog on a beach");
+const generatePhotoCaption = jest.fn(
+  async (): Promise<string | null> => "A dog on a beach",
+);
 const generatePhotoDescription = jest.fn(
-  async (_image: string, _context: unknown, { onDelta }: { onDelta: (delta: string) => void }) => {
+  async (
+    _image: string,
+    _context: unknown,
+    { onDelta }: { onDelta: (delta: string) => void },
+  ) => {
     onDelta("A dog ");
     onDelta("on a beach.");
     return "A dog on a beach.";
@@ -35,14 +41,25 @@ jest.unstable_mockModule("../imageProcessing/convertImage.ts", () => ({
 
 const { photoCaptionRequestHandler } = await import("./photoCaptionRequestHandler.ts");
 
-type FileRecord = { mimeType?: string; aiDescription?: string; dateTaken?: number; folder?: string };
+type FileRecord = {
+  mimeType?: string;
+  aiDescription?: string;
+  dateTaken?: number;
+  folder?: string;
+};
 
-const setup = (record: FileRecord | null = { mimeType: "image/jpeg", folder: "/2024/" }) => {
+const setup = (
+  record: FileRecord | null = { mimeType: "image/jpeg", folder: "/2024/" },
+) => {
   const database = {
     getFileRecord: jest.fn(async () => record),
     setAiDescription: jest.fn(async () => undefined),
     faces: {
-      getPeopleFacesForFile: jest.fn(async () => [{ name: "Avery" }, { name: null }, { name: "Avery" }]),
+      getPeopleFacesForFile: jest.fn(async () => [
+        { name: "Avery" },
+        { name: null },
+        { name: "Avery" },
+      ]),
     },
   };
   const call = async (url: string) => {
@@ -101,7 +118,9 @@ describe("photoCaptionRequestHandler", () => {
   });
 
   it("gives a video no caption rather than an error", async () => {
-    const response = await setup({ mimeType: "video/mp4" }).call("/api/photos/caption?path=/2024/a.mp4");
+    const response = await setup({ mimeType: "video/mp4" }).call(
+      "/api/photos/caption?path=/2024/a.mp4",
+    );
     expect(response.status()).toBe(200);
     expect(response.json()).toEqual({ caption: null });
     expect(generatePhotoCaption).not.toHaveBeenCalled();
@@ -133,7 +152,9 @@ describe("photoCaptionRequestHandler", () => {
     generatePhotoCaption.mockRejectedValue(new Error("model offline"));
     const response = await setup().call("/api/photos/caption?path=/2024/a.jpg");
     expect(response.status()).toBe(502);
-    expect(response.json()).toEqual({ error: "Caption generation failed; retry the photo" });
+    expect(response.json()).toEqual({
+      error: "Caption generation failed; retry the photo",
+    });
   });
 });
 
@@ -141,7 +162,10 @@ describe("photoCaptionRequestHandler, kind=description", () => {
   const url = "/api/photos/caption?path=/2024/a.jpg&kind=description";
 
   it("streams a stored description without calling the model", async () => {
-    const response = await setup({ mimeType: "image/jpeg", aiDescription: "Stored." }).call(url);
+    const response = await setup({
+      mimeType: "image/jpeg",
+      aiDescription: "Stored.",
+    }).call(url);
     expect(response.status()).toBe(200);
     expect(response.header("Content-Type")).toBe("text/event-stream");
     expect(events(response.text())).toEqual([{ description: "Stored." }]);
@@ -156,7 +180,10 @@ describe("photoCaptionRequestHandler, kind=description", () => {
       { delta: "on a beach." },
       { description: "A dog on a beach." },
     ]);
-    expect(database.setAiDescription).toHaveBeenCalledWith("2024/a.jpg", "A dog on a beach.");
+    expect(database.setAiDescription).toHaveBeenCalledWith(
+      "2024/a.jpg",
+      "A dog on a beach.",
+    );
   });
 
   it("sends a null description for a video", async () => {

@@ -91,7 +91,11 @@ describe("filesEndpointRequestHandler", () => {
       } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
       res,
       {
-        database: { queryFiles, raiseConversionPriority, getDefaultExclusionFilter: async () => null } as unknown as IndexDatabase,
+        database: {
+          queryFiles,
+          raiseConversionPriority,
+          getDefaultExclusionFilter: async () => null,
+        } as unknown as IndexDatabase,
         storageRoot: os.tmpdir(),
         orchestrator,
       },
@@ -123,7 +127,10 @@ describe("filesEndpointRequestHandler", () => {
       } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
       res,
       {
-        database: { queryFiles, getDefaultExclusionFilter: async () => null } as unknown as IndexDatabase,
+        database: {
+          queryFiles,
+          getDefaultExclusionFilter: async () => null,
+        } as unknown as IndexDatabase,
         storageRoot: os.tmpdir(),
         orchestrator,
       },

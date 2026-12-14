@@ -11,7 +11,11 @@ const setup = (stored: unknown = null) => {
   };
   const call = async (method: string, url: string, body?: unknown) => {
     const recorded = recordResponse();
-    await settingsRequestHandler(fakeRequest(method, url, body), recorded.res, database as never);
+    await settingsRequestHandler(
+      fakeRequest(method, url, body),
+      recorded.res,
+      database as never,
+    );
     return recorded;
   };
   return { call, database };

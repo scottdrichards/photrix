@@ -15,11 +15,12 @@ import {
 } from "../../videoProcessing/videoUtils.ts";
 import { generateVideoStoryboard } from "../../videoProcessing/videoStoryboard.ts";
 // Let the player tell a slow encoder from a slow network (feedback #178).
+import { ENCODE_SPEED_HEADER, SEGMENT_WAIT_HEADER } from "@photrix/hls-segment-headers";
 import {
-  ENCODE_SPEED_HEADER,
-  SEGMENT_WAIT_HEADER,
-} from "@photrix/hls-segment-headers";
-import { messageOf, unsupported, type FileHandlingContext } from "./fileHandlingContext.ts";
+  messageOf,
+  unsupported,
+  type FileHandlingContext,
+} from "./fileHandlingContext.ts";
 import {
   streamCachedFile,
   streamEmbeddedVideo,
@@ -39,9 +40,13 @@ export const tryVideoThumbnail = async (ctx: FileHandlingContext) => {
   const wantsThumb = isPreview || ctx.representation === "webSafe" || ctx.needsResize;
   if (!wantsThumb) return false;
   try {
-    const cachedPath = await generateVideoThumbnail(ctx.normalizedPath, isPreview ? 320 : ctx.height, {
-      priority: "userBlocked",
-    });
+    const cachedPath = await generateVideoThumbnail(
+      ctx.normalizedPath,
+      isPreview ? 320 : ctx.height,
+      {
+        priority: "userBlocked",
+      },
+    );
     await streamCachedFile(ctx.res, cachedPath, { contentType: "image/jpeg" });
     return true;
   } catch {
@@ -98,11 +103,19 @@ export const tryVideoFrameCrop = async (ctx: FileHandlingContext) => {
   const { crop, isVideo, frameTimeMs, normalizedPath, height, res } = ctx;
   if (!crop || !isVideo || frameTimeMs === null) return false;
   try {
-    const cachedPath = await generateVideoFrameCrop(normalizedPath, frameTimeMs, crop, height);
+    const cachedPath = await generateVideoFrameCrop(
+      normalizedPath,
+      frameTimeMs,
+      crop,
+      height,
+    );
     await streamCachedFile(res, cachedPath, { contentType: "image/jpeg" });
   } catch (error) {
     // Includes a `t` past the end, where ffmpeg succeeds but writes nothing.
-    writeJson(res, 422, { error: "Could not crop video frame", message: messageOf(error) });
+    writeJson(res, 422, {
+      error: "Could not crop video frame",
+      message: messageOf(error),
+    });
   }
   return true;
 };
@@ -118,7 +131,10 @@ export const serveLivePhoto = async (ctx: FileHandlingContext, fileSize: number)
   if (videoStart < 0) {
     return writeJson(res, 500, { error: "Embedded video length exceeds file size" });
   }
-  streamEmbeddedVideo(req, res, normalizedPath, { offset: videoStart, size: videoLength });
+  streamEmbeddedVideo(req, res, normalizedPath, {
+    offset: videoStart,
+    size: videoLength,
+  });
 };
 
 // Feedback #76: a handful of cached low-res frames for the hover/scrub
@@ -127,7 +143,8 @@ export const serveLivePhoto = async (ctx: FileHandlingContext, fileSize: number)
 // scrubbing. `index` selects which of VIDEO_SCRUB_FRAME_COUNT frames.
 export const serveScrubFrame = async (ctx: FileHandlingContext) => {
   const { res, url, database, subPath, normalizedPath } = ctx;
-  if (!ctx.isVideo) return unsupported(res, "Scrub frames are only available for video files");
+  if (!ctx.isVideo)
+    return unsupported(res, "Scrub frames are only available for video files");
   const indexParam = url.searchParams.get("index");
   const index = indexParam ? Number.parseInt(indexParam, 10) : NaN;
   if (!Number.isInteger(index) || index < 0 || index >= VIDEO_SCRUB_FRAME_COUNT) {
@@ -160,14 +177,18 @@ export const serveScrubFrame = async (ctx: FileHandlingContext) => {
 // shared with the client (shared/video-storyboard).
 export const serveStoryboard = async (ctx: FileHandlingContext) => {
   const { res, database, subPath, normalizedPath } = ctx;
-  if (!ctx.isVideo) return unsupported(res, "Storyboards are only available for video files");
+  if (!ctx.isVideo)
+    return unsupported(res, "Storyboards are only available for video files");
   const duration = (await database.getFileRecord(subPath))?.duration;
   if (!duration) {
     return writeJson(res, 404, { error: "Video duration unknown" });
   }
   const built = await attempt(generateVideoStoryboard(normalizedPath, duration));
   if (!built.ok) {
-    storyboardLog.warn({ err: built.error, path: subPath }, "Storyboard generation failed");
+    storyboardLog.warn(
+      { err: built.error, path: subPath },
+      "Storyboard generation failed",
+    );
     return writeJson(res, 500, {
       error: "Failed to generate storyboard",
       message: built.error.message,

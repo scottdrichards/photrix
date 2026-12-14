@@ -5,26 +5,26 @@ analysis queues, and the `IndexDatabase` that composes every store.
 
 ## Key files
 
-| File                                                  | What it owns                                                                  |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `openIndexSqlite.ts`                                  | Opens the one SQLite connection (path, pragmas, SQL functions)                |
-| `indexDatabase.ts`                                    | `IndexDatabase`: opens and wires the stores; its methods only delegate        |
-| `fileStore.ts`                                        | Writes to `files`: add/update, user edits, move, remove, re-sync, stamps      |
-| `fileQueryStore.ts`                                   | `queryFiles` (paged, sorted listing) and `fileMatchesFilter`                  |
-| `statsStore.ts`                                       | Counts, status counts and their cache, ratings, folders, date range/histogram |
-| `suggestionStore.ts`, `geoStore.ts`                   | Field autocomplete; map-pin clusters                                          |
-| `taskQueueStore.ts`                                   | What background tasks poll: files needing a pass, next variant/HLS job        |
-| `maintenanceStore.ts`                                 | WAL checkpoint timer, VACUUM, on-disk size, the `settings` rows               |
-| `exifBackfills.ts`                                    | One-time `user_version`-gated EXIF re-queues run at startup                   |
-| `momentStore.ts`, `analysisStore.ts`, `placeStore.ts` | Moment, analysis-queue and place queries (`database.moments`, …)              |
+| File                                                  | What it owns                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `openIndexSqlite.ts`                                  | Opens the one SQLite connection (path, pragmas, SQL functions)                  |
+| `indexDatabase.ts`                                    | `IndexDatabase`: opens and wires the stores; its methods only delegate          |
+| `fileStore.ts`                                        | Writes to `files`: add/update, user edits, move, remove, re-sync, stamps        |
+| `fileQueryStore.ts`                                   | `queryFiles` (paged, sorted listing) and `fileMatchesFilter`                    |
+| `statsStore.ts`                                       | Counts, status counts and their cache, ratings, folders, date range/histogram   |
+| `suggestionStore.ts`, `geoStore.ts`                   | Field autocomplete; map-pin clusters                                            |
+| `taskQueueStore.ts`                                   | What background tasks poll: files needing a pass, next variant/HLS job          |
+| `maintenanceStore.ts`                                 | WAL checkpoint timer, VACUUM, on-disk size, the `settings` rows                 |
+| `exifBackfills.ts`                                    | One-time `user_version`-gated EXIF re-queues run at startup                     |
+| `momentStore.ts`, `analysisStore.ts`, `placeStore.ts` | Moment, analysis-queue and place queries (`database.moments`, …)                |
 | `analysisSearch.ts`                                   | Semantic / transcript / metadata search behind `analysisStore`'s search methods |
-| `tables.ts`                                           | Schema DDL (`CREATE TABLE`, `CREATE INDEX`), face tables included             |
-| `prepareTables.ts`                                    | Reconciles the live schema with `tables.ts` at startup (adds, drops, indexes) |
-| `migrate*.ts`                                         | Data migrations that must run before `prepareTables` (see Migrations)         |
-| `filterToSQL.ts`                                      | Converts JSON filter trees (from HTTP params) to parameterized WHERE clauses  |
-| `rowFileRecordConversionFunctions.ts`                 | Converts raw DB rows → typed `FileRecord` objects                             |
-| `momentClusterEngine.ts`                              | Burst / near-duplicate grouping behind `momentStore`                          |
-| `embeddingCodec.ts`, `vectorIndex/`                   | int8 embedding storage and the in-memory similarity index                     |
+| `tables.ts`                                           | Schema DDL (`CREATE TABLE`, `CREATE INDEX`), face tables included               |
+| `prepareTables.ts`                                    | Reconciles the live schema with `tables.ts` at startup (adds, drops, indexes)   |
+| `migrate*.ts`                                         | Data migrations that must run before `prepareTables` (see Migrations)           |
+| `filterToSQL.ts`                                      | Converts JSON filter trees (from HTTP params) to parameterized WHERE clauses    |
+| `rowFileRecordConversionFunctions.ts`                 | Converts raw DB rows → typed `FileRecord` objects                               |
+| `momentClusterEngine.ts`                              | Burst / near-duplicate grouping behind `momentStore`                            |
+| `embeddingCodec.ts`, `vectorIndex/`                   | int8 embedding storage and the in-memory similarity index                       |
 
 `IndexDatabase` is a facade: `database.addFile(...)` forwards to
 `database.files.addFile(...)`, and every store is also public
@@ -37,16 +37,16 @@ Face and person data (`database.faces`, `database.faceClusters`) lives in
 
 ### Which store gets a new query
 
-| The query...                                                      | Store                |
-| ----------------------------------------------------------------- | -------------------- |
-| inserts, updates or deletes `files` rows (and their side rows)    | `fileStore`          |
-| lists files with a filter, sort and page                          | `fileQueryStore`     |
-| counts or aggregates the library (status, ratings, folders, dates)| `statsStore`         |
-| feeds the search-bar autocomplete / the map                       | `suggestionStore` / `geoStore` |
-| is polled by a background task to find its next unit of work      | `taskQueueStore`     |
-| is about the database itself (WAL, VACUUM, size) or `settings`    | `maintenanceStore`   |
-| touches moments, embeddings/analysis queues, places               | `momentStore`, `analysisStore`, `placeStore` |
-| touches faces or people                                           | `people/store/`      |
+| The query...                                                       | Store                                        |
+| ------------------------------------------------------------------ | -------------------------------------------- |
+| inserts, updates or deletes `files` rows (and their side rows)     | `fileStore`                                  |
+| lists files with a filter, sort and page                           | `fileQueryStore`                             |
+| counts or aggregates the library (status, ratings, folders, dates) | `statsStore`                                 |
+| feeds the search-bar autocomplete / the map                        | `suggestionStore` / `geoStore`               |
+| is polled by a background task to find its next unit of work       | `taskQueueStore`                             |
+| is about the database itself (WAL, VACUUM, size) or `settings`     | `maintenanceStore`                           |
+| touches moments, embeddings/analysis queues, places                | `momentStore`, `analysisStore`, `placeStore` |
+| touches faces or people                                            | `people/store/`                              |
 
 `taskQueueStore` stays here, not in `taskOrchestrator/` or `pipeline/`:
 `taskOrchestrator` may not import `indexDatabase`, and the callers in
@@ -77,7 +77,7 @@ re-run can reproduce); it is not fine for user judgements.
 - **Moving data out of something you are removing** gets its own
   `migrate<What>.ts` beside the store that owns the data (here, or
   `people/store/` for face data), called from `IndexDatabase.init()`
-  *before* `prepareTables` (which would otherwise drop the source first). It
+  _before_ `prepareTables` (which would otherwise drop the source first). It
   creates its destination with `ensureTableExists`, copies, then drops or
   stops reading the source. Examples: `migrateEmbeddingStorage.ts`,
   `people/store/migrateFaceVerdicts.ts`.

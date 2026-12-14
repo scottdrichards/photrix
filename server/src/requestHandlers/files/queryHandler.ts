@@ -1,7 +1,10 @@
 import type * as http from "http";
 import path from "path";
 import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
-import type { FilterElement, QueryOptions } from "../../indexDatabase/indexDatabase.type.ts";
+import type {
+  FilterElement,
+  QueryOptions,
+} from "../../indexDatabase/indexDatabase.type.ts";
 import { parseSort } from "@photrix/filter-contract";
 import { getFastMediaDimensions } from "../../fileHandling/fileUtils.ts";
 import { stripLeadingSlash } from "../../common/stripLeadingSlash.ts";
@@ -156,9 +159,12 @@ export const queryHandler = async (
       return;
     }
     // A share is read-only, so faces it could only offer for naming stay out.
-    const faces = await database.faces.getPeopleFacesForFile(stripLeadingSlash(filePath), {
-      includeUnclustered: !shareFilter,
-    });
+    const faces = await database.faces.getPeopleFacesForFile(
+      stripLeadingSlash(filePath),
+      {
+        includeUnclustered: !shareFilter,
+      },
+    );
     writeJson(res, 200, { faces });
     return;
   }
@@ -173,7 +179,11 @@ export const queryHandler = async (
     // faces, not the merged person it belongs to — see the comment on
     // getFaceClusterDetail's `exactCluster` option.
     const exactCluster = url.searchParams.get("exactCluster") === "true";
-    const detail = await database.faceClusters.getFaceClusterDetail({ filter, clusterId, exactCluster });
+    const detail = await database.faceClusters.getFaceClusterDetail({
+      filter,
+      clusterId,
+      exactCluster,
+    });
     writeJson(res, 200, detail);
     return;
   }

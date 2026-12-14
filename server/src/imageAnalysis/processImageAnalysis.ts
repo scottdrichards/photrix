@@ -99,7 +99,8 @@ export const processImageAnalysis = (
         // still be waiting for their prerequisites. Pause/wait rather than
         // declaring complete so newly-eligible images are picked up once those
         // tasks stamp their ProcessedAt fields.
-        const prereqsPending = await database.analysis.hasImagesPendingAnalysisPrerequisites();
+        const prereqsPending =
+          await database.analysis.hasImagesPendingAnalysisPrerequisites();
         if (!prereqsPending) {
           ctrl.markComplete();
           return;

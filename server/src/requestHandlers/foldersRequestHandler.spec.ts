@@ -38,7 +38,9 @@ const callFolders = async (
   options: { shareFilter?: unknown; query?: string } = {},
 ) => {
   const getFolders =
-    jest.fn<(p: string, f: FilterElement) => Promise<Array<{ name: string; count: number }>>>();
+    jest.fn<
+      (p: string, f: FilterElement) => Promise<Array<{ name: string; count: number }>>
+    >();
   getFolders.mockResolvedValue([{ name: "11", count: 4 }]);
   const { res, status, getBody } = createMockResponse();
 

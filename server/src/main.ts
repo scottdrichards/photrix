@@ -155,7 +155,11 @@ const startServer = async () => {
   });
   logger.info({ mediaRoot, port: config().server.port }, "Server started");
 
-  const stopOnThisDay = startOnThisDay(database, pushSubscriptions, renderPushImage(mediaRoot));
+  const stopOnThisDay = startOnThisDay(
+    database,
+    pushSubscriptions,
+    renderPushImage(mediaRoot),
+  );
 
   // Start the MCP server in-process alongside the main app by default, so AI
   // agents wired to it don't depend on a second process (`npm run mcp`) being
@@ -205,7 +209,9 @@ const startServer = async () => {
     );
   }
   // The ML workers read their device from the environment they are spawned with.
-  exportToChildProcesses(resolveDetectedImageAnalysisEnv(childProcessEnv(), accelerators));
+  exportToChildProcesses(
+    resolveDetectedImageAnalysisEnv(childProcessEnv(), accelerators),
+  );
   // Prime semantic search before the background backlog starts churning, so the
   // first query after a restart is fast instead of timing out. Three independent
   // cold costs are warmed:
@@ -226,7 +232,9 @@ const startServer = async () => {
   // empty library because the file-system scan is background work too. Hold
   // background work at most this long; the models keep loading either way.
   const warmupHoldTimer = setTimeout(() => {
-    logger.warn("Search models still loading after 60 s; starting background work alongside");
+    logger.warn(
+      "Search models still loading after 60 s; starting background work alongside",
+    );
     warmupLease.release();
   }, 60_000);
   warmupHoldTimer.unref();
@@ -289,7 +297,8 @@ const startServer = async () => {
     },
     videoFaceAnalysis: {
       name: "Video faces",
-      start: () => processVideoFaceAnalysis(database, analyzeImage, extractAnalysisFrames),
+      start: () =>
+        processVideoFaceAnalysis(database, analyzeImage, extractAnalysisFrames),
       // Same shared Python worker as image analysis, plus a CPU ffmpeg decode,
       // so it books the same budget and the two never run at once.
       type: "imageAnalysis",

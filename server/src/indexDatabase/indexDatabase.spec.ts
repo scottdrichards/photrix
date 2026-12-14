@@ -951,13 +951,25 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("gate/low.jpg", { dimensionsWidth: 2000 }));
 
         await db.faces.saveFaceDetectionResult("gate/a-1.jpg", [
-          { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+          {
+            box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding,
+          },
         ]);
         await db.faces.saveFaceDetectionResult("gate/a-2.jpg", [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding,
+          },
         ]);
         await db.faces.saveFaceDetectionResult("gate/low.jpg", [
-          { box: { x: 0.3, y: 0.3, width: 0.2, height: 0.2 }, confidence: 0.5, embedding },
+          {
+            box: { x: 0.3, y: 0.3, width: 0.2, height: 0.2 },
+            confidence: 0.5,
+            embedding,
+          },
         ]);
 
         const result = await db.faceClusters.queryFaceClusters({ filter: {} });
@@ -1047,13 +1059,21 @@ describe("IndexDatabase", () => {
         const nearVec = unit([1, 1, 0]);
         await db.addFile(createRecord("main/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main/seed.jpg", [
-          { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: seedVec },
+          {
+            box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: seedVec,
+          },
         ]);
         for (let i = 0; i < 9; i += 1) {
           const path = `main/near-${i}.jpg`;
           await db.addFile(createRecord(path, { dimensionsWidth: 2000 }));
           await db.faces.saveFaceDetectionResult(path, [
-            { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: nearVec },
+            {
+              box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+              confidence: 0.9,
+              embedding: nearVec,
+            },
           ]);
         }
         await expect(db.faceClusters.refreshStaleClusterSimilarities()).resolves.toBe(1);
@@ -1063,15 +1083,25 @@ describe("IndexDatabase", () => {
         // 1.0. Two faces so it clears the single-face hidden-cluster floor.
         await db.addFile(createRecord("bg/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg/seed.jpg", [
-          { box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 }, confidence: 0.9, embedding: unit([0, 0, 1]) },
+          {
+            box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
+            confidence: 0.9,
+            embedding: unit([0, 0, 1]),
+          },
         ]);
         await db.addFile(createRecord("bg/second.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg/second.jpg", [
-          { box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 }, confidence: 0.9, embedding: unit([0, 0.02, 1]) },
+          {
+            box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
+            confidence: 0.9,
+            embedding: unit([0, 0.02, 1]),
+          },
         ]);
 
         const before = await db.faceClusters.queryFaceClusters({ filter: {} });
-        const main = before.clusters.find((c) => c.representative.path.startsWith("/main/"));
+        const main = before.clusters.find((c) =>
+          c.representative.path.startsWith("/main/"),
+        );
         const bg = before.clusters.find((c) => c.representative.path.startsWith("/bg/"));
         expect(main).toBeDefined();
         expect(bg).toBeDefined();
@@ -1082,7 +1112,10 @@ describe("IndexDatabase", () => {
         // outrank main's best (~0.997) and become the person's representative and
         // first detail face. After rescore-on-merge the bg faces are scored
         // against main's centroid (~0) and drop to the back.
-        const detail = await db.faceClusters.getFaceClusterDetail({ filter: {}, clusterId: main!.id });
+        const detail = await db.faceClusters.getFaceClusterDetail({
+          filter: {},
+          clusterId: main!.id,
+        });
         expect(detail.cluster?.representative.path).toMatch(/^\/main\/near-\d\.jpg$/);
         expect(detail.cluster?.faces[0]?.path).toMatch(/^\/main\//);
         const paths = detail.cluster?.faces.map((f) => f.path) ?? [];
@@ -1105,24 +1138,42 @@ describe("IndexDatabase", () => {
 
         await db.addFile(createRecord("main2/a.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main2/a.jpg", [
-          { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([1, 0, 0]) },
+          {
+            box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([1, 0, 0]),
+          },
         ]);
         await db.addFile(createRecord("main2/b.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("main2/b.jpg", [
-          { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([1, 0.01, 0]) },
+          {
+            box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([1, 0.01, 0]),
+          },
         ]);
 
         await db.addFile(createRecord("bg2/seed.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg2/seed.jpg", [
-          { box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 }, confidence: 0.9, embedding: unit([0, 0, 1]) },
+          {
+            box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
+            confidence: 0.9,
+            embedding: unit([0, 0, 1]),
+          },
         ]);
         await db.addFile(createRecord("bg2/second.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("bg2/second.jpg", [
-          { box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 }, confidence: 0.9, embedding: unit([0, 0.02, 1]) },
+          {
+            box: { x: 0.5, y: 0.5, width: 0.03, height: 0.03 },
+            confidence: 0.9,
+            embedding: unit([0, 0.02, 1]),
+          },
         ]);
 
         const before = await db.faceClusters.queryFaceClusters({ filter: {} });
-        const main = before.clusters.find((c) => c.representative.path.startsWith("/main2/"));
+        const main = before.clusters.find((c) =>
+          c.representative.path.startsWith("/main2/"),
+        );
         const bg = before.clusters.find((c) => c.representative.path.startsWith("/bg2/"));
         expect(main).toBeDefined();
         expect(bg).toBeDefined();
@@ -1131,7 +1182,10 @@ describe("IndexDatabase", () => {
 
         // Without exactCluster, asking for the merged-away sub-cluster's id
         // resolves up to the canonical person and returns every face.
-        const merged = await db.faceClusters.getFaceClusterDetail({ filter: {}, clusterId: bg!.id });
+        const merged = await db.faceClusters.getFaceClusterDetail({
+          filter: {},
+          clusterId: bg!.id,
+        });
         expect(merged.cluster?.faces).toHaveLength(4);
 
         // With exactCluster, the same id returns only its own two faces.
@@ -1178,7 +1232,9 @@ describe("IndexDatabase", () => {
         const clusterId = initial.clusters[0]?.id;
 
         expect(clusterId).toBeDefined();
-        await expect(db.faceClusters.renameCluster(clusterId, "Taylor")).resolves.toBe(true);
+        await expect(db.faceClusters.renameCluster(clusterId, "Taylor")).resolves.toBe(
+          true,
+        );
 
         const renamed = await db.faceClusters.queryFaceClusters({ filter: {} });
         expect(renamed.clusters[0]?.name).toBe("Taylor");
@@ -1265,17 +1321,27 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("people/named-1.jpg", { dimensionsWidth: 2000 }));
         await db.addFile(createRecord("people/named-2.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("people/named-1.jpg", [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([1, 0, 0]) },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([1, 0, 0]),
+          },
         ]);
         await db.faces.saveFaceDetectionResult("people/named-2.jpg", [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([0, 1, 0]) },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([0, 1, 0]),
+          },
         ]);
 
         // getPeopleFacesForFile (not queryFaceClusters, which hides singleton
         // clusters from the People grid) is how the real face-assign panel
         // learns a face's clusterId, so use the same path here.
-        const first = (await db.faces.getPeopleFacesForFile("people/named-1.jpg"))[0].personId;
-        const second = (await db.faces.getPeopleFacesForFile("people/named-2.jpg"))[0].personId;
+        const first = (await db.faces.getPeopleFacesForFile("people/named-1.jpg"))[0]
+          .personId;
+        const second = (await db.faces.getPeopleFacesForFile("people/named-2.jpg"))[0]
+          .personId;
         expect(first).not.toBe(second);
 
         // Unnamed clusters never show up in the autocomplete list.
@@ -1307,10 +1373,18 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("people/preview-1.jpg", { dimensionsWidth: 2000 }));
         await db.addFile(createRecord("people/preview-2.jpg", { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult("people/preview-1.jpg", [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([1, 0, 0]) },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([1, 0, 0]),
+          },
         ]);
         await db.faces.saveFaceDetectionResult("people/preview-2.jpg", [
-          { box: { x: 0.3, y: 0.3, width: 0.2, height: 0.2 }, confidence: 0.9, embedding: unit([0.99, 0.01, 0]) },
+          {
+            box: { x: 0.3, y: 0.3, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding: unit([0.99, 0.01, 0]),
+          },
         ]);
 
         const facesInFile1 = await db.faces.getPeopleFacesForFile("people/preview-1.jpg");
@@ -1449,8 +1523,12 @@ describe("IndexDatabase", () => {
         await expect(
           db.faceClusters.renameCluster(jordan!.id, "Scott Douglas Richards"),
         ).resolves.toBe(true);
-        await expect(db.faceClusters.renameCluster(taylor!.id, "Taylor")).resolves.toBe(true);
-        await expect(db.faceClusters.mergeClusters(jordan!.id, alex!.id)).resolves.toBe(true);
+        await expect(db.faceClusters.renameCluster(taylor!.id, "Taylor")).resolves.toBe(
+          true,
+        );
+        await expect(db.faceClusters.mergeClusters(jordan!.id, alex!.id)).resolves.toBe(
+          true,
+        );
 
         const detail = await db.faceClusters.getFaceClusterDetail({
           filter: {},
@@ -1479,7 +1557,9 @@ describe("IndexDatabase", () => {
         );
 
         // Suggestions are cached per person; acting on one must clear it.
-        await expect(db.faceClusters.mergeClusters(casey!.id, alex!.id)).resolves.toBe(true);
+        await expect(db.faceClusters.mergeClusters(casey!.id, alex!.id)).resolves.toBe(
+          true,
+        );
         const afterMerge = await db.faceClusters.getFaceClusterDetail({
           filter: {},
           clusterId: alex!.id,
@@ -1549,7 +1629,9 @@ describe("IndexDatabase", () => {
         expect(jordan).toBeDefined();
 
         await expect(db.faceClusters.renameCluster(alex!.id, "Alex")).resolves.toBe(true);
-        await expect(db.faceClusters.mergeClusters(jordan!.id, alex!.id)).resolves.toBe(true);
+        await expect(db.faceClusters.mergeClusters(jordan!.id, alex!.id)).resolves.toBe(
+          true,
+        );
         await expect(db.faceClusters.separateCluster(jordan!.id)).resolves.toBe(true);
 
         const alexDetail = await db.faceClusters.getFaceClusterDetail({
@@ -1751,11 +1833,17 @@ describe("IndexDatabase", () => {
           }),
         );
         await db.addFile(
-          createRecord("Vacation/beach.jpg", { mimeType: "image/jpeg", exifProcessedAt: new Date() }),
+          createRecord("Vacation/beach.jpg", {
+            mimeType: "image/jpeg",
+            exifProcessedAt: new Date(),
+          }),
         );
 
         const both = await db.analysis.pathSearch("gingerbread", {}, 10);
-        expect(both.map((r) => r.fileName).sort()).toEqual(["IMG_0001.jpg", "gingerbread_contest.jpg"]);
+        expect(both.map((r) => r.fileName).sort()).toEqual([
+          "IMG_0001.jpg",
+          "gingerbread_contest.jpg",
+        ]);
 
         // Every term has to match, in the folder or the name.
         const folder = await db.analysis.pathSearch("gingerbread house", {}, 10);
@@ -1793,7 +1881,10 @@ describe("IndexDatabase", () => {
           }),
         );
         await db.addFile(
-          createRecord("trip/untagged.jpg", { mimeType: "image/jpeg", exifProcessedAt: new Date() }),
+          createRecord("trip/untagged.jpg", {
+            mimeType: "image/jpeg",
+            exifProcessedAt: new Date(),
+          }),
         );
 
         expect(await db.analysis.metadataSearch("california", {}, 10)).toEqual([]);
@@ -1833,7 +1924,11 @@ describe("IndexDatabase", () => {
         await addImageWithEmbedding(db, "partial.jpg", [0.7071, 0.7071, 0, 0]);
         await addImageWithEmbedding(db, "orthogonal.jpg", [0, 1, 0, 0]);
 
-        const results = await db.analysis.semanticSearch(Float32Array.from([1, 0, 0, 0]), {}, 10);
+        const results = await db.analysis.semanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          10,
+        );
 
         expect(results.map((r) => r.fileName)).toEqual([
           "match.jpg",
@@ -1852,7 +1947,11 @@ describe("IndexDatabase", () => {
         await addImageWithEmbedding(db, "b.jpg", [0.9, 0.1, 0, 0]);
         await addImageWithEmbedding(db, "c.jpg", [0.8, 0.2, 0, 0]);
 
-        const results = await db.analysis.semanticSearch(Float32Array.from([1, 0, 0, 0]), {}, 2);
+        const results = await db.analysis.semanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          2,
+        );
 
         expect(results).toHaveLength(2);
         expect(results[0]?.fileName).toBe("a.jpg");
@@ -1864,7 +1963,11 @@ describe("IndexDatabase", () => {
         await addImageWithEmbedding(db, "embedded.jpg", [1, 0, 0, 0]);
         await db.addFile(createRecord("plain.jpg", { mimeType: "image/jpeg" }));
 
-        const results = await db.analysis.semanticSearch(Float32Array.from([1, 0, 0, 0]), {}, 10);
+        const results = await db.analysis.semanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          10,
+        );
 
         expect(results.map((r) => r.fileName)).toEqual(["embedded.jpg"]);
       });
@@ -1891,7 +1994,8 @@ describe("IndexDatabase", () => {
         // considers, so the answer can only come from ranking the allowed set.
         const decoys = Array.from({ length: 2_100 }, (_, i) => `decoys/${i}.jpg`);
         await db.addPaths(decoys);
-        for (const path of decoys) await db.analysis.saveImageEmbedding(path, Float32Array.from([1, 0.01, 0, 0]));
+        for (const path of decoys)
+          await db.analysis.saveImageEmbedding(path, Float32Array.from([1, 0.01, 0, 0]));
         await addImageWithEmbedding(db, "trip/a.jpg", [0.6, 0.4, 0, 0]);
         await addImageWithEmbedding(db, "trip/b.jpg", [0.2, 0.8, 0, 0]);
 
@@ -1912,7 +2016,11 @@ describe("IndexDatabase", () => {
 
         await db.moveFile("old.jpg", "renamed.jpg");
         await db.removeFile("gone.jpg");
-        const results = await db.analysis.semanticSearch(Float32Array.from([1, 0, 0, 0]), {}, 10);
+        const results = await db.analysis.semanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          10,
+        );
 
         expect(results.map((r) => r.fileName)).toEqual(["renamed.jpg"]);
       });
@@ -1923,9 +2031,16 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("song.mp3", { mimeType: "audio/mpeg" }));
         await db.analysis.saveAudioEmbedding("song.mp3", Float32Array.from([1, 0, 0, 0]));
         await db.addFile(createRecord("silent.jpg", { mimeType: "image/jpeg" }));
-        await db.analysis.saveAudioEmbedding("silent.jpg", Float32Array.from([1, 0, 0, 0]));
+        await db.analysis.saveAudioEmbedding(
+          "silent.jpg",
+          Float32Array.from([1, 0, 0, 0]),
+        );
 
-        const results = await db.analysis.audioSemanticSearch(Float32Array.from([1, 0, 0, 0]), {}, 10);
+        const results = await db.analysis.audioSemanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          10,
+        );
 
         expect(results.map((r) => r.fileName)).toEqual(["song.mp3"]);
         expect(results[0]?.similarity).toBeCloseTo(1, 5);
@@ -2096,10 +2211,23 @@ describe("IndexDatabase", () => {
         const clusterId = await db.moments.createMomentCluster();
         await db.moments.promoteFileToMomentCluster("/burst/", "a.jpg", clusterId);
         await db.moments.saveMomentClusteringBatch([
-          { folder: "/burst/", fileName: "b.jpg", momentClusterId: clusterId, sharpnessScore: 10 },
-          { folder: "/burst/", fileName: "c.jpg", momentClusterId: clusterId, sharpnessScore: 20 },
+          {
+            folder: "/burst/",
+            fileName: "b.jpg",
+            momentClusterId: clusterId,
+            sharpnessScore: 10,
+          },
+          {
+            folder: "/burst/",
+            fileName: "c.jpg",
+            momentClusterId: clusterId,
+            sharpnessScore: 20,
+          },
         ]);
-        const set = await db.moments.setMomentClusterRepresentative(String(clusterId), "/burst/a.jpg");
+        const set = await db.moments.setMomentClusterRepresentative(
+          String(clusterId),
+          "/burst/a.jpg",
+        );
         expect(set).toBe(true);
 
         const collapsed = await db.queryFiles({
@@ -2128,7 +2256,11 @@ describe("IndexDatabase", () => {
           metadata: ["momentClusterId", "momentClusterRepresentative"],
           collapseMomentClusters: false,
         });
-        expect(expanded.items.map((i) => i.fileName).sort()).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+        expect(expanded.items.map((i) => i.fileName).sort()).toEqual([
+          "a.jpg",
+          "b.jpg",
+          "c.jpg",
+        ]);
       });
     });
 
@@ -2166,7 +2298,9 @@ describe("IndexDatabase", () => {
 
         const { items } = await db.queryFiles({ filter: scope, metadata: [] });
         expect(items.map((i) => i.folder + i.fileName)).toEqual(["/Family/a.jpg"]);
-        await expect(db.fileMatchesFilter("/FAMILY/secret.jpg", scope)).resolves.toBe(false);
+        await expect(db.fileMatchesFilter("/FAMILY/secret.jpg", scope)).resolves.toBe(
+          false,
+        );
         await expect(db.getIndexedPaths("/Family/")).resolves.toEqual(["/Family/a.jpg"]);
       });
     });
@@ -2176,7 +2310,9 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("Family/kids/a.jpg"));
         await db.addFile(createRecord("FAMILY/other/b.jpg"));
 
-        await expect(db.getFolders("/Family/", {})).resolves.toEqual([{ name: "kids", count: 1 }]);
+        await expect(db.getFolders("/Family/", {})).resolves.toEqual([
+          { name: "kids", count: 1 },
+        ]);
         await db.removeFolder("/Family/");
         await expect(db.getIndexedPaths()).resolves.toEqual(["/FAMILY/other/b.jpg"]);
       });
@@ -2188,7 +2324,10 @@ describe("IndexDatabase", () => {
         await db.addFile(createRecord("shared/shared-b.jpg"));
         await db.addFile(createRecord("trip/shared-pick.jpg"));
         await db.addFile(createRecord("trip/private.jpg"));
-        const scope = { operation: "or" as const, conditions: [share, { fileName: "shared-pick.jpg" }] };
+        const scope = {
+          operation: "or" as const,
+          conditions: [share, { fileName: "shared-pick.jpg" }],
+        };
 
         const { items, total } = await db.queryFiles({
           filter: { fileName: { startsWith: "shared" } },
@@ -2212,10 +2351,23 @@ describe("IndexDatabase", () => {
       const clusterId = await db.moments.createMomentCluster();
       await db.moments.promoteFileToMomentCluster("/private/", "rep.jpg", clusterId);
       await db.moments.saveMomentClusteringBatch([
-        { folder: "/shared/", fileName: "b.jpg", momentClusterId: clusterId, sharpnessScore: 10 },
-        { folder: "/shared/", fileName: "c.jpg", momentClusterId: clusterId, sharpnessScore: 20 },
+        {
+          folder: "/shared/",
+          fileName: "b.jpg",
+          momentClusterId: clusterId,
+          sharpnessScore: 10,
+        },
+        {
+          folder: "/shared/",
+          fileName: "c.jpg",
+          momentClusterId: clusterId,
+          sharpnessScore: 20,
+        },
       ]);
-      await db.moments.setMomentClusterRepresentative(String(clusterId), "/private/rep.jpg");
+      await db.moments.setMomentClusterRepresentative(
+        String(clusterId),
+        "/private/rep.jpg",
+      );
       return clusterId;
     };
 
@@ -2241,9 +2393,14 @@ describe("IndexDatabase", () => {
         const clusterId = await addStack(db);
 
         const detail = await db.moments.getMomentClusterDetail(String(clusterId), share);
-        expect(detail?.members.map((m) => m.path)).toEqual(["/shared/c.jpg", "/shared/b.jpg"]);
+        expect(detail?.members.map((m) => m.path)).toEqual([
+          "/shared/c.jpg",
+          "/shared/b.jpg",
+        ]);
         await expect(
-          db.moments.getMomentClusterDetail(String(clusterId), { folder: { folder: "/none/" } }),
+          db.moments.getMomentClusterDetail(String(clusterId), {
+            folder: { folder: "/none/" },
+          }),
         ).resolves.toBeNull();
       });
     });

@@ -316,10 +316,7 @@ export const videoNegotiationRequestHandler = async (
   }
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(
-      resolved.relativePath,
-      shareFilter,
-    );
+    const allowed = await database.fileMatchesFilter(resolved.relativePath, shareFilter);
     if (!allowed) {
       return writeJson(res, 403, { error: "Access denied" });
     }

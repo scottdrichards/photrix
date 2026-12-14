@@ -270,12 +270,18 @@ describe("queryHandler", () => {
 
   describe("with a share filter", () => {
     const shareFilter = { folder: { folder: "/shared/", recursive: true } };
-    const run = async (query: string, database: Partial<Record<keyof IndexDatabase, unknown>>) => {
+    const run = async (
+      query: string,
+      database: Partial<Record<keyof IndexDatabase, unknown>>,
+    ) => {
       const { res, getBody } = createMockResponse();
       await queryHandler(
         new URL(`http://localhost/api/files/?${query}`),
         "/",
-        { getDefaultExclusionFilter: jest.fn(async () => ({ rating: 1 })), ...database } as unknown as IndexDatabase,
+        {
+          getDefaultExclusionFilter: jest.fn(async () => ({ rating: 1 })),
+          ...database,
+        } as unknown as IndexDatabase,
         res,
         shareFilter,
       );
@@ -284,7 +290,9 @@ describe("queryHandler", () => {
 
     it("refuses the whole-library face PCA", async () => {
       const getFaceClustersPCA = jest.fn();
-      const { status } = await run("aggregate=faceCentroidsPCA", { faceClusters: { getFaceClustersPCA } });
+      const { status } = await run("aggregate=faceCentroidsPCA", {
+        faceClusters: { getFaceClustersPCA },
+      });
       expect(status).toBe(403);
       expect(getFaceClustersPCA).not.toHaveBeenCalled();
     });
@@ -303,16 +311,26 @@ describe("queryHandler", () => {
 
     it("lists only a moment cluster's members inside the share", async () => {
       const getMomentClusterDetail = jest.fn(async () => null);
-      await run("aggregate=momentClusterDetail&clusterId=7", { moments: { getMomentClusterDetail } });
+      await run("aggregate=momentClusterDetail&clusterId=7", {
+        moments: { getMomentClusterDetail },
+      });
       expect(getMomentClusterDetail).toHaveBeenCalledWith("7", shareFilter);
     });
 
     // The share filter already carries the owner's default exclusions (see
     // resolveShareFilter), so `includeExcluded` can't lift them.
     it("bounds the file query by the share as its scope, whatever includeExcluded says", async () => {
-      const queryFiles = jest.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 1 }));
+      const queryFiles = jest.fn(async () => ({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 1,
+      }));
       const getDefaultExclusionFilter = jest.fn(async () => ({ rating: 1 }));
-      await run("expandToFolder=true&includeExcluded=true", { queryFiles, getDefaultExclusionFilter });
+      await run("expandToFolder=true&includeExcluded=true", {
+        queryFiles,
+        getDefaultExclusionFilter,
+      });
       expect(getDefaultExclusionFilter).not.toHaveBeenCalled();
       expect(queryFiles).toHaveBeenCalledWith(
         expect.objectContaining({ scope: shareFilter, expandToFolder: true }),

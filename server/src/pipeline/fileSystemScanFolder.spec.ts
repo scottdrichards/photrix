@@ -22,7 +22,9 @@ const { openIndexSqlite } = await import("../indexDatabase/openIndexSqlite.ts");
 describe("fileSystemScanFolder", () => {
   it("keeps a listed file it can't stat, and prunes one that is really gone", async () => {
     const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-root-"));
-    overrideConfig({ INDEX_DB_LOCATION: await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-db-")) });
+    overrideConfig({
+      INDEX_DB_LOCATION: await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-db-")),
+    });
     let db: InstanceType<typeof IndexDatabase> | undefined;
     try {
       for (const name of ["keep.jpg", "flaky.jpg", "deleted.jpg"]) {

@@ -126,7 +126,10 @@ describe("special characters in file paths", () => {
 
   it("still rejects traversal in an encoded path", async () => {
     const { storageRoot } = seed("#2 ok.jpg");
-    const { status } = await requestFile(storageRoot, "/api/files/..%2F..%2Fetc%2Fpasswd");
+    const { status } = await requestFile(
+      storageRoot,
+      "/api/files/..%2F..%2Fetc%2Fpasswd",
+    );
     expect(status).toBe(403);
   });
 });

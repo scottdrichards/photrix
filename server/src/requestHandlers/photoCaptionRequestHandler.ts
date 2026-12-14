@@ -5,7 +5,10 @@ import { resolveLibraryPath } from "../common/resolveLibraryPath.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { decodeRequestPath } from "../common/decodeRequestPath.ts";
 import { getRequestAbortSignal } from "../common/requestAbort.ts";
-import { getCachedPhotoCaption, setCachedPhotoCaption } from "../photoCaption/photoCaptionCache.ts";
+import {
+  getCachedPhotoCaption,
+  setCachedPhotoCaption,
+} from "../photoCaption/photoCaptionCache.ts";
 import {
   generatePhotoCaption,
   generatePhotoDescription,
@@ -35,7 +38,10 @@ const log = getLogger("photoCaptionRequestHandler");
 const peopleFacesOrNone = async (database: IndexDatabase, subPath: string) => {
   const faces = await attempt(database.faces.getPeopleFacesForFile(subPath));
   if (faces.ok) return faces.value;
-  log.warn({ err: faces.error }, "Could not look up people for a caption; captioning without names");
+  log.warn(
+    { err: faces.error },
+    "Could not look up people for a caption; captioning without names",
+  );
   return [];
 };
 
@@ -93,7 +99,9 @@ const describePhoto = async (
       convertImage(normalizedPath, CAPTION_IMAGE_HEIGHT, { format: "jpeg" }),
     ]);
     const imageBytes = await readFile(resizedImagePath);
-    const peopleNames = [...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n))];
+    const peopleNames = [
+      ...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n)),
+    ];
     const description = await generatePhotoDescription(
       imageBytes.toString("base64"),
       {
@@ -182,7 +190,9 @@ export const photoCaptionRequestHandler = async (
     ]);
     const imageBytes = await readFile(resizedImagePath);
 
-    const peopleNames = [...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n))];
+    const peopleNames = [
+      ...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n)),
+    ];
 
     const caption = await generatePhotoCaption(
       imageBytes.toString("base64"),

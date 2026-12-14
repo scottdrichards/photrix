@@ -17,11 +17,23 @@ describe("file listing excludes sidecars", () => {
       await db.addFile(record("trip/IMG_1.CR2", "image/x-canon-cr2"));
       await db.addFile(record("trip/IMG_2.jpg", "image/jpeg"));
       await db.addFile(record("trip/notes.pdf", "application/pdf"));
-      for (const name of ["IMG_1.CR2.xmp", "IMG_2.XMP", "IMG_1.pp3", "MVI_3.THM", "GH01.LRV", ".DS_Store"]) {
+      for (const name of [
+        "IMG_1.CR2.xmp",
+        "IMG_2.XMP",
+        "IMG_1.pp3",
+        "MVI_3.THM",
+        "GH01.LRV",
+        ".DS_Store",
+      ]) {
         await db.addFile(record(`trip/${name}`, null));
       }
 
-      const result = await db.queryFiles({ filter: everything, metadata, pageSize: 50, page: 1 });
+      const result = await db.queryFiles({
+        filter: everything,
+        metadata,
+        pageSize: 50,
+        page: 1,
+      });
       expect(result.items.map((item) => item.fileName).sort()).toEqual([
         "IMG_1.CR2",
         "IMG_2.jpg",
@@ -29,7 +41,10 @@ describe("file listing excludes sidecars", () => {
       ]);
       expect(result.total).toBe(3);
       // Page size 1 forces the total to come from the COUNT query, not the rows.
-      expect((await db.queryFiles({ filter: everything, metadata, pageSize: 1, page: 1 })).total).toBe(3);
+      expect(
+        (await db.queryFiles({ filter: everything, metadata, pageSize: 1, page: 1 }))
+          .total,
+      ).toBe(3);
     });
   });
 });

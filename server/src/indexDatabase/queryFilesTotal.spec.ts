@@ -63,7 +63,12 @@ describe("queryFiles total", () => {
 
   it("counts an empty result as zero", async () => {
     await withTempDb(async (db) => {
-      const result = await db.queryFiles({ filter: everything, metadata, pageSize: 10, page: 1 });
+      const result = await db.queryFiles({
+        filter: everything,
+        metadata,
+        pageSize: 10,
+        page: 1,
+      });
       expect(result.items).toEqual([]);
       expect(result.total).toBe(0);
     });
@@ -99,7 +104,11 @@ describe("queryFaceClusters", () => {
       const addFace = async (path: string) => {
         await db.addFile(createRecord(path, { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult(path, [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding,
+          },
         ]);
       };
       const people = () => db.faceClusters.queryFaceClusters({ filter: {} });
@@ -136,7 +145,10 @@ describe("cached aggregates", () => {
       expect(await db.getFolders("/")).toEqual([{ name: "trip", count: 2 }]);
       expect((await db.getDateRange({})).maxDate).toEqual(day(3));
       const histogramTotal = async () =>
-        (await db.getDateHistogram({})).buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+        (await db.getDateHistogram({})).buckets.reduce(
+          (sum, bucket) => sum + bucket.count,
+          0,
+        );
       expect(await histogramTotal()).toBe(2);
 
       await db.addFile(createRecord("home/three.jpg", taken(9)));
