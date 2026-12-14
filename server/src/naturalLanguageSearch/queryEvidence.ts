@@ -15,6 +15,7 @@
  * taken from the model at all, because a small model reliably mangles them.
  */
 
+import type { InterpretedFilterChip } from "@photrix/filter-contract";
 import {
   resolveDateIntent,
   type DateIntent,
@@ -478,3 +479,16 @@ export const extractDateIntent = (query: string, now: number): DateIntent | null
 
   return null;
 };
+
+/** Match loosely enough to survive case and punctuation, never loosely enough to guess. */
+export const normalizeForMatch = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .trim();
+
+/** Attach the typed words behind a chip, when any can be pointed to. */
+export const withSourceText = (
+  chip: InterpretedFilterChip,
+  sourceText: string,
+): InterpretedFilterChip => (sourceText ? { ...chip, sourceText } : chip);
