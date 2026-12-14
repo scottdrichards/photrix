@@ -47,7 +47,7 @@ const modules = withConfig({
   systemStatus: ["common", "observability", "taskOrchestrator", "audioProcessing"],
   // Turns a share link's scope into the filter its requests are confined to.
   shareScope: ["indexDatabase", "imageAnalysis", "audioProcessing"],
-  shareDescription: ["observability", "indexDatabase"],
+  shareDescription: ["common", "observability", "indexDatabase"],
   naturalLanguageSearch: ["observability", "indexDatabase", "shareDescription"],
   photoCaption: ["common", "observability", "shareDescription"],
   // The daily "on this day" push notification.

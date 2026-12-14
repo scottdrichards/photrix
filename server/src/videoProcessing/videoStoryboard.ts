@@ -1,5 +1,4 @@
-import { spawn } from "child_process";
-import { access, copyFile, mkdir, readdir, rename, rm, stat } from "fs/promises";
+import { copyFile, mkdir, readdir, rename, rm, stat } from "fs/promises";
 import { dirname, join } from "path";
 import {
   STORYBOARD_FRAME_LONG_EDGE,
@@ -12,7 +11,8 @@ import { scheduleMediaConversion } from "../common/mediaConversionScheduler.ts";
 import { runWithoutRequestAbortSignal } from "../common/requestAbort.ts";
 import { attempt } from "../common/result.ts";
 import { getGpuAcceleration } from "./gpuAcceleration.ts";
-import { appendWithLimit } from "./videoUtils.ts";
+import { runFfmpeg } from "./runFfmpeg.ts";
+import { fileExists } from "../common/fileExists.ts";
 
 /**
  * A video's storyboard: one JPEG holding a grid of small frames spread evenly
@@ -47,28 +47,8 @@ const SCALE_FILTER =
   `scale='if(gte(iw,ih),${STORYBOARD_FRAME_LONG_EDGE},-2)':` +
   `'if(gte(iw,ih),-2,${STORYBOARD_FRAME_LONG_EDGE})':out_range=full,format=yuvj420p`;
 
-const runFfmpeg = (args: string[], timeoutMs: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(
-      "ffmpeg",
-      ["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "2", ...args],
-      { timeout: timeoutMs, killSignal: "SIGKILL", signal },
-    );
-    let stderr = "";
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = appendWithLimit(stderr, chunk.toString());
-    });
-    child.on("error", reject);
-    child.on("close", (code, killedBy) => {
-      if (code === 0) resolve();
-      else
-        reject(
-          new Error(
-            `ffmpeg ${killedBy ? `killed by ${killedBy}` : `exited ${code}`}: ${stderr.slice(-2_000)}`,
-          ),
-        );
-    });
-  });
+/** Only errors on stderr: storyboards don't read ffmpeg's progress. */
+const QUIET = ["-loglevel", "error"] as const;
 
 /** `count` tasks, at most `limit` at a time. */
 const inPool = async (
@@ -86,11 +66,6 @@ const inPool = async (
 /** Lands on the keyframe before the time and decodes only that frame. */
 const KEYFRAME_SEEK = ["-skip_frame", "nokey", "-noaccurate_seek"] as const;
 
-const exists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
 
 const framePath = (dir: string, index: number) =>
   join(dir, `f${String(index).padStart(3, "0")}.jpg`);
@@ -122,6 +97,7 @@ const extractFrames = async (
     const out = framePath(dir, index);
     const seconds = storyboardFrameTime(plan, index, durationSeconds).toFixed(3);
     const args = (decodeArgs: readonly string[], seekArgs: readonly string[]) => [
+      ...QUIET,
       ...decodeArgs,
       ...seekArgs,
       "-ss",
@@ -144,10 +120,10 @@ const extractFrames = async (
     ];
     const run = async (seekArgs: readonly string[]) => {
       let result = await attempt(
-        runFfmpeg(args(gpu?.hwaccelArgs ?? [], seekArgs), SEEK_TIMEOUT_MS, signal),
+        runFfmpeg(args(gpu?.hwaccelArgs ?? [], seekArgs), SEEK_TIMEOUT_MS, { signal }),
       );
       if (!result.ok && gpu?.isHardwareFailure(result.error.message)) {
-        result = await attempt(runFfmpeg(args([], seekArgs), SEEK_TIMEOUT_MS, signal));
+        result = await attempt(runFfmpeg(args([], seekArgs), SEEK_TIMEOUT_MS, { signal }));
       }
       if (!result.ok) lastError = result.error;
     };
@@ -156,7 +132,7 @@ const extractFrames = async (
     // keyframe seek nothing to land on: ffmpeg succeeds and writes no frame.
     // Seeking exactly decodes from the keyframe before, which is slower but
     // finds the frame.
-    if (!(await exists(out))) await run([]);
+    if (!(await fileExists(out))) await run([]);
   };
 
   await inPool(plan.frames, SEEK_CONCURRENCY, seek);
@@ -197,11 +173,11 @@ export const generateVideoStoryboard = async (
   if (!plan) return null;
   await stat(filePath);
   const cachedPath = storyboardCachePath(filePath, plan);
-  if (await exists(cachedPath)) return cachedPath;
+  if (await fileExists(cachedPath)) return cachedPath;
 
   await runWithoutRequestAbortSignal(() =>
     scheduleMediaConversion(`video-storyboard:${cachedPath}`, async (signal) => {
-      if (await exists(cachedPath)) return;
+      if (await fileExists(cachedPath)) return;
       const workDir = `${cachedPath}.parts`;
       await rm(workDir, { recursive: true, force: true });
       await mkdir(workDir, { recursive: true });
@@ -216,6 +192,7 @@ export const generateVideoStoryboard = async (
         await mkdir(dirname(cachedPath), { recursive: true });
         await runFfmpeg(
           [
+            ...QUIET,
             "-framerate",
             "1",
             "-start_number",
@@ -234,7 +211,7 @@ export const generateVideoStoryboard = async (
             partial,
           ],
           TILE_TIMEOUT_MS,
-          signal,
+          { signal },
         );
         // Renamed into place so a half-written sprite is never served.
         await rename(partial, cachedPath);

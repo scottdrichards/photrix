@@ -1,5 +1,7 @@
 import type { FaceAnomalyFlag as AnomalyFlag, FaceCutoffSuggestion as CutoffSuggestion } from "@photrix/api-contract";
 import { clamp01 } from "../../common/clamp01.ts";
+import { dotProduct } from "../../common/dotProduct.ts";
+import { haversineKm } from "../../common/geo.ts";
 
 /**
  * Pure review/repair logic for face clusters.
@@ -171,21 +173,6 @@ const SIGNAL_CEILING = {
   folder: 0.3,
 } as const;
 
-/** Great-circle distance in km. Shares the haversine form used for share descriptions. */
-export const haversineKm = (
-  aLat: number,
-  aLon: number,
-  bLat: number,
-  bLon: number,
-): number => {
-  const toRad = Math.PI / 180;
-  const dLat = (bLat - aLat) * toRad;
-  const dLon = (bLon - aLon) * toRad;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(aLat * toRad) * Math.cos(bLat * toRad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
-};
 
 const formatKm = (km: number): string =>
   km >= 100 ? `${Math.round(km)}` : km.toFixed(1);
@@ -343,12 +330,6 @@ export const MERGE_PROPOSAL_THRESHOLD = 0.75;
 /** Outer-loop rows between event-loop yields; a power of two so the test is a mask. */
 const YIELD_EVERY_ROWS = 64;
 
-const dot = (a: Float32Array, b: Float32Array): number => {
-  const length = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < length; i += 1) sum += a[i] * b[i];
-  return sum;
-};
 
 /**
  * Produces a dry-run repair plan for the whole library: which people to merge,
@@ -402,7 +383,7 @@ export const planOptimization = async (
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     for (let j = i + 1; j < clusters.length; j += 1) {
-      if (dot(clusters[i].vector, clusters[j].vector) < mergeThreshold) continue;
+      if (dotProduct(clusters[i].vector, clusters[j].vector) < mergeThreshold) continue;
       const rootA = find(clusters[i].id);
       const rootB = find(clusters[j].id);
       if (rootA !== rootB) parent.set(rootB, rootA);
@@ -433,7 +414,7 @@ export const planOptimization = async (
         kind: "merge",
         targetId: target.id,
         sourceId: source.id,
-        similarity: dot(byId.get(target.id)!.vector, source.vector),
+        similarity: dotProduct(byId.get(target.id)!.vector, source.vector),
         targetName: target.name,
         sourceName: source.name,
         nameConflict: Boolean(target.name && source.name && target.name !== source.name),
@@ -493,7 +474,7 @@ export const planSplit = (
   let worst = Infinity;
   for (let i = 0; i < members.length; i += 1) {
     for (let j = i + 1; j < members.length; j += 1) {
-      const similarity = dot(members[i].vector, members[j].vector);
+      const similarity = dotProduct(members[i].vector, members[j].vector);
       if (similarity < worst) {
         worst = similarity;
         seedA = i;
@@ -511,7 +492,7 @@ export const planSplit = (
 
   for (let pass = 0; pass < iterations; pass += 1) {
     const next = members.map((member) =>
-      dot(member.vector, centroidA) >= dot(member.vector, centroidB) ? 0 : 1,
+      dotProduct(member.vector, centroidA) >= dotProduct(member.vector, centroidB) ? 0 : 1,
     );
     const changed =
       assignment.length !== next.length || next.some((value, i) => value !== assignment[i]);
@@ -540,7 +521,7 @@ export const planSplit = (
       { faceIds: lobeA, centroid: centroidA },
       { faceIds: lobeB, centroid: centroidB },
     ],
-    crossSimilarity: dot(centroidA, centroidB),
+    crossSimilarity: dotProduct(centroidA, centroidB),
   };
 };
 

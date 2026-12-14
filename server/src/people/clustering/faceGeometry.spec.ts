@@ -2,7 +2,6 @@ import { describe, expect, it } from "@jest/globals";
 import {
   type Cap,
   collateralOf,
-  dot,
   growCapToInclude,
   minimalEnclosingCap,
   normalize,
@@ -10,6 +9,7 @@ import {
   shrinkCapToExclude,
   slerp,
 } from "./faceGeometry.ts";
+import { dotProduct as dot } from "../../common/dotProduct.ts";
 
 const DIMENSION = 64;
 

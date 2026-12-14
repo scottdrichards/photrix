@@ -2,7 +2,7 @@ import { spawn } from "child_process";
 import { readdir, rm } from "fs/promises";
 import path from "path";
 import { getGpuAcceleration } from "./gpuAcceleration.ts";
-import { appendWithLimit } from "./videoUtils.ts";
+import { runFfmpeg } from "./runFfmpeg.ts";
 
 /**
  * Picks a handful of frames out of a video for face detection.
@@ -197,51 +197,6 @@ export const keyframeTimeoutMs = (durationSeconds: number | undefined): number =
 };
 
 /**
- * `onStderrLine` sees every line as it arrives. The returned/thrown stderr is
- * capped at 64 KB, which showinfo outgrows: it writes a few hundred bytes per
- * frame (more with HDR side data), so a 50-frame clip loses its first frames'
- * times. Anything that must see every line has to read them here.
- */
-const runFfmpeg = (
-  args: string[],
-  timeoutMs: number,
-  onStderrLine?: (line: string) => void,
-): Promise<string> =>
-  new Promise((resolve, reject) => {
-    // Two threads: this is background work on a box that serves the site.
-    const child = spawn(
-      "ffmpeg",
-      ["-hide_banner", "-nostdin", "-threads", "2", ...args],
-      {
-        timeout: timeoutMs,
-        killSignal: "SIGKILL",
-      },
-    );
-    let stderr = "";
-    let partialLine = "";
-    child.stdout?.on("data", () => {});
-    child.stderr?.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      stderr = appendWithLimit(stderr, text);
-      if (!onStderrLine) return;
-      const lines = (partialLine + text).split(/\r?\n|\r/);
-      partialLine = lines.pop() ?? "";
-      lines.forEach(onStderrLine);
-    });
-    child.on("error", reject);
-    child.on("close", (code, signal) => {
-      if (partialLine) onStderrLine?.(partialLine);
-      if (code === 0) resolve(stderr);
-      else
-        reject(
-          new Error(
-            `ffmpeg ${signal ? `killed by ${signal}` : `exited ${code}`}: ${stderr.slice(-2_000)}`,
-          ),
-        );
-    });
-  });
-
-/**
  * Runs `attempt` with GPU decode arguments, and again with none when the GPU
  * is what failed. A codec the GPU can't decode never gets here: ffmpeg decodes
  * it on the CPU by itself.
@@ -371,9 +326,11 @@ const extractBySeeking = async (
             framePath,
           ],
           SEEK_TIMEOUT_MS,
-          (line) => {
-            frameSeconds ??= showinfoTime(line);
-            realSeconds ??= bannerDurationSeconds(line);
+          {
+            onStderrLine: (line) => {
+              frameSeconds ??= showinfoTime(line);
+              realSeconds ??= bannerDurationSeconds(line);
+            },
           },
         );
       });
@@ -533,9 +490,11 @@ const readKeyframes = async (
         path.join(outDir, "k%05d.jpg"),
       ],
       keyframeTimeoutMs(durationSeconds),
-      (line) => {
-        const time = showinfoTime(line);
-        if (time !== null) times.push(time);
+      {
+        onStderrLine: (line) => {
+          const time = showinfoTime(line);
+          if (time !== null) times.push(time);
+        },
       },
     );
   });

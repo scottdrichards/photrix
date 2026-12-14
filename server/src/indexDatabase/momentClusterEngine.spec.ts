@@ -1,24 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   centroidSimilarity,
-  dot,
   foldIntoCentroid,
   pickRepresentative,
   MOMENT_VISUAL_SIMILARITY_THRESHOLD,
 } from "./momentClusterEngine.ts";
+import { dotProduct as dot } from "../common/dotProduct.ts";
 
 describe("momentClusterEngine", () => {
-  it("dot: identical unit vectors score 1", () => {
-    const v = new Float32Array([1, 0, 0]);
-    expect(dot(v, v)).toBeCloseTo(1, 5);
-  });
-
-  it("dot: orthogonal vectors score 0", () => {
-    const a = new Float32Array([1, 0, 0]);
-    const b = new Float32Array([0, 1, 0]);
-    expect(dot(a, b)).toBeCloseTo(0, 5);
-  });
-
   it("centroidSimilarity: matches dot product for a single-member centroid", () => {
     const a = new Float32Array([1, 0, 0]);
     const b = new Float32Array([0.6, 0.8, 0]);
