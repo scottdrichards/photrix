@@ -5,7 +5,8 @@ import { AsyncSqlite } from "../../common/asyncSqlite.ts";
 import { type FaceClusterFace } from "../../indexDatabase/indexDatabase.type.ts";
 import { encodeEmbedding } from "../../indexDatabase/embeddingCodec.ts";
 import { FACE_CLUSTER_SIMILARITY_THRESHOLD, FaceClusterEngine, toUnitFloat32 } from "./faceClusterEngine.ts";
-import { collateralOf, dot as capDot, growCapToInclude, minimalEnclosingCap, refitCaps, shrinkCapToExclude, type Cap } from "../clustering/faceGeometry.ts";
+import { dotProduct } from "../../common/dotProduct.ts";
+import { collateralOf, growCapToInclude, minimalEnclosingCap, refitCaps, shrinkCapToExclude, type Cap } from "../clustering/faceGeometry.ts";
 import { faceClusterIdToString, faceClusterIdFromString } from "./faceClusterId.ts";
 import { faceRowToClusterFace } from "./faceRowToClusterFace.ts";
 
@@ -165,7 +166,7 @@ export class FaceClusterCaps {
       const cap = await this.faceClusters.getCap(memberClusterId);
       if (!cap) continue;
       // Only caps that currently reach the face need to move.
-      if (capDot(target, cap.centre) < cap.minSimilarity) continue;
+      if (dotProduct(target, cap.centre) < cap.minSimilarity) continue;
 
       const floor = shrinkCapToExclude(cap, target);
       updates.push({ clusterId: memberClusterId, minSimilarity: floor });

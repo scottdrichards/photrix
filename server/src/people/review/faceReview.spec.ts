@@ -5,7 +5,6 @@ import {
   type MergeProposal,
   type OptimizeCluster,
   type TightenProposal,
-  haversineKm,
   planOptimization,
   planSplit,
   scoreAnomalies,
@@ -186,14 +185,6 @@ describe("scoreAnomalies", () => {
     const outlier = scoreAnomalies(faces).find((r) => r.faceId === 99)!;
     expect(outlier.reasons).toHaveLength(outlier.flags.length);
     expect(outlier.reasons[0]).toMatch(/similarity/);
-  });
-});
-
-describe("haversineKm", () => {
-  it("measures a known distance", () => {
-    // Seattle to Paris, ~7900 km.
-    expect(haversineKm(47.6, -122.33, 48.85, 2.35)).toBeGreaterThan(7800);
-    expect(haversineKm(47.6, -122.33, 48.85, 2.35)).toBeLessThan(8100);
   });
 });
 

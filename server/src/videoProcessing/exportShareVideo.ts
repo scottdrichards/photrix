@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import { access, mkdir, rename, rm, stat } from "fs/promises";
+import { mkdir, rename, rm, stat } from "fs/promises";
 import { dirname } from "path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import { getLogger } from "../observability/logger.ts";
@@ -13,6 +13,7 @@ import {
   selectEncodePipeline,
   type EncodeTier,
 } from "./generateMultibitrateHLS.ts";
+import { fileExists } from "../common/fileExists.ts";
 
 const log = getLogger("ShareVideo");
 
@@ -186,11 +187,6 @@ const runEncode = (
     });
   });
 
-const exists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
 
 const inFlight = new Map<string, Promise<string>>();
 // One export at a time: each one saturates the GPU encoder (or every core on
@@ -213,7 +209,7 @@ export const exportShareVideo = (
 
   const work = async (): Promise<string> => {
     await stat(filePath);
-    if (await exists(outputPath)) return outputPath;
+    if (await fileExists(outputPath)) return outputPath;
     const [gpu, source] = await Promise.all([
       getGpuAcceleration(),
       getVideoSourceProfile(filePath),
