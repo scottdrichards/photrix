@@ -10,7 +10,17 @@ const person = (id: number, name: string | null, count = 10): PersonCluster => (
   id: `person-${id}`,
   count,
   name,
-  representative: { path: "/a.jpg", fileName: "a.jpg" },
+  tags: [],
+  representative: {
+    path: "/a.jpg",
+    fileName: "a.jpg",
+    box: { x: 0, y: 0, width: 10, height: 10 },
+    mimeType: "image/jpeg",
+    dimensionWidth: 100,
+    dimensionHeight: 100,
+    regions: null,
+    faceId: id,
+  },
 });
 
 const PEOPLE = [
@@ -29,6 +39,7 @@ const fakeApi = (overrides: Partial<PhotrixApi> = {}) => {
       clusters: PEOPLE,
       totalFaces: 140,
       totalClusters: PEOPLE.length,
+      pendingFaces: 0,
     }),
     getPersonPhotos: async () => ({ cluster: null }),
     queryFiles: async (opts) => {

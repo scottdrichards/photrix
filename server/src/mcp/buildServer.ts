@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   viewUrl,
   type FileItem,
+  type FilterElement,
   type PersonCluster,
   type PhotrixApi,
   type SortParam,
@@ -93,7 +94,7 @@ const parseDateRange = (
   return { range };
 };
 
-const andAll = (conditions: unknown[]): unknown =>
+const andAll = (conditions: FilterElement[]): FilterElement | undefined =>
   conditions.length === 0
     ? undefined
     : conditions.length === 1
@@ -386,14 +387,14 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         }
         const startYear = new Date(minDate).getFullYear();
         const endYear = new Date(maxDate).getFullYear();
-        const conditions: unknown[] = [];
+        const conditions: FilterElement[] = [];
         for (let y = startYear; y <= endYear; y++) {
           const start = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
           const end = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
           conditions.push({ dateTaken: { min: start, max: end } });
         }
         const filter =
-          conditions.length === 1 ? conditions[0] : { operation: "or", conditions };
+          conditions.length === 1 ? conditions[0] : { operation: "or" as const, conditions };
         const res = await queryFiles({
           filter,
           metadata: FILE_METADATA,
@@ -449,7 +450,7 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
     },
     async ({ dateFrom, dateTo, minRating, tag, cameraMake, folder, sort, limit, page }) => {
       try {
-        const conditions: unknown[] = [];
+        const conditions: FilterElement[] = [];
         if (folder) conditions.push({ folder: { folder, recursive: true } });
         const { range, error } = parseDateRange(dateFrom, dateTo);
         if (error) return errorResult(error);

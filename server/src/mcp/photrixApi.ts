@@ -2,6 +2,15 @@
 // index directly — it calls the same REST endpoints the web client uses, so it
 // inherits auth, share-scoping, and all query/aggregation logic for free and can
 // run on a different host from Photrix itself.
+import type {
+  FaceClusterDetailResult,
+  FaceClusterResult,
+  FaceClusterSummary,
+} from "@photrix/api-contract";
+import type {
+  FilterCondition,
+  FilterElement as SharedFilterElement,
+} from "@photrix/filter-contract";
 import { config } from "../config/config.ts";
 
 /** How *this process* reaches Photrix: usually a loopback address. */
@@ -11,7 +20,7 @@ export const photrixBaseUrl = (): string => config().mcp.baseUrl;
 // lookup needs it too, so a burst of tool calls would otherwise repeat it.
 // Keyed by the caller's token: every user may see a different library.
 const PEOPLE_CACHE_TTL_MS = 60_000;
-const peopleCache = new Map<string, { at: number; value: Promise<PeopleResponse> }>();
+const peopleCache = new Map<string, { at: number; value: Promise<FaceClusterResult> }>();
 
 // Photrix serves files at /api/files/<relativePath>. Folder paths start with a
 // leading "/", which the route does not want, and each segment must be
@@ -23,7 +32,10 @@ const encodeRelativePath = (relativePath: string): string =>
 export const viewUrl = (relativePath: string, height = 1080): string =>
   `${config().mcp.publicUrl}/api/files/${encodeRelativePath(relativePath)}?representation=webSafe&height=${height}`;
 
-// ---- Response shapes (subset of what the endpoints return) ----
+// ---- Response shapes ----
+// The people endpoints' shapes come from @photrix/api-contract, so they can't
+// drift from what the server sends. The search and file endpoints have no
+// shared type yet, so these are a subset of what they return.
 
 type SearchItem = {
   folder: string;
@@ -34,29 +46,7 @@ type SearchItem = {
 };
 type SearchResponse = { items: SearchItem[]; total: number; query: string };
 
-type FaceRep = { path: string; fileName: string };
-export type PersonCluster = {
-  id: string;
-  count: number;
-  name?: string | null;
-  yearRangeLabel?: string | null;
-  representative: FaceRep;
-};
-type PeopleResponse = {
-  clusters: PersonCluster[];
-  totalFaces: number;
-  totalClusters: number;
-  pendingFaces?: number;
-};
-
-type ClusterDetailResponse = {
-  cluster: {
-    id: string;
-    count: number;
-    name?: string | null;
-    faces: FaceRep[];
-  } | null;
-};
+export type PersonCluster = FaceClusterSummary;
 
 export type FileItem = {
   folder: string;
@@ -81,7 +71,7 @@ type QueryResponse = {
 type DateRangeResponse = { minDate: number | null; maxDate: number | null };
 type CountResponse = { count: number };
 
-export type FilterElement = unknown;
+export type FilterElement = SharedFilterElement<FilterCondition>;
 export type SortParam = `${"date" | "rating"}:${"asc" | "desc"}`;
 type FetchedImage = { base64: string; mimeType: string };
 
@@ -99,8 +89,8 @@ export type PhotrixApi = {
     includeSubfolders: boolean;
     sources?: string[];
   }) => Promise<SearchResponse>;
-  listPeople: (includeSubfolders?: boolean) => Promise<PeopleResponse>;
-  getPersonPhotos: (clusterId: string) => Promise<ClusterDetailResponse>;
+  listPeople: (includeSubfolders?: boolean) => Promise<FaceClusterResult>;
+  getPersonPhotos: (clusterId: string) => Promise<FaceClusterDetailResult>;
   queryFiles: (opts: {
     filter?: FilterElement;
     metadata: string[];
@@ -172,7 +162,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
       const key = `${authToken ?? ""}\u0000${params.toString()}`;
       const hit = peopleCache.get(key);
       if (hit && Date.now() - hit.at < PEOPLE_CACHE_TTL_MS) return hit.value;
-      const value = apiJson<PeopleResponse>(`/api/files/?${params.toString()}`);
+      const value = apiJson<FaceClusterResult>(`/api/files/?${params.toString()}`);
       peopleCache.set(key, { at: Date.now(), value });
       // A failure must not be served from the cache for the next minute.
       value.catch(() => peopleCache.delete(key));
@@ -185,7 +175,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
         clusterId,
         includeSubfolders: "true",
       });
-      return apiJson<ClusterDetailResponse>(`/api/files/?${params.toString()}`);
+      return apiJson<FaceClusterDetailResult>(`/api/files/?${params.toString()}`);
     },
 
     queryFiles: (opts) => {
