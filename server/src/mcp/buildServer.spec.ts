@@ -89,21 +89,21 @@ const connect = async (api: PhotrixApi, env: Record<string, string> = {}) => {
 
 describe("resolvePerson", () => {
   it("prefers an exact name, then a unique prefix, then every word", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     expect(resolvePerson(PEOPLE, "bob example").match?.id).toBe("person-2");
     expect(resolvePerson(PEOPLE, "Bob").match?.id).toBe("person-2");
     expect(resolvePerson(PEOPLE, "alice example").match?.id).toBe("person-1");
   });
 
   it("reports an ambiguous name instead of guessing", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     const result = resolvePerson(PEOPLE, "Ali");
     expect(result.match).toBeUndefined();
     expect(result.candidates.map((c) => c.id)).toEqual(["person-1", "person-3"]);
   });
 
   it("finds nobody for an unknown name", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     expect(resolvePerson(PEOPLE, "Zed").candidates).toEqual([]);
   });
 });
