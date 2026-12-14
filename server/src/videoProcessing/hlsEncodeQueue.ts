@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import type { TaskOrchestrator } from "../taskOrchestrator/taskOrchestrator.ts";
 import { getLogger } from "../observability/logger.ts";
 import { recordServerDiagnosticEvent } from "../observability/diagnosticsStore.ts";
-import { generateVariantHLS, getVariantSegmentPath } from "./generateMultibitrateHLS.ts";
+import { generateVariantHLS } from "./generateMultibitrateHLS.ts";
+import { getVariantSegmentPath } from "./hlsLayout.ts";
 import { claimVariantEncode, registerHlsProcess } from "./hlsSession.ts";
 import { segmentFileName } from "./hlsSegmentNames.ts";
 

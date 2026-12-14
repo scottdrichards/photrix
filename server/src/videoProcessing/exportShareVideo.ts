@@ -12,7 +12,7 @@ import {
   nextEncodeTier,
   selectEncodePipeline,
   type EncodeTier,
-} from "./generateMultibitrateHLS.ts";
+} from "./encodePipeline.ts";
 import { fileExists } from "../common/fileExists.ts";
 
 const log = getLogger("ShareVideo");

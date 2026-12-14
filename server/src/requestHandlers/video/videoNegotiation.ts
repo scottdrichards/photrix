@@ -7,7 +7,7 @@ import {
   getMultibitrateHLSDirectory,
   getVariantSegmentPath,
   multibitrateHLSInitialized,
-} from "../../videoProcessing/generateMultibitrateHLS.ts";
+} from "../../videoProcessing/hlsLayout.ts";
 import { HLS_SEGMENT_SECONDS } from "../../videoProcessing/buildHlsPlaylist.ts";
 import { existsSync } from "fs";
 import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
