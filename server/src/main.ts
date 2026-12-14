@@ -59,10 +59,8 @@ import { detectAccelerators } from "./accel/detectAccelerators.ts";
 import { registerBackgroundTasks } from "./backgroundTasks/registerBackgroundTasks.ts";
 import { setPlaybackLifecycleHooks } from "./videoProcessing/hlsSession.ts";
 import { resolveDetectedImageAnalysisEnv } from "./imageAnalysis/imageAnalysisRuntime.ts";
-import {
-  ensureImageConversionReady,
-  shutdownImageConversionWorkers,
-} from "./imageProcessing/convertImage.ts";
+import { ensureImageConversionReady } from "./imageProcessing/convertImage.ts";
+import { shutdownImageConversionWorkers } from "./imageProcessing/imageWorkerPool.ts";
 import { startMcpServer } from "./mcp/mcpServer.ts";
 import { renderPushImage } from "./requestHandlers/pushImageRequestHandler.ts";
 import {
