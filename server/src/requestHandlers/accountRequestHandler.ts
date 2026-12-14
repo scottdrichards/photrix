@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type http from "node:http";
 import {
   extractToken,
@@ -12,8 +11,9 @@ import {
   revokeApiToken,
   revokeOtherSessions,
   revokeSessionsForUser,
+  revokeSessionById,
   revokeShareLink,
-  revokeToken,
+  tokenId,
 } from "../auth/authService.ts";
 import {
   deletePasskey,
@@ -25,11 +25,6 @@ import { classifyIp, compareSessionsForList } from "../auth/ipLocation.ts";
 import { roughPlacesFor } from "../auth/ipGeolocation.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { readJsonRequest } from "../common/readBody.ts";
-
-// A stable, non-secret handle for a token so the browser can reference a session
-// or API token for revocation without ever holding the raw bearer value.
-const idOf = (token: string): string =>
-  createHash("sha256").update(token).digest("hex").slice(0, 16);
 
 type Resolved = { username: string; token: string };
 
@@ -88,7 +83,7 @@ export const accountRequestHandler = async (
     const keys = await listApiTokens(username);
     writeJson(res, 200, {
       keys: keys.map((k) => ({
-        id: idOf(k.token),
+        id: k.id,
         name: k.name,
         createdAt: k.createdAt,
         lastUsedAt: k.lastUsedAt,
@@ -104,7 +99,7 @@ export const accountRequestHandler = async (
       typeof body.name === "string" && body.name.trim() ? body.name.trim() : "MCP key";
     const { token: newToken, createdAt } = issueApiToken(username, name);
     // The raw token is returned exactly once, at creation.
-    writeJson(res, 200, { token: newToken, id: idOf(newToken), name, createdAt });
+    writeJson(res, 200, { token: newToken, id: tokenId(newToken), name, createdAt });
     return;
   }
 
@@ -115,8 +110,7 @@ export const accountRequestHandler = async (
       writeJson(res, 400, { error: "id required" });
       return;
     }
-    const match = (await listApiTokens(username)).find((k) => idOf(k.token) === body.id);
-    if (!match || !(await revokeApiToken(username, match.token))) {
+    if (!(await revokeApiToken(username, body.id))) {
       writeJson(res, 404, { error: "Key not found" });
       return;
     }
@@ -170,6 +164,7 @@ export const accountRequestHandler = async (
 
   // --- Sessions ---
   if (pathname === "/api/account/sessions" && method === "GET") {
+    const currentId = tokenId(token);
     const sessions = listSessions(username).map((s) => ({ session: s, ...classifyIp(s.ip) }));
     // Rough place names for internet sessions only (feedback #152). Best effort:
     // waits a moment at most, and a failed lookup just leaves the place out.
@@ -179,10 +174,10 @@ export const accountRequestHandler = async (
     writeJson(res, 200, {
       sessions: sessions
         .map(({ session: s, ip, label }) => ({
-          id: idOf(s.token),
+          id: s.id,
           createdAt: s.createdAt,
           lastSeenAt: s.lastSeenAt,
-          current: s.token === token,
+          current: s.id === currentId,
           ip,
           location: label,
           place: (ip && places.get(ip)) ?? null,
@@ -199,12 +194,10 @@ export const accountRequestHandler = async (
       writeJson(res, 400, { error: "id required" });
       return;
     }
-    const match = listSessions(username).find((s) => idOf(s.token) === body.id);
-    if (!match) {
+    if (!(await revokeSessionById(username, body.id))) {
       writeJson(res, 404, { error: "Session not found" });
       return;
     }
-    await revokeToken(match.token);
     writeJson(res, 200, { ok: true });
     return;
   }

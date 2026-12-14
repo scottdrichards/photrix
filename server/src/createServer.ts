@@ -87,6 +87,16 @@ const userActivityFor = (method: string | undefined, pathname: string) => {
   return isAssetServe || isSlowPhotoEndpoint ? "cooldown" : "lease";
 };
 
+/**
+ * Fail closed: with sign-in off, only this machine can reach the library
+ * unless PHOTRIX_ALLOW_UNAUTHENTICATED says otherwise. Undefined means every
+ * interface, Node's default.
+ */
+export const listenHost = (): string | undefined => {
+  const { enabled, allowUnauthenticated } = config().auth;
+  return enabled || allowUnauthenticated ? undefined : "127.0.0.1";
+};
+
 export const createServer = (
   database: IndexDatabase,
   storagePath: string,
@@ -277,8 +287,15 @@ export const createServer = (
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 
   const { port } = config().server;
-  server.listen(port, () => {
-    log.info({ port }, "HTTP server listening");
+  const host = listenHost();
+  if (host) {
+    log.warn(
+      { host },
+      "Sign-in is off, so the server only listens on this machine. Set AUTH_PASSWORD or PHOTRIX_ACCOUNTS, or PHOTRIX_ALLOW_UNAUTHENTICATED=true.",
+    );
+  }
+  server.listen(port, host, () => {
+    log.info({ port, host: host ?? "all interfaces" }, "HTTP server listening");
   });
   return server;
 };
