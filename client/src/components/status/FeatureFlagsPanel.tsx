@@ -4,7 +4,7 @@ import {
   featureFlags,
   type FeatureFlagName,
   type FeatureFlagState,
-} from "@photrix/feature-flags";
+} from "@photrix/api-contract/feature-flags";
 import { useFeatureFlags } from "../../featureFlags/FeatureFlagsContext";
 import { attempt } from "../../result";
 import css from "./StatusModal.module.css";

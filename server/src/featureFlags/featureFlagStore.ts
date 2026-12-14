@@ -5,7 +5,7 @@ import {
   isFeatureFlagName,
   type FeatureFlagName,
   type FeatureFlagState,
-} from "@photrix/feature-flags";
+} from "@photrix/api-contract/feature-flags";
 
 const SETTING_PREFIX = "featureFlag.";
 const flagNames = Object.keys(featureFlags) as FeatureFlagName[];

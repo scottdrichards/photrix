@@ -17,7 +17,7 @@ share exports and the frames the face pass looks at.
 | `hlsSession.ts` | encode lifecycle: kill an idle encode, delete an idle tree, restart on a far seek |
 | `hlsSegmentWatcher.ts` | lets a segment request wait for the encoder to write it |
 | `videoUtils.ts` | thumbnail and scrub-frame extracts (tonemapped for HDR) |
-| `videoStoryboard.ts` | the scrub storyboard JPEG (layout in `shared/video-storyboard`) |
+| `videoStoryboard.ts` | the scrub storyboard JPEG (layout in `@photrix/api-contract/video-storyboard`) |
 | `exportShareVideo.ts` | the web-safe download offered by the share dialog |
 | `extractAnalysisFrames.ts` | picks the few frames `videoFaceAnalysis/` runs faces on |
 

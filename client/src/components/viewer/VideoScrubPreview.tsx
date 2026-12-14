@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import {
   planStoryboard,
   storyboardFrameAt,
-} from "@photrix/video-storyboard";
+} from "@photrix/api-contract/video-storyboard";
 import { buildFileUrl } from "../../api/photoItem";
 import css from "./VideoScrubPreview.module.css";
 
@@ -34,7 +34,7 @@ const formatTime = (seconds: number): string => {
  * hook. What every browser does report is `seeking` — fired for each step of
  * a drag, by mouse or finger — and `seeked` once the real frame is there.
  * The frames come from one storyboard sprite per video (server-built, laid
- * out by shared/video-storyboard), loaded when the video opens so the first
+ * out by @photrix/api-contract/video-storyboard), loaded when the video opens so the first
  * drag already has it.
  *
  * Feedback #174: the player seeks on its own while a video loads (hls.js

@@ -35,7 +35,7 @@ Review these when implicated (paths relative to the repo root).
 | `server/src/common/`, `fileHandling/`, `accel/`, `python/` | shared helpers, file/EXIF helpers, accelerator probe, Python interpreter resolution |
 | `server/python/` | the long-lived Python workers (image analysis, Whisper, CLAP) and their requirements |
 | `client/src/` | the React app; see its README |
-| `shared/` | workspace packages both sides import as `@photrix/*`: `api-contract` (response types), `filter-contract`, `feature-flags`, `hls-segment-headers`, `video-storyboard` |
+| `shared/` | workspace packages both sides import as `@photrix/*`: `api-contract` (response types, plus `/feature-flags`, `/hls-segment-headers` and `/video-storyboard`) and `filter-contract` |
 | `e2e/` | Playwright suite and the playback lab |
 
 Python lives in two places on purpose: `server/python/` holds the long-lived
