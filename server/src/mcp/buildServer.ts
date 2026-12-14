@@ -2,154 +2,27 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   viewUrl,
-  type FileItem,
   type FilterElement,
-  type PersonCluster,
   type PhotrixApi,
-  type SortParam,
 } from "./photrixApi.ts";
-
-const relativePathOf = (item: { folder: string; fileName: string }): string =>
-  `${item.folder}${item.fileName}`;
-
-// Metadata fields we ask Photrix to return for file queries. `folder`/`fileName`
-// always come back as the identity; these enrich the result for the agent.
-const FILE_METADATA = [
-  "mimeType",
-  "dateTaken",
-  "rating",
-  "cameraMake",
-  "cameraModel",
-  "locationLatitude",
-  "locationLongitude",
-  "dimensionWidth",
-  "dimensionHeight",
-];
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const asMs = (value: number | string | null | undefined): number | null => {
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? null : parsed;
-  }
-  return null;
-};
-
-const VIDEO_EXTENSION = /\.(mp4|mov|m4v|avi|mkv|webm|mts|m2ts|3gp|wmv|mpg|mpeg)$/i;
-const isVideoPath = (path: string): boolean => VIDEO_EXTENSION.test(path);
-
-const formatFileLine = (item: FileItem): string => {
-  const path = relativePathOf(item);
-  const bits: string[] = [];
-  if (item.mimeType?.startsWith("video/") || isVideoPath(path)) bits.push("video");
-  const ms = asMs(item.dateTaken);
-  if (ms !== null) bits.push(new Date(ms).toISOString().slice(0, 10));
-  if (typeof item.rating === "number" && item.rating > 0) {
-    bits.push(`${"★".repeat(item.rating)}`);
-  }
-  if (item.cameraMake || item.cameraModel) {
-    bits.push([item.cameraMake, item.cameraModel].filter(Boolean).join(" "));
-  }
-  const meta = bits.length ? ` — ${bits.join(" · ")}` : "";
-  return `- ${path}${meta}\n  view: ${viewUrl(path)}`;
-};
-
-const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
-const errorResult = (message: string) => ({
-  content: [{ type: "text" as const, text: message }],
-  isError: true,
-});
-const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** "Showing 21–40 of 373" plus a hint to fetch the next page when there is one. */
-const pageFooter = (total: number, page: number, pageSize: number, shown: number) => {
-  const first = (page - 1) * pageSize + 1;
-  const last = first + shown - 1;
-  const more = last < total ? ` Pass page: ${page + 1} for more.` : "";
-  return `Showing ${first}–${last} of ${total}.${more}`;
-};
-
-/**
- * A dateTaken range from ISO dates. A bare date ('2023-12-31') as the upper
- * bound covers that whole day.
- */
-const parseDateRange = (
-  dateFrom: string | undefined,
-  dateTo: string | undefined,
-): { range?: { min?: number; max?: number }; error?: string } => {
-  if (!dateFrom && !dateTo) return {};
-  const range: { min?: number; max?: number } = {};
-  if (dateFrom) {
-    const t = Date.parse(dateFrom);
-    if (Number.isNaN(t)) return { error: `Invalid dateFrom: ${dateFrom}` };
-    range.min = t;
-  }
-  if (dateTo) {
-    const t = Date.parse(dateTo);
-    if (Number.isNaN(t)) return { error: `Invalid dateTo: ${dateTo}` };
-    range.max = t + (dateTo.length <= 10 ? DAY_MS - 1 : 0);
-  }
-  return { range };
-};
-
-const andAll = (conditions: FilterElement[]): FilterElement | undefined =>
-  conditions.length === 0
-    ? undefined
-    : conditions.length === 1
-      ? conditions[0]
-      : { operation: "and", conditions };
-
-const SORTS = {
-  newest: "date:desc",
-  oldest: "date:asc",
-  best: "rating:desc",
-} as const satisfies Record<string, SortParam>;
-const sortSchema = z
-  .enum(["newest", "oldest", "best"])
-  .default("newest")
-  .describe("Order: newest or oldest first, or best (highest-rated first).");
-const pageSchema = z
-  .number()
-  .int()
-  .min(1)
-  .default(1)
-  .describe("Page of results, starting at 1. Each page holds `limit` items.");
-
-/** Photrix's standard heights; the server snaps any other value up to the next. */
-const IMAGE_HEIGHTS = { small: 320, medium: 640, large: 1080 } as const;
-
-const nameOf = (c: PersonCluster) => c.name?.trim() ?? "";
-const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-
-/**
- * Finds a named person from what an agent typed: the exact name, else a name
- * that starts with it ('Alice' for 'Alice Diane Richards'), else one containing
- * every word of it. More than one candidate is reported rather than guessed.
- */
-export const resolvePerson = (
-  clusters: PersonCluster[],
-  query: string,
-): { match?: PersonCluster; candidates: PersonCluster[] } => {
-  const q = normalize(query);
-  const named = clusters.filter((c) => nameOf(c));
-  const exact = named.filter((c) => normalize(nameOf(c)) === q);
-  if (exact.length) return { match: exact[0], candidates: exact };
-  const words = q.split(" ").filter(Boolean);
-  const tiers = [
-    named.filter((c) => normalize(nameOf(c)).startsWith(q)),
-    named.filter((c) => {
-      const parts = normalize(nameOf(c)).split(" ");
-      return words.every((w) => parts.some((p) => p.startsWith(w)));
-    }),
-  ];
-  for (const tier of tiers) {
-    if (tier.length === 1) return { match: tier[0], candidates: tier };
-    if (tier.length > 1) return { candidates: tier };
-  }
-  return { candidates: [] };
-};
+import {
+  FILE_METADATA,
+  isVideoPath,
+  formatFileLine,
+  textResult,
+  errorResult,
+  errorMessage,
+  pageFooter,
+  parseDateRange,
+  andAll,
+  SORTS,
+  sortSchema,
+  pageSchema,
+  IMAGE_HEIGHTS,
+  nameOf,
+  normalize,
+  resolvePerson,
+} from "./toolHelpers.ts";
 
 export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
   const {
