@@ -1,6 +1,7 @@
 import type http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { resolveLibraryPath } from "../common/resolveLibraryPath.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { decodeRequestPath } from "../common/decodeRequestPath.ts";
 import { getRequestAbortSignal } from "../common/requestAbort.ts";
@@ -41,11 +42,6 @@ const peopleFacesOrNone = async (database: IndexDatabase, subPath: string) => {
 type Options = {
   database: IndexDatabase;
   storageRoot: string;
-};
-
-const isPathInsideStorage = (storageRoot: string, targetPath: string): boolean => {
-  const relativeToStorage = path.relative(storageRoot, targetPath);
-  return !relativeToStorage.startsWith("..") && !path.isAbsolute(relativeToStorage);
 };
 
 /**
@@ -152,12 +148,12 @@ export const photoCaptionRequestHandler = async (
     writeJson(res, 400, { error: "Missing path parameter" });
     return;
   }
-  const subPath = decodeRequestPath(rawPath);
-  const normalizedPath = path.join(storageRoot, subPath);
-  if (!isPathInsideStorage(storageRoot, normalizedPath)) {
+  const resolved = await resolveLibraryPath(storageRoot, decodeRequestPath(rawPath));
+  if (!resolved) {
     writeJson(res, 403, { error: "Access denied" });
     return;
   }
+  const { absolutePath: normalizedPath, relativePath: subPath } = resolved;
 
   if (url.searchParams.get("kind") === "description") {
     await describePhoto(res, { database }, subPath, normalizedPath);

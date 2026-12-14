@@ -156,7 +156,7 @@ describe("photoCaptionRequestHandler, kind=description", () => {
       { delta: "on a beach." },
       { description: "A dog on a beach." },
     ]);
-    expect(database.setAiDescription).toHaveBeenCalledWith("/2024/a.jpg", "A dog on a beach.");
+    expect(database.setAiDescription).toHaveBeenCalledWith("2024/a.jpg", "A dog on a beach.");
   });
 
   it("sends a null description for a video", async () => {

@@ -1,7 +1,6 @@
 import * as http from "http";
 import type { Stats } from "fs";
 import { stat } from "fs/promises";
-import path from "path";
 import { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
 import { mimeTypeForFilename, NON_WEB_SAFE_IMAGE_MIME_TYPES } from "../../fileHandling/mimeTypes.ts";
 import {
@@ -17,6 +16,7 @@ import { microThumbnailPath } from "../../imageProcessing/microThumbnail.ts";
 import { parseToStandardHeight } from "../../common/standardHeights.ts";
 import type { TaskOrchestrator } from "../../taskOrchestrator/taskOrchestrator.ts";
 import { writeJson } from "../../common/writeJson.ts";
+import { resolveLibraryPath } from "../../common/resolveLibraryPath.ts";
 import { decodeRequestPath } from "../../common/decodeRequestPath.ts";
 import { queryHandler } from "./queryHandler.ts";
 import {
@@ -80,11 +80,6 @@ export const filesEndpointRequestHandler = async (
   }
 };
 
-const isPathInsideStorage = (storageRoot: string, targetPath: string) => {
-  const relativeToStorage = path.relative(storageRoot, targetPath);
-  return !relativeToStorage.startsWith("..") && !path.isAbsolute(relativeToStorage);
-};
-
 /**
  * Streams the cached image `produce` makes. An undecodable image is a 422; any
  * other failure returns false so the next handler gets a go.
@@ -144,14 +139,14 @@ const fileHandler = async (
     return writeJson(res, 400, { error: "Missing file path" });
   }
 
-  const normalizedPath = path.join(storageRoot, subPath);
-
-  if (!isPathInsideStorage(storageRoot, normalizedPath)) {
+  const resolved = await resolveLibraryPath(storageRoot, subPath);
+  if (!resolved) {
     return writeJson(res, 403, { error: "Access denied" });
   }
+  const { absolutePath: normalizedPath, relativePath } = resolved;
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(subPath, shareFilter);
+    const allowed = await database.fileMatchesFilter(relativePath, shareFilter);
     if (!allowed) {
       return writeJson(res, 403, { error: "Access denied" });
     }
