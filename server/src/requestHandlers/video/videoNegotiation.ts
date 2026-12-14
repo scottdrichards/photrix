@@ -14,6 +14,7 @@ import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
 import { mimeTypeForFilename } from "../../fileHandling/mimeTypes.ts";
 import { writeJson } from "../../common/writeJson.ts";
 import path from "path";
+import { resolveLibraryPath } from "../../common/resolveLibraryPath.ts";
 import { recordServerDiagnosticEvent } from "../../observability/diagnosticsStore.ts";
 import type { TaskOrchestrator } from "../../taskOrchestrator/taskOrchestrator.ts";
 import { getLogger } from "../../observability/logger.ts";
@@ -309,15 +310,14 @@ export const videoNegotiationRequestHandler = async (
     return writeJson(res, 400, { error: "Missing 'path' query parameter" });
   }
 
-  const normalizedPath = path.join(storageRoot, videoPath);
-  const relativeToStorage = path.relative(storageRoot, normalizedPath);
-  if (relativeToStorage.startsWith("..") || path.isAbsolute(relativeToStorage)) {
+  const resolved = await resolveLibraryPath(storageRoot, videoPath);
+  if (!resolved) {
     return writeJson(res, 403, { error: "Access denied" });
   }
 
   if (shareFilter) {
     const allowed = await database.fileMatchesFilter(
-      videoPath,
+      resolved.relativePath,
       shareFilter,
     );
     if (!allowed) {
