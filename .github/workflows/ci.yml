@@ -27,6 +27,9 @@ jobs:
       - name: Public-repo guard (no private addresses in added lines)
         if: github.event_name == 'pull_request'
         run: node scripts/check-public-repo.mjs "origin/${{ github.base_ref }}"
+      # Fails on any high or critical advisory in a production dependency.
+      - name: Dependency audit (production, high and critical)
+        run: bun audit --prod --audit-level=high
       - run: bun run typecheck
       - run: bun run lint
       - name: Server unit tests
