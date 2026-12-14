@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { SearchSource, SearchSourceStatus } from "../../api";
 import { FilterProvider, useFilter } from "../filter/FilterContext";
-import { SearchStatusIcon, isParseTrouble, type QueryParseStatus } from "./SearchStatus";
+import { SearchStatusIcon } from "./SearchStatus";
+import { isParseTrouble, type QueryParseStatus } from "./searchStatusRows";
 import { IDLE_SEARCH_ACTIVITY, publishSearchActivity, type SearchActivity } from "./searchActivity";
 import { readDefaultSearchSources } from "./searchSourcePreferences";
 

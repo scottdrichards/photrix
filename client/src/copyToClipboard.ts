@@ -14,9 +14,12 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
   el.value = text;
   el.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0";
   document.body.appendChild(el);
-  el.focus();
-  el.select();
-  const ok = document.execCommand("copy");
-  document.body.removeChild(el);
-  return ok;
+  try {
+    el.focus();
+    el.select();
+    return document.execCommand("copy");
+  } finally {
+    // Removed even when execCommand throws, so the URL never lingers in the page.
+    el.remove();
+  }
 };

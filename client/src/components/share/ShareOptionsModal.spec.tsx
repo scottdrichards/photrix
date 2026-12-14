@@ -340,8 +340,9 @@ describe("ShareOptionsModal", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Share link" }));
 
-      expect(await screen.findByDisplayValue(/tok123/)).toBeInTheDocument();
-      expect(screen.getByText(/Only these 12 photos/)).toBeInTheDocument();
+      // Wait for the link panel itself, not just any field holding the URL.
+      expect(await screen.findByText(/Only these 12 photos/)).toBeInTheDocument();
+      expect(screen.getByDisplayValue(/tok123/)).toBeInTheDocument();
       expect(shareMock).not.toHaveBeenCalled();
       const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
       expect(url).toBe("/api/auth/share-selection");
