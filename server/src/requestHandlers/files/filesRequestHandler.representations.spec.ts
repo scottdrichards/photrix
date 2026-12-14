@@ -300,6 +300,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: false,
@@ -387,6 +389,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
@@ -452,6 +456,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
@@ -517,6 +523,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: false,
@@ -565,6 +573,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
@@ -620,6 +630,8 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,

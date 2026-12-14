@@ -10,7 +10,7 @@ import {
   getVariantPlaylistPath,
   getVariantSegmentPath,
   prepareMultibitrateHLSStructure,
-} from "./generateMultibitrateHLS.ts";
+} from "./hlsLayout.ts";
 import { getCachedVideoDuration, getCachedVideoSourceProfile } from "./getVideoMetadata.ts";
 import { getGpuAcceleration } from "./gpuAcceleration.ts";
 import { ensureVariantEncoding, type EncodeTarget } from "./hlsEncodeQueue.ts";
