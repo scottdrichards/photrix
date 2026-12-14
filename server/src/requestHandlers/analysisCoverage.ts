@@ -1,4 +1,4 @@
-import type { AnalysisCoverage } from "@photrix/filter-contract";
+import type { AnalysisCoverage } from "@photrix/api-contract";
 import type { AnalysisStore } from "../indexDatabase/analysisStore.ts";
 
 /**
