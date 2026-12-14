@@ -47,7 +47,11 @@ export const pushRequestHandler = async (
     return;
   }
 
-  const body = await readJsonRequest<SubscriptionBody>(req, res, { ifEmpty: {} });
+  // A browser PushSubscription is a few hundred bytes.
+  const body = await readJsonRequest<SubscriptionBody>(req, res, {
+    ifEmpty: {},
+    maxBytes: 8 * 1024,
+  });
   if (!body) return;
   const { endpoint, keys: { p256dh, auth } = {} } = body;
   if (typeof endpoint !== "string") {

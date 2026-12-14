@@ -66,7 +66,10 @@ export const feedbackRequestHandler = async (
   // submission came through one, so triage can be appropriately skeptical of
   // it without having to trust free-text content alone.
   if (req.method === "POST" && !idParam) {
-    const body = await readJsonRequest<{ text?: unknown; clientSessionId?: unknown }>(req, res);
+    // Text is kept to 2000 characters; the body cap leaves room for escaping.
+    const body = await readJsonRequest<{ text?: unknown; clientSessionId?: unknown }>(req, res, {
+      maxBytes: 32 * 1024,
+    });
     if (!body) return;
 
     if (typeof body.text !== "string" || body.text.trim().length === 0) {
@@ -81,6 +84,7 @@ export const feedbackRequestHandler = async (
     const diagnostics =
       !options.markExternal &&
       typeof body.clientSessionId === "string" &&
+      body.clientSessionId.length <= 200 &&
       options.buildDiagnosticsReport
         ? JSON.stringify(await options.buildDiagnosticsReport(body.clientSessionId))
         : null;
@@ -98,7 +102,9 @@ export const feedbackRequestHandler = async (
       return;
     }
 
-    const body = await readJsonRequest<{ action?: unknown; claimedBy?: unknown }>(req, res);
+    const body = await readJsonRequest<{ action?: unknown; claimedBy?: unknown }>(req, res, {
+      maxBytes: 4 * 1024,
+    });
     if (!body) return;
 
     const now = Date.now();

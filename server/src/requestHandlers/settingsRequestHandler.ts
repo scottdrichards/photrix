@@ -3,6 +3,7 @@ import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import type { QueryOptions } from "../indexDatabase/indexDatabase.type.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { readJsonRequest } from "../common/readBody.ts";
+import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts";
 
 /**
  * Single-user app settings (feedback #95). Currently just the default
@@ -25,9 +26,23 @@ export const settingsRequestHandler = async (
   }
 
   if (url.pathname === "/api/settings/default-exclusion" && req.method === "POST") {
-    const body = await readJsonRequest<unknown>(req, res, { ifEmpty: {} });
+    const body = await readJsonRequest<unknown>(req, res, {
+      ifEmpty: {},
+      maxBytes: 64 * 1024,
+    });
     if (!body) return;
     const filter = (body as { filter?: QueryOptions["filter"] | null }).filter ?? null;
+    // Every gallery query applies this filter, so one that can't compile would
+    // break them all. Refuse it here, where the reason can be shown.
+    if (filter !== null) {
+      try {
+        filterToSQL(filter);
+      } catch (error) {
+        if (!(error instanceof FilterCompileError)) throw error;
+        writeJson(res, 400, { error: `Invalid filter: ${error.message}` });
+        return;
+      }
+    }
     await database.maintenance.setDefaultExclusionFilter(filter);
     writeJson(res, 200, { ok: true });
     return;
