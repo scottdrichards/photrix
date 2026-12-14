@@ -38,6 +38,7 @@ are declared in `indexDatabase/tables.ts`.
 | File | What it owns |
 | --- | --- |
 | `faceStore.ts` | `database.faces`: face rows, embeddings, attributes, video faces |
+| `fileFacesQueries.ts` | read-only: one file's faces for the viewer overlay, video appearances, a person's preview faces |
 | `faceClusterEngine.ts` | the in-memory cluster index (centroids, caps, anchors) and its writes to `faceClusters` |
 | `faceClusterStore.ts` | `database.faceClusters`: a facade forwarding to the five stores below |
 | `faceClusterLayout.ts` | the People-tab 3D layout, merge suggestions, and the caches every write invalidates |
