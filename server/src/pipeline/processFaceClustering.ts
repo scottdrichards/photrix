@@ -1,6 +1,6 @@
 import { getLogger } from "../observability/logger.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 
 const log = getLogger("processFaceClustering");

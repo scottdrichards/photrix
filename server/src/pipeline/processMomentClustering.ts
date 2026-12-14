@@ -3,7 +3,7 @@ import { getLogger } from "../observability/logger.ts";
 import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
 import { computeSharpnessScore } from "../imageProcessing/sharpness.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import {
   MOMENT_WINDOW_MS,
