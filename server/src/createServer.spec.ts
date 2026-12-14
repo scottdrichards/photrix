@@ -354,3 +354,23 @@ describe("createServer", () => {
     });
   });
 });
+
+describe("listenHost", () => {
+  afterEach(() => {
+    overrideConfig({ AUTH_PASSWORD: undefined, PHOTRIX_ALLOW_UNAUTHENTICATED: undefined });
+  });
+
+  it("keeps an open server on this machine unless told otherwise", async () => {
+    const { listenHost } = await import("./createServer.ts");
+    overrideConfig({ AUTH_PASSWORD: undefined });
+    expect(listenHost()).toBe("127.0.0.1");
+    overrideConfig({ PHOTRIX_ALLOW_UNAUTHENTICATED: "true" });
+    expect(listenHost()).toBeUndefined();
+  });
+
+  it("listens everywhere once sign-in is on", async () => {
+    const { listenHost } = await import("./createServer.ts");
+    overrideConfig({ AUTH_PASSWORD: "test-password" });
+    expect(listenHost()).toBeUndefined();
+  });
+});

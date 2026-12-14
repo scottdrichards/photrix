@@ -188,7 +188,7 @@ describe("accountRequestHandler", () => {
 
     await authService.revokeToken(carolToken);
     await authService.revokeToken(malloryToken);
-    await authService.revokeApiToken("carol", carolKey.token);
+    await authService.revokeApiToken("carol", carolKeyId);
   });
 
   it("lists sessions with a current marker and signs out everywhere", async () => {

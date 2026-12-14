@@ -79,8 +79,9 @@ const canonicalUsername = (username: string): string => username.toLowerCase();
 export const sessionExpiryMs = (): number => config().auth.sessionExpiryDays * 24 * 60 * 60 * 1000;
 
 // In-memory session store — seeded from DB on startup, kept in sync on writes.
+// Keyed by storedKey(token), never the raw token: see storedKey.
 const tokens = new Map<string, TokenData>();
-// Long-lived personal API tokens ("MCP keys"), same seed-from-DB pattern.
+// Long-lived personal API tokens ("MCP keys"), same seed-from-DB pattern and keys.
 const apiTokens = new Map<string, ApiTokenData>();
 const revokedShareTokens = new Set<string>();
 const SHARE_TOKEN_PREFIX = "photrix-share-v1";
@@ -124,6 +125,22 @@ const normalizeStoredUsernames = async (database: AsyncSqlite): Promise<void> =>
   }
 };
 
+// Earlier versions stored raw tokens. Replace each with its digest; rows that
+// are already digests are left alone, so this is a no-op after the first run.
+const hashStoredTokens = async (database: AsyncSqlite): Promise<void> => {
+  for (const table of ["auth_sessions", "api_tokens"] as const) {
+    const rows = await database.all<{ token: string }>(
+      `SELECT token FROM ${table} WHERE token NOT LIKE '${STORED_PREFIX}%'`,
+    );
+    for (const { token } of rows) {
+      await database.run(`UPDATE ${table} SET token = ? WHERE token = ?`, [
+        storedKey(token),
+        token,
+      ]);
+    }
+  }
+};
+
 export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
   // Fail at startup, not on the first share link, and hash the account
   // passwords now rather than on the first login.
@@ -131,6 +148,7 @@ export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
   getAccounts();
   db = database;
   await normalizeStoredUsernames(database);
+  await hashStoredTokens(database);
   const cutoff = Date.now() - sessionExpiryMs();
   // Hard-delete expired sessions so the DB doesn't grow unboundedly.
   await db.run("DELETE FROM auth_sessions WHERE lastSeenAt < ?", [cutoff]);
@@ -223,6 +241,18 @@ const isStatelessShareToken = (token: string): boolean =>
 const tokenDigest = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 
+// Sessions and API keys are stored as a digest, so a copy of the database (a
+// backup, a NAS snapshot) holds nothing that signs in. The tokens are 256-bit
+// random values, so a plain SHA-256 is enough. The prefix marks a row as
+// already hashed, which is what lets the startup migration run every time.
+const STORED_PREFIX = "sha256:";
+const storedKey = (token: string): string => STORED_PREFIX + tokenDigest(token);
+
+/** A short, stable public id for a session or API key: safe to list and to revoke by. */
+export const tokenId = (token: string): string => tokenDigest(token).slice(0, 16);
+const idOfStoredKey = (key: string): string =>
+  key.slice(STORED_PREFIX.length, STORED_PREFIX.length + 16);
+
 const decodeShareScopePayload = (token: string): ShareScope<unknown> | null => {
   if (!isStatelessShareToken(token) || revokedShareTokens.has(tokenDigest(token))) {
     return null;
@@ -257,10 +287,11 @@ export const issueToken = (username = "_test_", ip: string | null = null): strin
   username = canonicalUsername(username);
   const token = randomBytes(32).toString("hex");
   const createdAt = Date.now();
-  tokens.set(token, { createdAt, username, ip, lastSeenAt: createdAt });
+  const key = storedKey(token);
+  tokens.set(key, { createdAt, username, ip, lastSeenAt: createdAt });
   db?.run(
     "INSERT INTO auth_sessions (token, username, createdAt, ip, lastSeenAt) VALUES (?, ?, ?, ?, ?)",
-    [token, username, createdAt, ip, createdAt],
+    [key, username, createdAt, ip, createdAt],
   ).catch(logFailure(log, "Could not persist a new session; it will end at the next restart"));
   return token;
 };
@@ -353,12 +384,12 @@ export const validateCredentials = async (
 const API_TOKEN_TOUCH_INTERVAL_MS = 60_000;
 const apiTokenLastTouched = new Map<string, number>();
 
-const touchApiToken = (token: string): void => {
+const touchApiToken = (key: string): void => {
   const now = Date.now();
-  const last = apiTokenLastTouched.get(token) ?? 0;
+  const last = apiTokenLastTouched.get(key) ?? 0;
   if (now - last < API_TOKEN_TOUCH_INTERVAL_MS) return;
-  apiTokenLastTouched.set(token, now);
-  db?.runBookkeeping("UPDATE api_tokens SET lastUsedAt = ? WHERE token = ?", [now, token]).catch(
+  apiTokenLastTouched.set(key, now);
+  db?.runBookkeeping("UPDATE api_tokens SET lastUsedAt = ? WHERE token = ?", [now, key]).catch(
     logFailure(log, "Could not record API token use"),
   );
 };
@@ -369,37 +400,38 @@ const touchApiToken = (token: string): void => {
 const SESSION_TOUCH_INTERVAL_MS = 60_000;
 const sessionLastTouched = new Map<string, number>();
 
-const touchSession = (token: string): void => {
-  const data = tokens.get(token);
+const touchSession = (key: string): void => {
+  const data = tokens.get(key);
   if (!data) return;
   const now = Date.now();
-  const last = sessionLastTouched.get(token) ?? 0;
+  const last = sessionLastTouched.get(key) ?? 0;
   if (now - last < SESSION_TOUCH_INTERVAL_MS) return;
-  sessionLastTouched.set(token, now);
+  sessionLastTouched.set(key, now);
   data.lastSeenAt = now;
-  db?.runBookkeeping("UPDATE auth_sessions SET lastSeenAt = ? WHERE token = ?", [now, token]).catch(
+  db?.runBookkeeping("UPDATE auth_sessions SET lastSeenAt = ? WHERE token = ?", [now, key]).catch(
     logFailure(log, "Could not record session activity"),
   );
 };
 
 export const validateToken = (token: string): boolean => {
-  const session = tokens.get(token);
+  const key = storedKey(token);
+  const session = tokens.get(key);
   if (session) {
     if (Date.now() - session.lastSeenAt > sessionExpiryMs()) {
       // Expired — evict eagerly so the Map doesn't grow with dead entries. The
       // row needs no care: startup deletes expired rows before loading.
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
-      db?.run("DELETE FROM auth_sessions WHERE token = ?", [token]).catch(
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
+      db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]).catch(
         logFailure(log, "Could not delete an expired session"),
       );
       return false;
     }
-    touchSession(token);
+    touchSession(key);
     return true;
   }
-  if (apiTokens.has(token)) {
-    touchApiToken(token);
+  if (apiTokens.has(key)) {
+    touchApiToken(key);
     return true;
   }
   return getShareScope(token) !== null;
@@ -409,24 +441,26 @@ export const validateToken = (token: string): boolean => {
 // share tokens deliberately do not resolve, so account-management endpoints
 // require a real logged-in session.
 export const getSessionUsername = (token: string): string | null =>
-  tokens.get(token)?.username ?? null;
+  tokens.get(storedKey(token))?.username ?? null;
 
 /** Whether a login session still exists and hasn't expired. Unlike validateToken, doesn't extend it. */
 export const isSessionActive = (token: string): boolean => {
-  const session = tokens.get(token);
+  const session = tokens.get(storedKey(token));
   return session !== undefined && Date.now() - session.lastSeenAt <= sessionExpiryMs();
 };
 
 // Resolves the account that owns a session OR an API key. Share tokens carry no
 // owner. Used where a credential acts for its owner (minting share links) but
 // must not reach account management, which stays session-only.
-export const getTokenOwner = (token: string): string | null =>
-  tokens.get(token)?.username ?? apiTokens.get(token)?.username ?? null;
+export const getTokenOwner = (token: string): string | null => {
+  const key = storedKey(token);
+  return tokens.get(key)?.username ?? apiTokens.get(key)?.username ?? null;
+};
 
 // --- API tokens ("MCP keys") ---
 
 type ApiTokenInfo = {
-  token: string;
+  id: string;
   name: string;
   createdAt: number;
   lastUsedAt: number | null;
@@ -438,25 +472,27 @@ export const issueApiToken = (
 ): { token: string; createdAt: number } => {
   const token = `${API_TOKEN_PREFIX}.${randomBytes(32).toString("hex")}`;
   const createdAt = Date.now();
-  apiTokens.set(token, { createdAt, username, name });
+  const key = storedKey(token);
+  apiTokens.set(key, { createdAt, username, name });
   db?.run(
     "INSERT INTO api_tokens (token, username, name, createdAt, lastUsedAt) VALUES (?, ?, ?, ?, ?)",
-    [token, username, name, createdAt, null],
+    [key, username, name, createdAt, null],
   ).catch(logFailure(log, "Could not persist a new API token; it will stop working at the next restart"));
   return { token, createdAt };
 };
 
 export const listApiTokens = async (username: string): Promise<ApiTokenInfo[]> => {
   if (db) {
-    return db.all<ApiTokenInfo>(
+    const rows = await db.all<Omit<ApiTokenInfo, "id"> & { token: string }>(
       "SELECT token, name, createdAt, lastUsedAt FROM api_tokens WHERE username = ? ORDER BY createdAt DESC",
       [username],
     );
+    return rows.map(({ token, ...rest }) => ({ id: idOfStoredKey(token), ...rest }));
   }
   return [...apiTokens.entries()]
     .filter(([, data]) => data.username === username)
-    .map(([token, data]) => ({
-      token,
+    .map(([key, data]) => ({
+      id: idOfStoredKey(key),
       name: data.name,
       createdAt: data.createdAt,
       lastUsedAt: null as number | null,
@@ -464,14 +500,24 @@ export const listApiTokens = async (username: string): Promise<ApiTokenInfo[]> =
     .sort((a, b) => b.createdAt - a.createdAt);
 };
 
-export const revokeApiToken = async (username: string, token: string): Promise<boolean> => {
-  const data = apiTokens.get(token);
-  if (!data || data.username !== username) return false;
-  await db?.run("DELETE FROM api_tokens WHERE token = ?", [token]);
-  apiTokens.delete(token);
-  apiTokenLastTouched.delete(token);
+/** Revokes one of the user's API keys by its id (see tokenId). */
+export const revokeApiToken = async (username: string, id: string): Promise<boolean> => {
+  const key = findStoredKey(apiTokens, username, id);
+  if (!key) return false;
+  await db?.run("DELETE FROM api_tokens WHERE token = ?", [key]);
+  apiTokens.delete(key);
+  apiTokenLastTouched.delete(key);
   return true;
 };
+
+const findStoredKey = (
+  store: Map<string, { username: string }>,
+  username: string,
+  id: string,
+): string | undefined =>
+  [...store.entries()].find(
+    ([key, data]) => data.username === username && idOfStoredKey(key) === id,
+  )?.[0];
 
 // --- Share-link tracking ---
 
@@ -553,7 +599,7 @@ export const revokeAllShareLinksForUser = async (username: string): Promise<numb
 // --- Sessions ---
 
 type SessionInfo = {
-  token: string;
+  id: string;
   createdAt: number;
   ip: string | null;
   lastSeenAt: number;
@@ -562,8 +608,8 @@ type SessionInfo = {
 export const listSessions = (username: string): SessionInfo[] =>
   [...tokens.entries()]
     .filter(([, data]) => data.username === username)
-    .map(([token, data]) => ({
-      token,
+    .map(([key, data]) => ({
+      id: idOfStoredKey(key),
       createdAt: data.createdAt,
       ip: data.ip,
       lastSeenAt: data.lastSeenAt,
@@ -572,34 +618,46 @@ export const listSessions = (username: string): SessionInfo[] =>
 
 export const revokeSessionsForUser = async (username: string): Promise<void> => {
   await db?.run("DELETE FROM auth_sessions WHERE username = ?", [username]);
-  for (const [token, data] of tokens) {
+  for (const [key, data] of tokens) {
     if (data.username === username) {
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
     }
   }
+};
+
+/** Signs out one of the user's sessions by its id (see tokenId). */
+export const revokeSessionById = async (username: string, id: string): Promise<boolean> => {
+  const key = findStoredKey(tokens, username, id);
+  if (!key) return false;
+  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]);
+  tokens.delete(key);
+  sessionLastTouched.delete(key);
+  return true;
 };
 
 // Revokes every session for a user except the one making the request — lets a
 // user with a pile of old logins (different devices, cleared browser storage,
 // etc.) clean up in one action without also signing themselves out.
 export const revokeOtherSessions = async (username: string, keepToken: string): Promise<void> => {
+  const keepKey = storedKey(keepToken);
   await db?.run("DELETE FROM auth_sessions WHERE username = ? AND token != ?", [
     username,
-    keepToken,
+    keepKey,
   ]);
-  for (const [token, data] of tokens) {
-    if (data.username === username && token !== keepToken) {
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
+  for (const [key, data] of tokens) {
+    if (data.username === username && key !== keepKey) {
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
     }
   }
 };
 
 export const revokeToken = async (token: string): Promise<void> => {
-  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [token]);
-  tokens.delete(token);
-  sessionLastTouched.delete(token);
+  const key = storedKey(token);
+  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]);
+  tokens.delete(key);
+  sessionLastTouched.delete(key);
   // Held in memory only: a share token revoked here is live again after a
   // restart. (Share links are revoked durably through revokeShareLink.)
   if (isShareToken(token)) {

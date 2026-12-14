@@ -116,6 +116,25 @@ describe("loadConfig", () => {
     expect(issuesOf({ MEDIA_ROOT: "./exampleFolder" }, "server")).toEqual([]);
   });
 
+  it("won't serve a public URL with sign-in off unless told to", () => {
+    const base = { MEDIA_ROOT: "./exampleFolder", PHOTRIX_PUBLIC_URL: "https://photos.example.com" };
+    expect(issuesOf(base, "server")).toEqual([
+      "PHOTRIX_PUBLIC_URL is set but sign-in is off: set AUTH_PASSWORD or PHOTRIX_ACCOUNTS, or PHOTRIX_ALLOW_UNAUTHENTICATED=true to serve the library to anyone",
+    ]);
+    expect(issuesOf({ ...base, PHOTRIX_ALLOW_UNAUTHENTICATED: "true" }, "server")).toEqual([]);
+    expect(
+      issuesOf(
+        {
+          ...base,
+          AUTH_PASSWORD: "pw",
+          PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+        },
+        "server",
+      ),
+    ).toEqual([]);
+    expect(issuesOf(base, "mcp")).toEqual([]);
+  });
+
   it("strips trailing slashes from URLs and rejects relative ones", () => {
     expect(
       loadConfig({ PHOTRIX_PUBLIC_URL: "https://photos.example.com//" }).mcp.publicUrl,
