@@ -6,12 +6,18 @@ const exclusion = { operation: "and", conditions: [{ personId: { $eq: "3" } }] }
 
 const setup = (stored: unknown = null) => {
   const database = {
-    getDefaultExclusionFilter: jest.fn(async () => stored),
-    setDefaultExclusionFilter: jest.fn(async () => undefined),
+    maintenance: {
+      getDefaultExclusionFilter: jest.fn(async () => stored),
+      setDefaultExclusionFilter: jest.fn(async () => undefined),
+    },
   };
   const call = async (method: string, url: string, body?: unknown) => {
     const recorded = recordResponse();
-    await settingsRequestHandler(fakeRequest(method, url, body), recorded.res, database as never);
+    await settingsRequestHandler(
+      fakeRequest(method, url, body),
+      recorded.res,
+      database as never,
+    );
     return recorded;
   };
   return { call, database };
@@ -32,7 +38,9 @@ describe("settingsRequestHandler", () => {
     const response = await call("POST", route, { filter: exclusion });
     expect(response.status()).toBe(200);
     expect(response.json()).toEqual({ ok: true });
-    expect(database.setDefaultExclusionFilter).toHaveBeenCalledWith(exclusion);
+    expect(database.maintenance.setDefaultExclusionFilter).toHaveBeenCalledWith(
+      exclusion,
+    );
   });
 
   it.each([
@@ -42,14 +50,14 @@ describe("settingsRequestHandler", () => {
   ])("clears it for %s", async (_label, body) => {
     const { call, database } = setup(exclusion);
     expect((await call("POST", route, body)).status()).toBe(200);
-    expect(database.setDefaultExclusionFilter).toHaveBeenCalledWith(null);
+    expect(database.maintenance.setDefaultExclusionFilter).toHaveBeenCalledWith(null);
   });
 
   it("answers a body that isn't JSON with 400 and stores nothing", async () => {
     const { call, database } = setup();
     const response = await call("POST", route, "{filter:");
     expect(response.status()).toBe(400);
-    expect(database.setDefaultExclusionFilter).not.toHaveBeenCalled();
+    expect(database.maintenance.setDefaultExclusionFilter).not.toHaveBeenCalled();
   });
 
   it.each([

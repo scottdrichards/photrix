@@ -150,8 +150,10 @@ describe("processThumbnailBackfill", () => {
     let calls = 0;
     const database = {
       storagePath: join(tempRoot, "library"),
-      getThumbnailBackfillCandidates: async () =>
-        lists[Math.min(calls++, lists.length - 1)],
+      tasks: {
+        getThumbnailBackfillCandidates: async () =>
+          lists[Math.min(calls++, lists.length - 1)],
+      },
     } as unknown as import("../indexDatabase/indexDatabase.ts").IndexDatabase;
     return { database, calls: () => calls };
   };

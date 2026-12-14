@@ -25,7 +25,7 @@ describe("fileSystemScanFolder: media root unavailable", () => {
       db = new IndexDatabase(rootDir, await openIndexSqlite());
       await db.init();
       await fileSystemScanFolder(db).onComplete();
-      expect(await db.countAllEntries()).toBe(1);
+      expect(await db.stats.countAllEntries()).toBe(1);
       expect(db.mediaRootUnavailable).toBe(false);
 
       // Simulate the media root going away entirely (e.g. an unmounted CIFS
@@ -35,8 +35,8 @@ describe("fileSystemScanFolder: media root unavailable", () => {
       await fileSystemScanFolder(db).onComplete();
 
       expect(db.mediaRootUnavailable).toBe(true);
-      expect(await db.countAllEntries()).toBe(1);
-      expect(await db.getFileRecord("keep.jpg")).toBeDefined();
+      expect(await db.stats.countAllEntries()).toBe(1);
+      expect(await db.files.getFileRecord("keep.jpg")).toBeDefined();
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true }).catch(() => {});
@@ -55,7 +55,7 @@ describe("fileSystemScanFolder: media root unavailable", () => {
       db = new IndexDatabase(rootDir, await openIndexSqlite());
       await db.init();
       await fileSystemScanFolder(db).onComplete();
-      expect(await db.countAllEntries()).toBe(1);
+      expect(await db.stats.countAllEntries()).toBe(1);
 
       // Simulate an interim/empty mount: the directory exists (mountpoint
       // present) but is empty because nothing is actually mounted there.
@@ -64,8 +64,8 @@ describe("fileSystemScanFolder: media root unavailable", () => {
       await fileSystemScanFolder(db).onComplete();
 
       expect(db.mediaRootUnavailable).toBe(true);
-      expect(await db.countAllEntries()).toBe(1);
-      expect(await db.getFileRecord("keep.jpg")).toBeDefined();
+      expect(await db.stats.countAllEntries()).toBe(1);
+      expect(await db.files.getFileRecord("keep.jpg")).toBeDefined();
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true }).catch(() => {});
@@ -85,23 +85,23 @@ describe("fileSystemScanFolder: media root unavailable", () => {
       db = new IndexDatabase(rootDir, await openIndexSqlite());
       await db.init();
       await fileSystemScanFolder(db).onComplete();
-      expect(await db.countAllEntries()).toBe(2);
+      expect(await db.stats.countAllEntries()).toBe(2);
 
       // Go through an unavailable window.
       await fs.rm(path.join(rootDir, "keep.jpg"));
       await fs.rm(path.join(rootDir, "gone.jpg"));
       await fileSystemScanFolder(db).onComplete();
       expect(db.mediaRootUnavailable).toBe(true);
-      expect(await db.countAllEntries()).toBe(2);
+      expect(await db.stats.countAllEntries()).toBe(2);
 
       // Root becomes available again, with one real deletion this time.
       await fs.writeFile(path.join(rootDir, "keep.jpg"), "k");
       await fileSystemScanFolder(db).onComplete();
 
       expect(db.mediaRootUnavailable).toBe(false);
-      expect(await db.countAllEntries()).toBe(1);
-      expect(await db.getFileRecord("keep.jpg")).toBeDefined();
-      expect(await db.getFileRecord("gone.jpg")).toBeUndefined();
+      expect(await db.stats.countAllEntries()).toBe(1);
+      expect(await db.files.getFileRecord("keep.jpg")).toBeDefined();
+      expect(await db.files.getFileRecord("gone.jpg")).toBeUndefined();
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true }).catch(() => {});

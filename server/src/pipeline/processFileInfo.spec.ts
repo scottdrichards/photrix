@@ -22,28 +22,34 @@ describe("processFileInfoMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-file-info-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 0,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [{ relativePath: "a.jpg", sizeInBytes: undefined }];
-        }
-        return [];
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 0,
+          missingThumbnails: 0,
+        }),
       },
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
+      tasks: {
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [{ relativePath: "a.jpg", sizeInBytes: undefined }];
+          }
+          return [];
+        },
       },
-      removeFile: async () => undefined,
+      files: {
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
+        },
+        removeFile: async () => undefined,
+      },
     } as unknown as IndexDatabase;
 
     const { processFileInfoMetadata } = await import("./processFileInfo.ts");
@@ -71,29 +77,35 @@ describe("processFileInfoMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-file-info-error-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 0,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [{ relativePath: "b.jpg", sizeInBytes: undefined }];
-        }
-        return [];
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 0,
+          missingThumbnails: 0,
+        }),
       },
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
+      tasks: {
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [{ relativePath: "b.jpg", sizeInBytes: undefined }];
+          }
+          return [];
+        },
       },
-      removeFile: async (relativePath: string) => {
-        removed.push(relativePath);
+      files: {
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
+        },
+        removeFile: async (relativePath: string) => {
+          removed.push(relativePath);
+        },
       },
     } as unknown as IndexDatabase;
 
@@ -120,29 +132,35 @@ describe("processFileInfoMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-file-info-enoent-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 0,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [{ relativePath: "c.jpg", sizeInBytes: undefined }];
-        }
-        return [];
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 0,
+          missingThumbnails: 0,
+        }),
       },
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
+      tasks: {
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [{ relativePath: "c.jpg", sizeInBytes: undefined }];
+          }
+          return [];
+        },
       },
-      removeFile: async (relativePath: string) => {
-        removed.push(relativePath);
+      files: {
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
+        },
+        removeFile: async (relativePath: string) => {
+          removed.push(relativePath);
+        },
       },
     } as unknown as IndexDatabase;
 
@@ -169,29 +187,35 @@ describe("processFileInfoMetadata", () => {
     let callCount = 0;
     const db = {
       storagePath: path.join(os.tmpdir(), "photrix-file-info-zero-size-test"),
-      getStatusCounts: () => ({
-        allEntries: 1,
-        imageEntries: 1,
-        videoEntries: 0,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 0,
-        missingThumbnails: 0,
-      }),
-      getFilesNeedingMetadataUpdate: () => {
-        callCount += 1;
-        if (callCount === 1) {
-          return [{ relativePath: "copying.jpg", sizeInBytes: undefined }];
-        }
-        return [];
+      stats: {
+        getStatusCounts: () => ({
+          allEntries: 1,
+          imageEntries: 1,
+          videoEntries: 0,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 0,
+          missingThumbnails: 0,
+        }),
       },
-      addOrUpdateFileData: async (
-        relativePath: string,
-        data: Record<string, unknown>,
-      ) => {
-        updates.push({ relativePath, data });
+      tasks: {
+        getFilesNeedingMetadataUpdate: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return [{ relativePath: "copying.jpg", sizeInBytes: undefined }];
+          }
+          return [];
+        },
       },
-      removeFile: async (relativePath: string) => {
-        removed.push(relativePath);
+      files: {
+        addOrUpdateFileData: async (
+          relativePath: string,
+          data: Record<string, unknown>,
+        ) => {
+          updates.push({ relativePath, data });
+        },
+        removeFile: async (relativePath: string) => {
+          removed.push(relativePath);
+        },
       },
     } as unknown as IndexDatabase;
 

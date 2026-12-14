@@ -29,12 +29,13 @@ describe("queryHandler", () => {
   it("returns date range aggregate response", async () => {
     const { res, getBody } = createMockResponse();
     const database = {
-      getDateRange: jest.fn(() => ({
-        minDate: new Date("2024-01-01T00:00:00.000Z"),
-        maxDate: new Date("2024-12-31T00:00:00.000Z"),
-      })),
-      // No standing exclusion filter configured.
-      getDefaultExclusionFilter: async () => null,
+      stats: {
+        getDateRange: jest.fn(() => ({
+          minDate: new Date("2024-01-01T00:00:00.000Z"),
+          maxDate: new Date("2024-12-31T00:00:00.000Z"),
+        })),
+      },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -44,7 +45,7 @@ describe("queryHandler", () => {
       res,
     );
 
-    expect(database.getDateRange).toHaveBeenCalled();
+    expect(database.stats.getDateRange).toHaveBeenCalled();
     expect((res.writeHead as jest.Mock).mock.calls[0]?.[0]).toBe(200);
     expect(JSON.parse(getBody())).toEqual({
       minDate: new Date("2024-01-01T00:00:00.000Z").getTime(),
@@ -62,9 +63,8 @@ describe("queryHandler", () => {
       grouping: "day" as const,
     };
     const database = {
-      getDateHistogram: jest.fn(() => histogram),
-      // No standing exclusion filter configured.
-      getDefaultExclusionFilter: async () => null,
+      stats: { getDateHistogram: jest.fn(() => histogram) },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -74,7 +74,7 @@ describe("queryHandler", () => {
       res,
     );
 
-    expect(database.getDateHistogram).toHaveBeenCalled();
+    expect(database.stats.getDateHistogram).toHaveBeenCalled();
     expect((res.writeHead as jest.Mock).mock.calls[0]?.[0]).toBe(200);
     expect(JSON.parse(getBody())).toEqual(histogram);
   });
@@ -82,7 +82,6 @@ describe("queryHandler", () => {
   it("returns people aggregate response", async () => {
     const { res, getBody } = createMockResponse();
     const database = {
-      getDefaultExclusionFilter: async () => null,
       faceClusters: {
         queryFaceClusters: jest.fn(() => ({
           clusters: [
@@ -105,6 +104,7 @@ describe("queryHandler", () => {
         })),
         // No standing exclusion filter configured.,
       },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -140,7 +140,6 @@ describe("queryHandler", () => {
   it("passes the optional cluster id through for face PCA", async () => {
     const { res, getBody } = createMockResponse();
     const database = {
-      getDefaultExclusionFilter: async () => null,
       faceClusters: {
         getFaceClustersPCA: jest.fn(async () => ({
           points: [
@@ -165,6 +164,7 @@ describe("queryHandler", () => {
         })),
         // No standing exclusion filter configured.,
       },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -184,14 +184,15 @@ describe("queryHandler", () => {
   it("returns cluster response with parsed bounds and default cluster size", async () => {
     const { res, getBody } = createMockResponse();
     const database = {
-      queryGeoClusters: jest.fn(() => ({
-        clusters: [
-          { latitude: 1, longitude: 2, count: 1, samplePath: null, sampleName: null },
-        ],
-        total: 1,
-      })),
-      // No standing exclusion filter configured.
-      getDefaultExclusionFilter: async () => null,
+      geo: {
+        queryGeoClusters: jest.fn(() => ({
+          clusters: [
+            { latitude: 1, longitude: 2, count: 1, samplePath: null, sampleName: null },
+          ],
+          total: 1,
+        })),
+      },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -201,7 +202,7 @@ describe("queryHandler", () => {
       res,
     );
 
-    expect(database.queryGeoClusters).toHaveBeenCalledWith({
+    expect(database.geo.queryGeoClusters).toHaveBeenCalledWith({
       filter: {
         operation: "and",
         conditions: [{ folder: { folder: "/photos", recursive: false } }],
@@ -222,8 +223,7 @@ describe("queryHandler", () => {
         page: 1,
         pageSize: 10,
       })),
-      // No standing exclusion filter configured.
-      getDefaultExclusionFilter: async () => null,
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(
@@ -256,8 +256,7 @@ describe("queryHandler", () => {
         page: 1,
         pageSize: 1,
       })),
-      // No standing exclusion filter configured.
-      getDefaultExclusionFilter: async () => null,
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as IndexDatabase;
 
     await queryHandler(new URL("http://localhost/api/files/"), "/", database, res);
@@ -270,12 +269,20 @@ describe("queryHandler", () => {
 
   describe("with a share filter", () => {
     const shareFilter = { folder: { folder: "/shared/", recursive: true } };
-    const run = async (query: string, database: Partial<Record<keyof IndexDatabase, unknown>>) => {
+    const run = async (
+      query: string,
+      database: Partial<Record<keyof IndexDatabase, unknown>>,
+    ) => {
       const { res, getBody } = createMockResponse();
       await queryHandler(
         new URL(`http://localhost/api/files/?${query}`),
         "/",
-        { getDefaultExclusionFilter: jest.fn(async () => ({ rating: 1 })), ...database } as unknown as IndexDatabase,
+        {
+          ...database,
+          maintenance: {
+            getDefaultExclusionFilter: jest.fn(async () => ({ rating: 1 })),
+          },
+        } as unknown as IndexDatabase,
         res,
         shareFilter,
       );
@@ -284,7 +291,9 @@ describe("queryHandler", () => {
 
     it("refuses the whole-library face PCA", async () => {
       const getFaceClustersPCA = jest.fn();
-      const { status } = await run("aggregate=faceCentroidsPCA", { faceClusters: { getFaceClustersPCA } });
+      const { status } = await run("aggregate=faceCentroidsPCA", {
+        faceClusters: { getFaceClustersPCA },
+      });
       expect(status).toBe(403);
       expect(getFaceClustersPCA).not.toHaveBeenCalled();
     });
@@ -293,8 +302,8 @@ describe("queryHandler", () => {
       const getPeopleFacesForFile = jest.fn();
       const fileMatchesFilter = jest.fn(async () => false);
       const { status } = await run("aggregate=facesForFile&path=/private/a.jpg", {
-        fileMatchesFilter,
         faces: { getPeopleFacesForFile },
+        fileQueries: { fileMatchesFilter },
       });
       expect(status).toBe(403);
       expect(fileMatchesFilter).toHaveBeenCalledWith("/private/a.jpg", shareFilter);
@@ -303,16 +312,26 @@ describe("queryHandler", () => {
 
     it("lists only a moment cluster's members inside the share", async () => {
       const getMomentClusterDetail = jest.fn(async () => null);
-      await run("aggregate=momentClusterDetail&clusterId=7", { moments: { getMomentClusterDetail } });
+      await run("aggregate=momentClusterDetail&clusterId=7", {
+        moments: { getMomentClusterDetail },
+      });
       expect(getMomentClusterDetail).toHaveBeenCalledWith("7", shareFilter);
     });
 
     // The share filter already carries the owner's default exclusions (see
     // resolveShareFilter), so `includeExcluded` can't lift them.
     it("bounds the file query by the share as its scope, whatever includeExcluded says", async () => {
-      const queryFiles = jest.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 1 }));
+      const queryFiles = jest.fn(async () => ({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 1,
+      }));
       const getDefaultExclusionFilter = jest.fn(async () => ({ rating: 1 }));
-      await run("expandToFolder=true&includeExcluded=true", { queryFiles, getDefaultExclusionFilter });
+      await run("expandToFolder=true&includeExcluded=true", {
+        queryFiles,
+        maintenance: { getDefaultExclusionFilter },
+      });
       expect(getDefaultExclusionFilter).not.toHaveBeenCalled();
       expect(queryFiles).toHaveBeenCalledWith(
         expect.objectContaining({ scope: shareFilter, expandToFolder: true }),

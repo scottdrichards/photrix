@@ -57,14 +57,14 @@ export const processImageAnalysis = (
   const saveFaceResult = async (relativePath: string, result: ImageAnalysisResult) => {
     if (result.facesError) {
       log.warn({ err: result.facesError, path: relativePath }, "Face detection failed");
-      await database.addOrUpdateFileData(relativePath, {
+      await database.files.addOrUpdateFileData(relativePath, {
         facesLastErrorAt: new Date().toISOString(),
       });
       return;
     }
     if (result.faces) {
       await database.faces.saveFaceDetectionResult(relativePath, result.faces);
-      await database.addOrUpdateFileData(relativePath, {
+      await database.files.addOrUpdateFileData(relativePath, {
         regions: faceDetectionsToRegions(result.faces),
       });
     }
@@ -99,7 +99,8 @@ export const processImageAnalysis = (
         // still be waiting for their prerequisites. Pause/wait rather than
         // declaring complete so newly-eligible images are picked up once those
         // tasks stamp their ProcessedAt fields.
-        const prereqsPending = await database.analysis.hasImagesPendingAnalysisPrerequisites();
+        const prereqsPending =
+          await database.analysis.hasImagesPendingAnalysisPrerequisites();
         if (!prereqsPending) {
           ctrl.markComplete();
           return;
@@ -154,7 +155,7 @@ export const processImageAnalysis = (
                 // the file is retried after the rest of the backlog.
                 log.warn({ err: error, path: relativePath }, "Image analysis failed");
                 if (needsFaces) {
-                  await database.addOrUpdateFileData(relativePath, {
+                  await database.files.addOrUpdateFileData(relativePath, {
                     facesLastErrorAt: new Date().toISOString(),
                   });
                 }
@@ -174,7 +175,7 @@ export const processImageAnalysis = (
     resume: ctrl.resume,
     cancel: ctrl.cancel,
     getStatus: async () => {
-      const counts = await database.getStatusCounts();
+      const counts = await database.stats.getStatusCounts();
       const facesTotal = counts.imageEntries;
       const facesDone = Math.max(0, facesTotal - counts.missingFaceDetection);
       const [embedTotal, embedDone] = await database.analysis.getEmbeddingProgress();

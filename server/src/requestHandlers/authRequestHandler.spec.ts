@@ -60,7 +60,9 @@ const loadShareHandler = async () => {
 
 describe("authShareTokenHandler", () => {
   it("stores a stateless live semantic share definition in the token", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -96,7 +98,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("rejects invalid semantic share source lists", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -118,7 +122,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("allows live semantic shares without resolving them up front", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -145,7 +151,9 @@ describe("authShareTokenHandler", () => {
     ["a root folder", { folder: { folder: "/", recursive: true } }],
     ["an injected field name", { "1) OR (1": "x" }],
   ])("refuses a share scoped by %s", async (_label, filter) => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -160,13 +168,19 @@ describe("authShareTokenHandler", () => {
   });
 
   it("shares the whole library only when asked for by name (feedback #187)", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
     const { res, getStatus, getJson } = createJsonResponse();
 
-    await handler(makeReq(authToken, { filter: {}, wholeLibrary: true }), res, fakeDatabase);
+    await handler(
+      makeReq(authToken, { filter: {}, wholeLibrary: true }),
+      res,
+      fakeDatabase,
+    );
 
     expect(getStatus()).toBe(200);
     const shareToken = getJson().token ?? "";
@@ -181,7 +195,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("doesn't record a whole-library flag on a link that is scoped anyway", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -201,7 +217,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("refuses a whole-library share whose filter can't compile", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -219,7 +237,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("refuses an injected field name on a semantic share", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -237,7 +257,9 @@ describe("authShareTokenHandler", () => {
   });
 
   it("dryRun reports the share size without minting a token", async () => {
-    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
     const authService = await import("../auth/authService.ts");
     const authToken = authService.issueToken();
     const handler = await loadShareHandler();
@@ -246,10 +268,10 @@ describe("authShareTokenHandler", () => {
     const queryFiles = jest.fn(() => Promise.resolve({ items: [], total: 4321 }));
     const database = {
       queryFiles,
-      getDefaultExclusionFilter: async () => null,
       faces: {
         getFaceClusterNames: () => Promise.resolve(new Map<number, string>()),
       },
+      maintenance: { getDefaultExclusionFilter: async () => null },
     } as unknown as import("../indexDatabase/indexDatabase.ts").IndexDatabase;
 
     await handler(
@@ -274,7 +296,10 @@ describe("authShareTokenHandler", () => {
 // user — or an API key — could add a passkey to another account and sign in as it.
 describe("passkey registration", () => {
   const mockPasskeys = () => {
-    const generatePasskeyRegistrationOptions = jest.fn(async () => ({ options: {}, sessionId: "s1" }));
+    const generatePasskeyRegistrationOptions = jest.fn(async () => ({
+      options: {},
+      sessionId: "s1",
+    }));
     const verifyPasskeyRegistration = jest.fn(async () => true);
     jest.unstable_mockModule("../auth/passkeyService.ts", () => ({
       isPasskeySupported: () => true,
@@ -294,7 +319,11 @@ describe("passkey registration", () => {
     const { res, getStatus } = createJsonResponse();
 
     await passkeyRegistrationOptionsHandler(
-      makeReq(issueToken("alice"), { username: "admin" }, "/api/auth/passkey/registration-options"),
+      makeReq(
+        issueToken("alice"),
+        { username: "admin" },
+        "/api/auth/passkey/registration-options",
+      ),
       res,
     );
 
@@ -309,7 +338,11 @@ describe("passkey registration", () => {
     const { res, getStatus } = createJsonResponse();
 
     await passkeyRegistrationOptionsHandler(
-      makeReq(issueApiToken("alice", "mcp").token, {}, "/api/auth/passkey/registration-options"),
+      makeReq(
+        issueApiToken("alice", "mcp").token,
+        {},
+        "/api/auth/passkey/registration-options",
+      ),
       res,
     );
 
@@ -324,7 +357,11 @@ describe("passkey registration", () => {
     const { res, getStatus } = createJsonResponse();
 
     await passkeyRegistrationVerifyHandler(
-      makeReq(issueToken("alice"), { sessionId: "s1", response: { id: "x" } }, "/api/auth/passkey/registration-verify"),
+      makeReq(
+        issueToken("alice"),
+        { sessionId: "s1", response: { id: "x" } },
+        "/api/auth/passkey/registration-verify",
+      ),
       res,
     );
 

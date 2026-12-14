@@ -22,7 +22,9 @@ const { openIndexSqlite } = await import("../indexDatabase/openIndexSqlite.ts");
 describe("fileSystemScanFolder", () => {
   it("keeps a listed file it can't stat, and prunes one that is really gone", async () => {
     const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-root-"));
-    overrideConfig({ INDEX_DB_LOCATION: await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-db-")) });
+    overrideConfig({
+      INDEX_DB_LOCATION: await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-db-")),
+    });
     let db: InstanceType<typeof IndexDatabase> | undefined;
     try {
       for (const name of ["keep.jpg", "flaky.jpg", "deleted.jpg"]) {
@@ -31,15 +33,15 @@ describe("fileSystemScanFolder", () => {
       db = new IndexDatabase(rootDir, await openIndexSqlite());
       await db.init();
       await fileSystemScanFolder(db).onComplete();
-      expect(await db.countAllEntries()).toBe(3);
+      expect(await db.stats.countAllEntries()).toBe(3);
 
       unreadable.add("flaky.jpg");
       await fs.rm(path.join(rootDir, "deleted.jpg"));
       await fileSystemScanFolder(db).onComplete();
 
-      expect(await db.getFileRecord("flaky.jpg")).toBeDefined();
-      expect(await db.getFileRecord("deleted.jpg")).toBeUndefined();
-      expect(await db.countAllEntries()).toBe(2);
+      expect(await db.files.getFileRecord("flaky.jpg")).toBeDefined();
+      expect(await db.files.getFileRecord("deleted.jpg")).toBeUndefined();
+      expect(await db.stats.countAllEntries()).toBe(2);
     } finally {
       await db?.close();
       unreadable.clear();

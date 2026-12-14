@@ -39,7 +39,7 @@ const addFacePhoto = async (
   extra: { dateTaken?: Date; latitude?: number; longitude?: number } = {},
 ) => {
   const { folder, fileName } = splitPath(relativePath);
-  await db.addFile({
+  await db.files.addFile({
     folder,
     fileName,
     mimeType: "image/jpeg",
@@ -246,8 +246,9 @@ describe("face cluster review", () => {
 
       // Cluster ids are re-derived from scratch, so ask the library where this
       // person lives now rather than assuming the id survived.
-      const rebuiltPersonId = (await db.faces.getPeopleFacesForFile("people/band-0.jpg"))[0]
-        .personId;
+      const rebuiltPersonId = (
+        await db.faces.getPeopleFacesForFile("people/band-0.jpg")
+      )[0].personId;
       const after = await db.faceClusters.getFaceClusterReview(rebuiltPersonId);
       expect(after!.faces.map((face) => face.faceId)).not.toContain(doomed.faceId);
       expect(after!.rejected.map((face) => face.faceId)).toContain(doomed.faceId);

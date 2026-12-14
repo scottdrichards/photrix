@@ -25,7 +25,7 @@ export const processFileInfoMetadata = (database: IndexDatabase): TaskRunner => 
     while (true) {
       ctrl.checkCancelled();
 
-      const items = await database.getFilesNeedingMetadataUpdate("info", batchSize);
+      const items = await database.tasks.getFilesNeedingMetadataUpdate("info", batchSize);
 
       if (items.length === 0) {
         ctrl.markComplete();
@@ -43,10 +43,10 @@ export const processFileInfoMetadata = (database: IndexDatabase): TaskRunner => 
         try {
           const metadata = await getFileInfoMetadata(fullPath);
           if (metadata.sizeInBytes === 0) {
-            await database.removeFile(relativePath);
+            await database.files.removeFile(relativePath);
             continue;
           }
-          await database.addOrUpdateFileData(relativePath, {
+          await database.files.addOrUpdateFileData(relativePath, {
             ...metadata,
             infoProcessedAt,
           });
@@ -57,12 +57,12 @@ export const processFileInfoMetadata = (database: IndexDatabase): TaskRunner => 
             "code" in error &&
             error.code === "ENOENT"
           ) {
-            await database.removeFile(relativePath);
+            await database.files.removeFile(relativePath);
             continue;
           }
 
           log.warn({ err: error, path: relativePath }, "File stat failed");
-          await database.addOrUpdateFileData(relativePath, {
+          await database.files.addOrUpdateFileData(relativePath, {
             infoProcessedAt,
           });
         }
@@ -75,7 +75,7 @@ export const processFileInfoMetadata = (database: IndexDatabase): TaskRunner => 
     resume: ctrl.resume,
     cancel: ctrl.cancel,
     getStatus: async () => {
-      const counts = await database.getStatusCounts();
+      const counts = await database.stats.getStatusCounts();
       const totalEligible = counts.allEntries;
       const done = Math.max(0, totalEligible - counts.missingFileMetadata);
       return {

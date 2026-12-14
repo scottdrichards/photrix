@@ -11,7 +11,7 @@ const addVideo = async (
   extra: { duration?: number; exif?: boolean; dateTaken?: Date } = {},
 ) => {
   const { folder, fileName } = splitPath(relativePath);
-  await db.addFile({
+  await db.files.addFile({
     folder,
     fileName,
     mimeType: "video/mp4",
@@ -60,7 +60,7 @@ describe("video face queue", () => {
     await withTempDb(async (db) => {
       await addVideo(db, "lp/IMG_1.MOV");
       await addVideo(db, "lp/solo.mp4");
-      await db.addFile({
+      await db.files.addFile({
         folder: "/lp/",
         fileName: "IMG_1.HEIC",
         mimeType: "image/heic",
@@ -69,7 +69,9 @@ describe("video face queue", () => {
         exifProcessedAt: new Date(),
       });
 
-      const queued = (await db.analysis.getVideosNeedingFaceAnalysis()).map((v) => v.relativePath);
+      const queued = (await db.analysis.getVideosNeedingFaceAnalysis()).map(
+        (v) => v.relativePath,
+      );
       expect(queued).toEqual(["/lp/solo.mp4"]);
       const progress = await db.analysis.getVideoFaceAnalysisProgress();
       expect(progress).toEqual({
@@ -124,7 +126,7 @@ describe("video face queue", () => {
 
   it("hands the queue's sizes and resolutions to the ETA", async () => {
     await withTempDb(async (db) => {
-      await db.addFile({
+      await db.files.addFile({
         folder: "/v/",
         fileName: "4k.mp4",
         mimeType: "video/mp4",
@@ -181,7 +183,7 @@ describe("video face queue", () => {
       const rows = () =>
         sqlite.all<{ n: number }>("SELECT COUNT(*) AS n FROM faceAppearances");
       expect((await rows())[0].n).toBe(1);
-      await db.removeFile("v/party.mp4");
+      await db.files.removeFile("v/party.mp4");
       expect((await rows())[0].n).toBe(0);
     });
   });
@@ -198,7 +200,11 @@ describe("video face queue", () => {
         },
       ]);
       // A photo face alongside it, with no frame time.
-      await db.addFile({ folder: "/p/", fileName: "a.jpg", mimeType: "image/jpeg" });
+      await db.files.addFile({
+        folder: "/p/",
+        fileName: "a.jpg",
+        mimeType: "image/jpeg",
+      });
       await db.faces.saveFaceDetectionResult("p/a.jpg", [
         {
           box: { x: 0.1, y: 0.2, width: 0.2, height: 0.3 },
@@ -249,7 +255,11 @@ describe("video face queue", () => {
         ...(frameTimeMs !== undefined ? { frameTimeMs } : {}),
       });
       for (let i = 0; i < 6; i++) {
-        await db.addFile({ folder: "/f/", fileName: `p${i}.jpg`, mimeType: "image/jpeg" });
+        await db.files.addFile({
+          folder: "/f/",
+          fileName: `p${i}.jpg`,
+          mimeType: "image/jpeg",
+        });
         await db.faces.saveFaceDetectionResult(`f/p${i}.jpg`, [face(i + 1)]);
       }
       for (let i = 0; i < 3; i++) {
@@ -289,7 +299,11 @@ describe("video face queue", () => {
           expect(root.personId).not.toBeNull();
         }
         // 3 of 9 faces are video, so 2 of 6 shown should be.
-        const detail = await db.faceClusters.getFaceClusterDetail({ filter, clusterId, maxFaces: 6 });
+        const detail = await db.faceClusters.getFaceClusterDetail({
+          filter,
+          clusterId,
+          maxFaces: 6,
+        });
         const faces = detail.cluster!.faces;
         expect(detail.cluster!.count).toBe(9);
         expect(faces).toHaveLength(6);
@@ -309,7 +323,11 @@ describe("video face queue", () => {
     it("shows at least one video face, and every face when under the cap", async () => {
       await withTempDb(async (db, sqlite) => {
         const clusterId = await seedPerson(db, sqlite);
-        const tight = await db.faceClusters.getFaceClusterDetail({ filter: {}, clusterId, maxFaces: 2 });
+        const tight = await db.faceClusters.getFaceClusterDetail({
+          filter: {},
+          clusterId,
+          maxFaces: 2,
+        });
         expect(videoCount(tight.cluster!.faces)).toBe(1);
         expect(tight.cluster!.faces).toHaveLength(2);
 
@@ -324,23 +342,41 @@ describe("video face queue", () => {
     describe("a person's detail under a filter", () => {
       it.each([
         ["a positive filter", { mimeType: "image/jpeg" }, false],
-        ["a not filter, like the default exclusion", { operation: "not", conditions: [{ mimeType: "video/mp4" }] }, false],
+        [
+          "a not filter, like the default exclusion",
+          { operation: "not", conditions: [{ mimeType: "video/mp4" }] },
+          false,
+        ],
         ["a positive filter, named", { mimeType: "image/jpeg" }, true],
-        ["a not filter, named", { operation: "not", conditions: [{ mimeType: "video/mp4" }] }, true],
+        [
+          "a not filter, named",
+          { operation: "not", conditions: [{ mimeType: "video/mp4" }] },
+          true,
+        ],
       ])("keeps only the faces whose files pass (%s)", async (_label, filter, named) => {
         await withTempDb(async (db, sqlite) => {
           const clusterId = await seedPerson(db, sqlite);
-          if (named) expect(await db.faceClusters.renameCluster(clusterId, "Riley")).toBe(true);
+          if (named)
+            expect(await db.faceClusters.renameCluster(clusterId, "Riley")).toBe(true);
           const detail = await db.faceClusters.getFaceClusterDetail({
-            filter: filter as Parameters<typeof db.faceClusters.getFaceClusterDetail>[0]["filter"],
+            filter: filter as Parameters<
+              typeof db.faceClusters.getFaceClusterDetail
+            >[0]["filter"],
             clusterId,
           });
           const cluster = detail.cluster!;
           expect(cluster.count).toBe(6);
-          expect(cluster.faces.map((face) => face.path).sort()).toEqual(
-            ["/f/p0.jpg", "/f/p1.jpg", "/f/p2.jpg", "/f/p3.jpg", "/f/p4.jpg", "/f/p5.jpg"],
-          );
-          expect(cluster.centroids).toEqual([expect.objectContaining({ id: clusterId, count: 6 })]);
+          expect(cluster.faces.map((face) => face.path).sort()).toEqual([
+            "/f/p0.jpg",
+            "/f/p1.jpg",
+            "/f/p2.jpg",
+            "/f/p3.jpg",
+            "/f/p4.jpg",
+            "/f/p5.jpg",
+          ]);
+          expect(cluster.centroids).toEqual([
+            expect.objectContaining({ id: clusterId, count: 6 }),
+          ]);
         });
       });
 

@@ -91,7 +91,7 @@ const loadPeople = async (
   // Tagged names come after every named face, so the prompt's share of the
   // list (its first MAX_PEOPLE) only reaches them when faces leave room.
   try {
-    const tagged = await database.queryFieldSuggestions({
+    const tagged = await database.suggestions.queryFieldSuggestions({
       field: "personInImage",
       search: "",
       filter: {},
@@ -123,19 +123,22 @@ const loadPeople = async (
  */
 const loadFolders = async (database: IndexDatabase): Promise<string[]> => {
   try {
-    const topLevel = await database.getFolders("/", {});
+    const topLevel = await database.stats.getFolders("/", {});
     const ranked = [...topLevel].sort((a, b) => b.count - a.count);
 
     const nestedEntries = await Promise.all(
       ranked.slice(0, MAX_TOP_FOLDERS_TO_EXPAND).map(async (parent) => {
         try {
-          const children = await database.getFolders(`/${parent.name}/`, {});
+          const children = await database.stats.getFolders(`/${parent.name}/`, {});
           return children.map((child) => ({
             name: `${parent.name}/${child.name}`,
             count: child.count,
           }));
         } catch (error) {
-          log.debug({ err: error, folder: parent.name }, "nested folder listing unavailable");
+          log.debug(
+            { err: error, folder: parent.name },
+            "nested folder listing unavailable",
+          );
           return [];
         }
       }),

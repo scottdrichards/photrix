@@ -63,8 +63,13 @@ export const fileSystemScanFolder = (
             if (isNotFound(stats.error)) return null;
             // Listed but unreadable right now (a share hiccup): keep its index
             // entry rather than prune a file that exists, with its faces and names.
-            log.warn({ err: stats.error }, "Could not stat a listed file; keeping its index entry");
-            seenPaths.add(canonicalRelativePath(path.relative(database.storagePath, absolutePath)));
+            log.warn(
+              { err: stats.error },
+              "Could not stat a listed file; keeping its index entry",
+            );
+            seenPaths.add(
+              canonicalRelativePath(path.relative(database.storagePath, absolutePath)),
+            );
             return null;
           }
           if (!stats.value.isFile() || stats.value.size === 0) {
@@ -80,7 +85,7 @@ export const fileSystemScanFolder = (
         continue;
       }
 
-      await database.addPaths(relativePathsBatch);
+      await database.files.addPaths(relativePathsBatch);
       for (const relativePath of relativePathsBatch) {
         seenPaths.add(canonicalRelativePath(relativePath));
       }
@@ -91,7 +96,7 @@ export const fileSystemScanFolder = (
     // The walk completed without cancellation (a cancel throws above), so
     // seenPaths is authoritative for the scanned scope: any indexed path not
     // in it no longer exists on disk and is removed.
-    const indexedPaths = await database.getIndexedPaths(relativeBase || undefined);
+    const indexedPaths = await database.files.getIndexedPaths(relativeBase || undefined);
 
     if (isRootScan && seenPaths.size === 0 && indexedPaths.length > 0) {
       // A root scan that found *zero* files while the index already has
@@ -110,7 +115,7 @@ export const fileSystemScanFolder = (
 
     const missingPaths = indexedPaths.filter((p) => !seenPaths.has(p));
     if (missingPaths.length) {
-      await database.removePaths(missingPaths);
+      await database.files.removePaths(missingPaths);
     }
 
     ctrl.markComplete();

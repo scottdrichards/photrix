@@ -52,7 +52,7 @@ describe("suggestionsRequestHandler", () => {
       } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
       res,
       {
-        database: { queryFieldSuggestions } as unknown as IndexDatabase,
+        database: { suggestions: { queryFieldSuggestions } } as unknown as IndexDatabase,
       },
     );
 
@@ -78,7 +78,7 @@ describe("suggestionsRequestHandler", () => {
       } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
       res,
       {
-        database: { queryFieldSuggestions } as unknown as IndexDatabase,
+        database: { suggestions: { queryFieldSuggestions } } as unknown as IndexDatabase,
       },
     );
 
@@ -110,7 +110,7 @@ describe("suggestionsRequestHandler", () => {
       res,
       {
         database: {
-          queryFieldSuggestionsWithCounts,
+          suggestions: { queryFieldSuggestionsWithCounts },
         } as unknown as IndexDatabase,
       },
     );
@@ -145,7 +145,7 @@ describe("suggestionsRequestHandler", () => {
       res,
       {
         database: {
-          queryFieldSuggestionsWithCounts,
+          suggestions: { queryFieldSuggestionsWithCounts },
         } as unknown as IndexDatabase,
       },
     );

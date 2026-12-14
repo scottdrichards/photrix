@@ -19,7 +19,7 @@ export const settingsRequestHandler = async (
   const url = new URL(req.url, `http://${req.headers.host}`);
 
   if (url.pathname === "/api/settings/default-exclusion" && req.method === "GET") {
-    const filter = await database.getDefaultExclusionFilter();
+    const filter = await database.maintenance.getDefaultExclusionFilter();
     writeJson(res, 200, { filter });
     return;
   }
@@ -28,7 +28,7 @@ export const settingsRequestHandler = async (
     const body = await readJsonRequest<unknown>(req, res, { ifEmpty: {} });
     if (!body) return;
     const filter = (body as { filter?: QueryOptions["filter"] | null }).filter ?? null;
-    await database.setDefaultExclusionFilter(filter);
+    await database.maintenance.setDefaultExclusionFilter(filter);
     writeJson(res, 200, { ok: true });
     return;
   }

@@ -5,7 +5,10 @@ import { resolveLibraryPath } from "../common/resolveLibraryPath.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { decodeRequestPath } from "../common/decodeRequestPath.ts";
 import { getRequestAbortSignal } from "../common/requestAbort.ts";
-import { getCachedPhotoCaption, setCachedPhotoCaption } from "../photoCaption/photoCaptionCache.ts";
+import {
+  getCachedPhotoCaption,
+  setCachedPhotoCaption,
+} from "../photoCaption/photoCaptionCache.ts";
 import {
   generatePhotoCaption,
   generatePhotoDescription,
@@ -35,7 +38,10 @@ const log = getLogger("photoCaptionRequestHandler");
 const peopleFacesOrNone = async (database: IndexDatabase, subPath: string) => {
   const faces = await attempt(database.faces.getPeopleFacesForFile(subPath));
   if (faces.ok) return faces.value;
-  log.warn({ err: faces.error }, "Could not look up people for a caption; captioning without names");
+  log.warn(
+    { err: faces.error },
+    "Could not look up people for a caption; captioning without names",
+  );
   return [];
 };
 
@@ -78,7 +84,7 @@ const describePhoto = async (
   }, 15_000);
 
   try {
-    const fileRecord = await database.getFileRecord(subPath);
+    const fileRecord = await database.files.getFileRecord(subPath);
     if (fileRecord?.aiDescription) {
       send({ description: fileRecord.aiDescription });
       return;
@@ -93,7 +99,9 @@ const describePhoto = async (
       convertImage(normalizedPath, CAPTION_IMAGE_HEIGHT, { format: "jpeg" }),
     ]);
     const imageBytes = await readFile(resizedImagePath);
-    const peopleNames = [...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n))];
+    const peopleNames = [
+      ...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n)),
+    ];
     const description = await generatePhotoDescription(
       imageBytes.toString("base64"),
       {
@@ -109,9 +117,11 @@ const describePhoto = async (
       },
     );
     if (fileRecord) {
-      await database.setAiDescription(subPath, description).catch((error: unknown) => {
-        log.warn({ err: error, subPath }, "Failed to store AI description");
-      });
+      await database.files
+        .setAiDescription(subPath, description)
+        .catch((error: unknown) => {
+          log.warn({ err: error, subPath }, "Failed to store AI description");
+        });
     }
     send({ description });
   } catch (error) {
@@ -166,7 +176,7 @@ export const photoCaptionRequestHandler = async (
     return;
   }
 
-  const fileRecord = await database.getFileRecord(subPath);
+  const fileRecord = await database.files.getFileRecord(subPath);
   if (fileRecord?.mimeType && !fileRecord.mimeType.startsWith("image/")) {
     // Captions are photo-only for now (the vision model takes a single
     // still frame, not video) — videos/other files silently get no caption
@@ -182,7 +192,9 @@ export const photoCaptionRequestHandler = async (
     ]);
     const imageBytes = await readFile(resizedImagePath);
 
-    const peopleNames = [...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n))];
+    const peopleNames = [
+      ...new Set(peopleFaces.map((f) => f.name).filter((n): n is string => !!n)),
+    ];
 
     const caption = await generatePhotoCaption(
       imageBytes.toString("base64"),

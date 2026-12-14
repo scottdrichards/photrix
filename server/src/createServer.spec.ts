@@ -82,14 +82,14 @@ describe("createServer", () => {
     database = new IndexDatabase(mediaRoot, indexSqlite);
     await database.init();
     await database.startupMaintenance;
-    await database.addPaths(
+    await database.files.addPaths(
       [...walkFiles(mediaRoot)].map((filePath) => path.relative(mediaRoot, filePath)),
     );
-    await database.addOrUpdateFileData("subFolder/child.jpg", {
+    await database.files.addOrUpdateFileData("subFolder/child.jpg", {
       exifProcessedAt: "2026-01-01T00:00:00.000Z",
       rating: 5,
     });
-    await database.addOrUpdateFileData("otherFolder/other.jpg", {
+    await database.files.addOrUpdateFileData("otherFolder/other.jpg", {
       exifProcessedAt: "2026-01-01T00:00:00.000Z",
       rating: 2,
     });
@@ -188,7 +188,9 @@ describe("createServer", () => {
       expect((await post("unsubscribe", token)).status).toBe(200);
       const lan = { ...subscription, endpoint: "https://127.0.0.1/x" };
       expect((await post("subscribe", token, lan)).status).toBe(400);
-      expect((await post("subscribe", token, { endpoint: subscription.endpoint })).status).toBe(400);
+      expect(
+        (await post("subscribe", token, { endpoint: subscription.endpoint })).status,
+      ).toBe(400);
     });
 
     it("serve a notification's picture from its signed link alone, and nothing else", async () => {
@@ -205,7 +207,9 @@ describe("createServer", () => {
       const forged = new URL(link, "http://localhost");
       forged.searchParams.set("path", "/subFolder/child.jpg");
       expect((await request(forged.pathname + forged.search)).status).toBe(403);
-      expect((await request("/api/push/image?path=%2FsubFolder%2Fphoto.jpg")).status).toBe(403);
+      expect(
+        (await request("/api/push/image?path=%2FsubFolder%2Fphoto.jpg")).status,
+      ).toBe(403);
     });
   });
 
@@ -381,7 +385,10 @@ describe("createServer", () => {
 
 describe("listenHost", () => {
   afterEach(() => {
-    overrideConfig({ AUTH_PASSWORD: undefined, PHOTRIX_ALLOW_UNAUTHENTICATED: undefined });
+    overrideConfig({
+      AUTH_PASSWORD: undefined,
+      PHOTRIX_ALLOW_UNAUTHENTICATED: undefined,
+    });
   });
 
   it("keeps an open server on this machine unless told otherwise", async () => {

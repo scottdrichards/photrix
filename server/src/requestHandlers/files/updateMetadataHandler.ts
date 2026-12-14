@@ -14,7 +14,10 @@ export const updateFileMetadataHandler = async (
   res: http.ServerResponse,
   database: IndexDatabase,
 ): Promise<void> => {
-  const body = await readJsonRequest<unknown>(req, res, { maxBytes: 64 * 1024, ifEmpty: {} });
+  const body = await readJsonRequest<unknown>(req, res, {
+    maxBytes: 64 * 1024,
+    ifEmpty: {},
+  });
   if (!body) return;
 
   if (typeof body !== "object" || body === null) {
@@ -87,7 +90,7 @@ export const updateFileMetadataHandler = async (
     return;
   }
 
-  const updated = await database.updateUserMetadata(subPath, patch);
+  const updated = await database.files.updateUserMetadata(subPath, patch);
   if (!updated) {
     writeJson(res, 404, { error: "File not found" });
     return;

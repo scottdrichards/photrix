@@ -2,7 +2,10 @@ import * as http from "http";
 import type { Stats } from "fs";
 import { stat } from "fs/promises";
 import { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
-import { mimeTypeForFilename, NON_WEB_SAFE_IMAGE_MIME_TYPES } from "../../fileHandling/mimeTypes.ts";
+import {
+  mimeTypeForFilename,
+  NON_WEB_SAFE_IMAGE_MIME_TYPES,
+} from "../../fileHandling/mimeTypes.ts";
 import {
   convertImage,
   convertImageCrop,
@@ -117,11 +120,22 @@ const tryMicroThumbnail = (ctx: FileHandlingContext) => {
 };
 
 const tryImageVariant = (ctx: FileHandlingContext) => {
-  const { needsFormatChange, needsResize, isImage, normalizedPath, height, res, outputFormat } = ctx;
+  const {
+    needsFormatChange,
+    needsResize,
+    isImage,
+    normalizedPath,
+    height,
+    res,
+    outputFormat,
+  } = ctx;
   const forcesFormat = outputFormat !== "webp";
   if (!(needsFormatChange || needsResize || forcesFormat) || !isImage) return false;
   return serveConvertedImage(res, contentTypeForImageFormat(outputFormat), () =>
-    convertImage(normalizedPath, height, { priority: "userBlocked", format: outputFormat }),
+    convertImage(normalizedPath, height, {
+      priority: "userBlocked",
+      format: outputFormat,
+    }),
   );
 };
 
@@ -146,7 +160,10 @@ const fileHandler = async (
   const { absolutePath: normalizedPath, relativePath } = resolved;
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(relativePath, shareFilter);
+    const allowed = await database.fileQueries.fileMatchesFilter(
+      relativePath,
+      shareFilter,
+    );
     if (!allowed) {
       return writeJson(res, 403, { error: "Access denied" });
     }
@@ -262,7 +279,10 @@ const fileHandler = async (
   }
 
   if (representation !== null && !isImage && !isVideo) {
-    return unsupported(res, "Requested representation is not supported for this file type");
+    return unsupported(
+      res,
+      "Requested representation is not supported for this file type",
+    );
   }
 
   streamFile(req, res, normalizedPath, {

@@ -20,23 +20,24 @@ describe("queryFiles total", () => {
       const total = async (filter: object = everything) =>
         (await db.queryFiles({ filter, metadata, pageSize: 2, page: 1 })).total;
 
-      for (const name of ["a", "b", "c"]) await db.addFile(createRecord(`${name}.jpg`));
+      for (const name of ["a", "b", "c"])
+        await db.files.addFile(createRecord(`${name}.jpg`));
       expect(await total()).toBe(3);
       expect(await total()).toBe(3);
 
-      await db.addFile(createRecord("d.jpg"));
+      await db.files.addFile(createRecord("d.jpg"));
       expect(await total()).toBe(4);
 
-      await db.removeFile("a.jpg");
+      await db.files.removeFile("a.jpg");
       expect(await total()).toBe(3);
 
       const fourStars = { rating: { min: 4 } };
       expect(await total(fourStars)).toBe(0);
-      await db.updateUserMetadata("b.jpg", { rating: 5 });
-      await db.updateUserMetadata("c.jpg", { rating: 4 });
-      await db.updateUserMetadata("d.jpg", { rating: 4 });
+      await db.files.updateUserMetadata("b.jpg", { rating: 5 });
+      await db.files.updateUserMetadata("c.jpg", { rating: 4 });
+      await db.files.updateUserMetadata("d.jpg", { rating: 4 });
       expect(await total(fourStars)).toBe(3);
-      await db.updateUserMetadata("b.jpg", { rating: 1 });
+      await db.files.updateUserMetadata("b.jpg", { rating: 1 });
       expect(await total(fourStars)).toBe(2);
       // The unfiltered total was cached before those rating writes too.
       expect(await total()).toBe(3);
@@ -45,7 +46,8 @@ describe("queryFiles total", () => {
 
   it("reports the same total on every page, a short last page included", async () => {
     await withTempDb(async (db) => {
-      for (let i = 0; i < 5; i += 1) await db.addFile(createRecord(`photo-${i}.jpg`));
+      for (let i = 0; i < 5; i += 1)
+        await db.files.addFile(createRecord(`photo-${i}.jpg`));
       const page = (n: number, pageSize = 2) =>
         db.queryFiles({ filter: everything, metadata, pageSize, page: n });
 
@@ -63,7 +65,12 @@ describe("queryFiles total", () => {
 
   it("counts an empty result as zero", async () => {
     await withTempDb(async (db) => {
-      const result = await db.queryFiles({ filter: everything, metadata, pageSize: 10, page: 1 });
+      const result = await db.queryFiles({
+        filter: everything,
+        metadata,
+        pageSize: 10,
+        page: 1,
+      });
       expect(result.items).toEqual([]);
       expect(result.total).toBe(0);
     });
@@ -71,9 +78,9 @@ describe("queryFiles total", () => {
 
   it("keeps totals for different filters apart", async () => {
     await withTempDb(async (db) => {
-      await db.addFile(createRecord("trip/one.jpg"));
-      await db.addFile(createRecord("trip/two.jpg"));
-      await db.addFile(createRecord("home/three.jpg"));
+      await db.files.addFile(createRecord("trip/one.jpg"));
+      await db.files.addFile(createRecord("trip/two.jpg"));
+      await db.files.addFile(createRecord("home/three.jpg"));
       const total = async (folder: string) =>
         (
           await db.queryFiles({
@@ -97,9 +104,13 @@ describe("queryFaceClusters", () => {
       const embedding = new Float64Array(128);
       embedding[0] = 1;
       const addFace = async (path: string) => {
-        await db.addFile(createRecord(path, { dimensionsWidth: 2000 }));
+        await db.files.addFile(createRecord(path, { dimensionsWidth: 2000 }));
         await db.faces.saveFaceDetectionResult(path, [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding,
+          },
         ]);
       };
       const people = () => db.faceClusters.queryFaceClusters({ filter: {} });
@@ -130,26 +141,31 @@ describe("cached aggregates", () => {
       const day = (n: number) => new Date(Date.UTC(2024, 0, n));
       // dateTaken belongs to the EXIF group: it is only stored with its stamp.
       const taken = (n: number) => ({ dateTaken: day(n), exifProcessedAt: new Date() });
-      await db.addFile(createRecord("trip/one.jpg", taken(1)));
-      await db.addFile(createRecord("trip/two.jpg", taken(3)));
+      await db.files.addFile(createRecord("trip/one.jpg", taken(1)));
+      await db.files.addFile(createRecord("trip/two.jpg", taken(3)));
 
-      expect(await db.getFolders("/")).toEqual([{ name: "trip", count: 2 }]);
-      expect((await db.getDateRange({})).maxDate).toEqual(day(3));
+      expect(await db.stats.getFolders("/")).toEqual([{ name: "trip", count: 2 }]);
+      expect((await db.stats.getDateRange({})).maxDate).toEqual(day(3));
       const histogramTotal = async () =>
-        (await db.getDateHistogram({})).buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+        (await db.stats.getDateHistogram({})).buckets.reduce(
+          (sum, bucket) => sum + bucket.count,
+          0,
+        );
       expect(await histogramTotal()).toBe(2);
 
-      await db.addFile(createRecord("home/three.jpg", taken(9)));
+      await db.files.addFile(createRecord("home/three.jpg", taken(9)));
 
-      expect(await db.getFolders("/")).toEqual([
+      expect(await db.stats.getFolders("/")).toEqual([
         { name: "home", count: 1 },
         { name: "trip", count: 2 },
       ]);
-      expect((await db.getDateRange({})).maxDate).toEqual(day(9));
+      expect((await db.stats.getDateRange({})).maxDate).toEqual(day(9));
       expect(await histogramTotal()).toBe(3);
       // Different arguments are different entries.
-      expect(await db.getFolders("/trip/")).toEqual([]);
-      expect((await db.getDateHistogram({}, 12)).buckets.length).toBeLessThanOrEqual(12);
+      expect(await db.stats.getFolders("/trip/")).toEqual([]);
+      expect(
+        (await db.stats.getDateHistogram({}, 12)).buckets.length,
+      ).toBeLessThanOrEqual(12);
     });
   });
 });

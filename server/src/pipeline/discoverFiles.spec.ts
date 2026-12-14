@@ -29,12 +29,12 @@ describe("discoverFiles", () => {
       await db.init();
       await fileSystemScanFolder(db).onComplete();
 
-      const a = await db.getFileRecord("a.jpg");
-      const b = await db.getFileRecord("nested/b.mp4");
+      const a = await db.files.getFileRecord("a.jpg");
+      const b = await db.files.getFileRecord("nested/b.mp4");
 
       expect(a?.mimeType).toBe("image/jpeg");
       expect(b?.mimeType).toBe("video/mp4");
-      expect(await db.countAllEntries()).toBe(2);
+      expect(await db.stats.countAllEntries()).toBe(2);
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true });
@@ -55,15 +55,15 @@ describe("discoverFiles", () => {
       db = new IndexDatabase(rootDir, await openIndexSqlite());
       await db.init();
       await fileSystemScanFolder(db).onComplete();
-      expect(await db.countAllEntries()).toBe(2);
+      expect(await db.stats.countAllEntries()).toBe(2);
 
       // Simulate a file being moved/deleted off disk between scans.
       await fs.rm(path.join(rootDir, "nested", "gone.jpg"));
       await fileSystemScanFolder(db).onComplete();
 
-      expect(await db.getFileRecord("keep.jpg")).toBeDefined();
-      expect(await db.getFileRecord("nested/gone.jpg")).toBeUndefined();
-      expect(await db.countAllEntries()).toBe(1);
+      expect(await db.files.getFileRecord("keep.jpg")).toBeDefined();
+      expect(await db.files.getFileRecord("nested/gone.jpg")).toBeUndefined();
+      expect(await db.stats.countAllEntries()).toBe(1);
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true });
@@ -84,9 +84,9 @@ describe("discoverFiles", () => {
       await db.init();
       await fileSystemScanFolder(db).onComplete();
 
-      expect(await db.getFileRecord("ready.jpg")).toBeDefined();
-      expect(await db.getFileRecord("copying.jpg")).toBeUndefined();
-      expect(await db.countAllEntries()).toBe(1);
+      expect(await db.files.getFileRecord("ready.jpg")).toBeDefined();
+      expect(await db.files.getFileRecord("copying.jpg")).toBeUndefined();
+      expect(await db.stats.countAllEntries()).toBe(1);
     } finally {
       await db?.close();
       await fs.rm(rootDir, { recursive: true, force: true });
@@ -116,9 +116,7 @@ describe("discoverFiles", () => {
 
       const runner = fileSystemScanFolder({
         storagePath: rootDir,
-        addPaths,
-        getIndexedPaths: async () => [],
-        removePaths: async () => {},
+        files: { addPaths, getIndexedPaths: async () => [], removePaths: async () => {} },
       } as unknown as IndexDatabase);
 
       await firstBatchEntered.promise;
@@ -160,7 +158,7 @@ describe("discoverFiles", () => {
 
       const runner = fileSystemScanFolder({
         storagePath: rootDir,
-        addPaths,
+        files: { addPaths },
       } as unknown as IndexDatabase);
 
       await firstBatchEntered.promise;

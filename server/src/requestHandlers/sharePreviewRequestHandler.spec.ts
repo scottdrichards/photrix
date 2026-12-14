@@ -45,18 +45,23 @@ const renderPreviewPage = async (
   } as unknown as http.ServerResponse;
 
   const database = {
-    getDefaultExclusionFilter: async () => null,
     queryFiles: jest.fn(() => Promise.resolve({ items: files, total: files.length })),
     faces: {
-      countNamedPeopleForFiles: jest.fn(() => Promise.resolve(new Map(Object.entries(namedPeople)))),
+      countNamedPeopleForFiles: jest.fn(() =>
+        Promise.resolve(new Map(Object.entries(namedPeople))),
+      ),
     },
+    maintenance: { getDefaultExclusionFilter: async () => null },
   } as unknown as IndexDatabase;
 
   await sharePreviewRequestHandler(req, res, database);
   return { body, database, headers };
 };
 
-const renderPreview = async (files: PreviewFile[], namedPeople: Record<string, number>) => {
+const renderPreview = async (
+  files: PreviewFile[],
+  namedPeople: Record<string, number>,
+) => {
   const { body } = await renderPreviewPage(files, namedPeople);
   // The mosaic <img> order is the ranking; og:image tags follow the same order.
   return [...body.matchAll(/<img src="[^"]*\/api\/files\/([^?"]+)\?/g)].map(([, path]) =>
@@ -98,7 +103,12 @@ describe("sharePreviewRequestHandler preview ranking", () => {
   it("excludes videos from the mosaic and caps it at four images", async () => {
     const order = await renderPreview(
       [
-        { folder: "/trip/", fileName: "clip.mov", mimeType: "video/quicktime", rating: 5 },
+        {
+          folder: "/trip/",
+          fileName: "clip.mov",
+          mimeType: "video/quicktime",
+          rating: 5,
+        },
         { folder: "/trip/", fileName: "reel.mp4", mimeType: null, rating: 5 },
         photo("a.jpg", 5),
         photo("b.jpg", 4),

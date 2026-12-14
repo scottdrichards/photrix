@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 const embedText = jest.fn<(q: string) => Promise<Float32Array>>();
 const embedTextWithClap = jest.fn<(q: string) => Promise<Float32Array>>();
 
-jest.unstable_mockModule("../imageAnalysis/imageAnalysisWorker.ts", () => ({ embedText }));
-jest.unstable_mockModule("../audioProcessing/clapWorker.ts", () => ({ embedTextWithClap }));
+jest.unstable_mockModule("../imageAnalysis/imageAnalysisWorker.ts", () => ({
+  embedText,
+}));
+jest.unstable_mockModule("../audioProcessing/clapWorker.ts", () => ({
+  embedTextWithClap,
+}));
 
 const { resolveShareFilter, ShareScopeError } = await import("./shareScope.ts");
 
-const noExclusions = { getDefaultExclusionFilter: async () => null };
+const noExclusions = { maintenance: { getDefaultExclusionFilter: async () => null } };
 
 /**
  * Tokens minted before the search kinds merged name the old sources; these
@@ -23,9 +27,9 @@ describe("resolveShareFilter", () => {
   });
 
   it("returns a plain share's filter without embedding anything", async () => {
-    await expect(resolveShareFilter({ filter: { folder: { folder: "/a" } } }, noExclusions, "t0")).resolves.toEqual(
-      { folder: { folder: "/a" } },
-    );
+    await expect(
+      resolveShareFilter({ filter: { folder: { folder: "/a" } } }, noExclusions, "t0"),
+    ).resolves.toEqual({ folder: { folder: "/a" } });
     expect(embedText).not.toHaveBeenCalled();
   });
 
@@ -34,7 +38,9 @@ describe("resolveShareFilter", () => {
     embedText.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const scope = { filter: {}, semanticQuery: "beach", searchSources: legacy("image") };
 
-    const results = Array.from({ length: 20 }, () => resolveShareFilter(scope, noExclusions, "t1"));
+    const results = Array.from({ length: 20 }, () =>
+      resolveShareFilter(scope, noExclusions, "t1"),
+    );
     finish(new Float32Array([0.5, 0.5]));
     const filters = await Promise.all(results);
 
@@ -47,7 +53,9 @@ describe("resolveShareFilter", () => {
     embedText.mockResolvedValueOnce(new Float32Array([1]));
     const scope = { filter: {}, semanticQuery: "dogs", searchSources: legacy("image") };
 
-    await expect(resolveShareFilter(scope, noExclusions, "t2")).rejects.toThrow("worker busy");
+    await expect(resolveShareFilter(scope, noExclusions, "t2")).rejects.toThrow(
+      "worker busy",
+    );
     await expect(resolveShareFilter(scope, noExclusions, "t2")).resolves.toBeTruthy();
     expect(embedText).toHaveBeenCalledTimes(2);
   });
@@ -56,7 +64,10 @@ describe("resolveShareFilter", () => {
     ["an empty filter", {}],
     ["a root folder", { folder: { folder: "/", recursive: true } }],
     ["an empty logical filter", { operation: "and", conditions: [] }],
-    ["an uncompilable clause", { semanticImage: { queryVector: [], minSimilarity: 0.2 } }],
+    [
+      "an uncompilable clause",
+      { semanticImage: { queryVector: [], minSimilarity: 0.2 } },
+    ],
     ["an injected field name", { "1) OR (1": "x" }],
   ])("refuses a share scoped by %s", async (_label, filter) => {
     const result = resolveShareFilter({ filter }, noExclusions, `t-${_label}`);
@@ -82,13 +93,17 @@ describe("resolveShareFilter", () => {
   it("refuses a semantic share whose resolved filter still drops a clause", async () => {
     embedText.mockResolvedValueOnce(new Float32Array([]));
     const scope = { filter: {}, semanticQuery: "x", searchSources: legacy("image") };
-    await expect(resolveShareFilter(scope, noExclusions, "t3")).rejects.toMatchObject({ statusCode: 403 });
+    await expect(resolveShareFilter(scope, noExclusions, "t3")).rejects.toMatchObject({
+      statusCode: 403,
+    });
   });
 
   // A share sees what the owner sees: the standing "hide by default" filter
   // (feedback #95) applies to every request a share link makes.
   it("excludes what the owner hides by default", async () => {
-    const database = { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) };
+    const database = {
+      maintenance: { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) },
+    };
     await expect(
       resolveShareFilter({ filter: { folder: { folder: "/a" } } }, database, "t4"),
     ).resolves.toEqual({
@@ -117,7 +132,11 @@ describe("resolveShareFilter", () => {
   it("keeps a legacy share to exactly the searches it named", async () => {
     embedText.mockResolvedValueOnce(new Float32Array([1]));
     const filter = await resolveShareFilter(
-      { filter: {}, semanticQuery: "waves", searchSources: legacy("image", "transcript") },
+      {
+        filter: {},
+        semanticQuery: "waves",
+        searchSources: legacy("image", "transcript"),
+      },
       noExclusions,
       "t-legacy",
     );

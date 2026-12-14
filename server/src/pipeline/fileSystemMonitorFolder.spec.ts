@@ -47,32 +47,34 @@ const createFakeDb = (storagePath: string) => {
 
   const db = {
     storagePath,
-    getFileRecord: (relativePath: string) => {
-      record("getFileRecord", relativePath);
-      return Promise.resolve(records.get(relativePath));
-    },
-    addPaths: (paths: string[]) => {
-      record("addPaths", paths);
-      return Promise.resolve();
-    },
-    moveFile: (oldPath: string, newPath: string) => {
-      record("moveFile", oldPath, newPath);
-      const existing = records.get(oldPath);
-      const existed = records.delete(oldPath);
-      if (existing) records.set(newPath, existing);
-      return Promise.resolve(existed);
-    },
-    removeFile: (relativePath: string) => {
-      record("removeFile", relativePath);
-      return Promise.resolve(records.delete(relativePath));
-    },
-    removeFolder: (relativePath: string) => {
-      record("removeFolder", relativePath);
-      return Promise.resolve();
-    },
-    markFileForResync: (relativePath: string) => {
-      record("markFileForResync", relativePath);
-      return Promise.resolve(records.has(relativePath));
+    files: {
+      getFileRecord: (relativePath: string) => {
+        record("getFileRecord", relativePath);
+        return Promise.resolve(records.get(relativePath));
+      },
+      addPaths: (paths: string[]) => {
+        record("addPaths", paths);
+        return Promise.resolve();
+      },
+      moveFile: (oldPath: string, newPath: string) => {
+        record("moveFile", oldPath, newPath);
+        const existing = records.get(oldPath);
+        const existed = records.delete(oldPath);
+        if (existing) records.set(newPath, existing);
+        return Promise.resolve(existed);
+      },
+      removeFile: (relativePath: string) => {
+        record("removeFile", relativePath);
+        return Promise.resolve(records.delete(relativePath));
+      },
+      removeFolder: (relativePath: string) => {
+        record("removeFolder", relativePath);
+        return Promise.resolve();
+      },
+      markFileForResync: (relativePath: string) => {
+        record("markFileForResync", relativePath);
+        return Promise.resolve(records.has(relativePath));
+      },
     },
   } as unknown as IndexDatabase;
 

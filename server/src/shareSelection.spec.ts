@@ -44,7 +44,11 @@ describe("selection share links", () => {
 
   const request = (
     requestPath: string,
-    { method = "GET", body, token }: { method?: string; body?: unknown; token?: string } = {},
+    {
+      method = "GET",
+      body,
+      token,
+    }: { method?: string; body?: unknown; token?: string } = {},
   ): Promise<Response> =>
     new Promise((resolve, reject) => {
       const { port } = server.address() as AddressInfo;
@@ -73,7 +77,9 @@ describe("selection share links", () => {
       { token },
     );
     expect(response.status).toBe(200);
-    return (JSON.parse(response.body) as { items: Array<{ folder: string; fileName: string }> }).items
+    return (
+      JSON.parse(response.body) as { items: Array<{ folder: string; fileName: string }> }
+    ).items
       .map((item) => `${item.folder}${item.fileName}`)
       .sort();
   };
@@ -102,7 +108,7 @@ describe("selection share links", () => {
     database = new IndexDatabase(mediaRoot, indexSqlite);
     await database.init();
     await database.startupMaintenance;
-    await database.addPaths(
+    await database.files.addPaths(
       [...walkFiles(mediaRoot)].map((filePath) => path.relative(mediaRoot, filePath)),
     );
     await initAuthService(sqlite);
@@ -114,7 +120,8 @@ describe("selection share links", () => {
       feedback: new FeedbackStore(sqlite),
       pushSubscriptions: new PushSubscriptionStore(sqlite),
     });
-    if (!server.listening) await new Promise((resolve) => server.once("listening", resolve));
+    if (!server.listening)
+      await new Promise((resolve) => server.once("listening", resolve));
   });
 
   afterEach(async () => {
@@ -150,7 +157,7 @@ describe("selection share links", () => {
       path.join(mediaRoot, "Trip", "GrandCanyon_2024-06-12.jpg"),
       path.join(mediaRoot, "Trip", "Added_later.jpg"),
     );
-    await database.addPaths(["Trip/Added_later.jpg"]);
+    await database.files.addPaths(["Trip/Added_later.jpg"]);
 
     expect(await listing(token)).not.toContain("/Trip/Added_later.jpg");
     expect((await file("/Trip/Added_later.jpg", token)).status).toBe(403);
@@ -176,9 +183,12 @@ describe("selection share links", () => {
     const kept = await mintOk([OUT_OF_LIST]);
 
     const listed = await request("/api/account/share-links", { token: session });
-    const links = (JSON.parse(listed.body) as { links: Array<{ token: string; label: string }> })
-      .links;
-    expect(links.map((link) => link.token).sort()).toEqual([revoked.token, kept.token].sort());
+    const links = (
+      JSON.parse(listed.body) as { links: Array<{ token: string; label: string }> }
+    ).links;
+    expect(links.map((link) => link.token).sort()).toEqual(
+      [revoked.token, kept.token].sort(),
+    );
     expect(links.find((link) => link.token === kept.token)?.label).toBe(kept.label);
 
     const revoke = await request("/api/account/share-links/revoke", {
@@ -204,7 +214,9 @@ describe("selection share links", () => {
     expect((await file(IN_LIST[0], pathListToken)).status).toBe(200);
     expect((await file(OUT_OF_LIST, pathListToken)).status).toBe(403);
     expect(await listing(pathListToken)).toEqual([...IN_LIST].sort());
-    expect((await file("/Trip/GrandCanyon_2024-06-12.jpg", folderToken)).status).toBe(200);
+    expect((await file("/Trip/GrandCanyon_2024-06-12.jpg", folderToken)).status).toBe(
+      200,
+    );
     expect((await file(OUT_OF_LIST, folderToken)).status).toBe(403);
   });
 
@@ -212,9 +224,9 @@ describe("selection share links", () => {
     const { token } = await mintOk(IN_LIST);
 
     expect((await mint(IN_LIST, token)).status).toBe(403);
-    expect((await mint(IN_LIST, issueShareToken({ filter: { folder: "/Trip/" } }))).status).toBe(
-      403,
-    );
+    expect(
+      (await mint(IN_LIST, issueShareToken({ filter: { folder: "/Trip/" } }))).status,
+    ).toBe(403);
     expect((await mint(IN_LIST, "")).status).toBe(401);
     expect((await mint([])).status).toBe(400);
     expect((await mint("/Trip/GrandCanyon_2024-06-12.jpg")).status).toBe(400);
@@ -225,7 +237,10 @@ describe("selection share links", () => {
     const key = issueApiToken("admin", "agent").token;
     const response = await mint([IN_LIST[0], "/nope/missing.jpg"], key);
     expect(response.status).toBe(200);
-    const { token, count } = JSON.parse(response.body) as { token: string; count: number };
+    const { token, count } = JSON.parse(response.body) as {
+      token: string;
+      count: number;
+    };
     expect(count).toBe(1);
 
     const listed = await request("/api/account/share-links", { token: session });

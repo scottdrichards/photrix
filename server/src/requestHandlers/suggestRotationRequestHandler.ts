@@ -34,7 +34,7 @@ export const suggestRotationRequestHandler = async (
     return;
   }
 
-  const fileRecord = await database.getFileRecord(resolved.relativePath);
+  const fileRecord = await database.files.getFileRecord(resolved.relativePath);
   if (fileRecord?.mimeType && !fileRecord.mimeType.startsWith("image/")) {
     writeJson(res, 200, { angle: null });
     return;

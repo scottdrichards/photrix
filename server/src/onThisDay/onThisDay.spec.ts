@@ -23,8 +23,8 @@ const addPhoto = async (
   dateTaken: string,
   data: Record<string, unknown> = {},
 ) => {
-  await db.addPaths([path]);
-  await db.addOrUpdateFileData(path, {
+  await db.files.addPaths([path]);
+  await db.files.addOrUpdateFileData(path, {
     dateTaken: new Date(dateTaken),
     mimeType: "image/jpeg",
     exifProcessedAt: "2026-01-01T00:00:00.000Z",
@@ -42,7 +42,11 @@ const mockRender = (...broken: string[]) =>
   });
 
 const mockSend = () =>
-  jest.fn<typeof webpush.sendNotification>(async () => ({ statusCode: 201, body: "", headers: {} }));
+  jest.fn<typeof webpush.sendNotification>(async () => ({
+    statusCode: 201,
+    body: "",
+    headers: {},
+  }));
 
 beforeEach(() => {
   overrideConfig({
@@ -56,9 +60,18 @@ afterAll(() => {
 
 describe("localClock", () => {
   it("reads the date and hour in the given zone, across midnight and daylight saving", () => {
-    expect(localClock(new Date("2026-01-02T03:30:00Z"), "America/New_York")).toEqual({ date: "2026-01-01", hour: 22 });
-    expect(localClock(new Date("2026-01-02T05:00:00Z"), "America/New_York")).toEqual({ date: "2026-01-02", hour: 0 });
-    expect(localClock(nineAm, "America/New_York")).toEqual({ date: "2026-03-09", hour: 9 });
+    expect(localClock(new Date("2026-01-02T03:30:00Z"), "America/New_York")).toEqual({
+      date: "2026-01-01",
+      hour: 22,
+    });
+    expect(localClock(new Date("2026-01-02T05:00:00Z"), "America/New_York")).toEqual({
+      date: "2026-01-02",
+      hour: 0,
+    });
+    expect(localClock(nineAm, "America/New_York")).toEqual({
+      date: "2026-03-09",
+      hour: 9,
+    });
   });
 });
 
@@ -97,8 +110,14 @@ describe("pickOnThisDayPhoto", () => {
       await addPhoto(db, "day-after.jpg", "2020-03-10T00:00:00Z", { rating: 5 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBeNull();
 
-      await addPhoto(db, "clip.mp4", "2020-03-09T12:00:00Z", { rating: 5, mimeType: "video/mp4" });
-      await addPhoto(db, "screenshot.jpg", "2020-03-09T12:00:00Z", { rating: 5, isScreenCapture: true });
+      await addPhoto(db, "clip.mp4", "2020-03-09T12:00:00Z", {
+        rating: 5,
+        mimeType: "video/mp4",
+      });
+      await addPhoto(db, "screenshot.jpg", "2020-03-09T12:00:00Z", {
+        rating: 5,
+        isScreenCapture: true,
+      });
       await addPhoto(db, "plain.jpg", "2021-03-09T12:00:00Z");
       await addPhoto(db, "trip/best.jpg", "2019-03-09T23:59:59Z", { rating: 4 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/trip/best.jpg");
@@ -110,12 +129,25 @@ describe("pickOnThisDayPhoto", () => {
       embedding[0] = 1;
       const noCamera = { cameraMake: null, cameraModel: null };
       await addPhoto(db, "flyer.jpg", "2020-03-09T12:00:00Z", { rating: 5, ...noCamera });
-      await addPhoto(db, "model-only.jpg", "2020-03-09T12:00:00Z", { rating: 2, cameraMake: null });
-      await addPhoto(db, "shared.jpg", "2020-03-09T12:00:00Z", { rating: 3, ...noCamera });
-      await addPhoto(db, "unnamed.jpg", "2020-03-09T12:00:00Z", { rating: 4, ...noCamera });
+      await addPhoto(db, "model-only.jpg", "2020-03-09T12:00:00Z", {
+        rating: 2,
+        cameraMake: null,
+      });
+      await addPhoto(db, "shared.jpg", "2020-03-09T12:00:00Z", {
+        rating: 3,
+        ...noCamera,
+      });
+      await addPhoto(db, "unnamed.jpg", "2020-03-09T12:00:00Z", {
+        rating: 4,
+        ...noCamera,
+      });
       for (const path of ["shared.jpg", "unnamed.jpg"]) {
         await db.faces.saveFaceDetectionResult(path, [
-          { box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 }, confidence: 0.9, embedding },
+          {
+            box: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            confidence: 0.9,
+            embedding,
+          },
         ]);
       }
       // Faces without a name do not rescue a no-camera image.
@@ -132,17 +164,22 @@ describe("pickOnThisDayPhoto", () => {
     withTempDb(async (db) => {
       await addPhoto(db, "hidden/a.jpg", "2020-03-09T12:00:00Z", { rating: 5 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/hidden/a.jpg");
-      await db.setDefaultExclusionFilter({ folder: { folder: "hidden", recursive: true } });
+      await db.maintenance.setDefaultExclusionFilter({
+        folder: { folder: "hidden", recursive: true },
+      });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBeNull();
     }));
 
   it("leaves out a person the owner hides by default, by name tag or by face", () =>
     withTempDb(async (db) => {
-      await addPhoto(db, "tagged.jpg", "2020-03-09T12:00:00Z", { rating: 5, tags: ["Me", "Pat Example"] });
+      await addPhoto(db, "tagged.jpg", "2020-03-09T12:00:00Z", {
+        rating: 5,
+        tags: ["Me", "Pat Example"],
+      });
       await addPhoto(db, "other.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
       expect(await pickOnThisDayPhoto(db, "2026-03-09")).toBe("/tagged.jpg");
       // The shape the People page writes, widened to the keyword tag.
-      await db.setDefaultExclusionFilter({
+      await db.maintenance.setDefaultExclusionFilter({
         operation: "or",
         conditions: [{ faceCluster: 12345 }, { tags: "Pat Example" }],
       });
@@ -151,7 +188,8 @@ describe("pickOnThisDayPhoto", () => {
 
   it("offers every top-rated finalist, up to ten, in random order", () =>
     withTempDb(async (db) => {
-      for (let i = 0; i < 12; i++) await addPhoto(db, `best/${i}.jpg`, "2020-03-09T12:00:00Z", { rating: 5 });
+      for (let i = 0; i < 12; i++)
+        await addPhoto(db, `best/${i}.jpg`, "2020-03-09T12:00:00Z", { rating: 5 });
       await addPhoto(db, "lower.jpg", "2020-03-09T12:00:00Z", { rating: 4 });
       const picks = await pickOnThisDayPhotos(db, "2026-03-09");
       expect(picks).toHaveLength(10);
@@ -169,18 +207,27 @@ describe("pickOnThisDayPhoto", () => {
 });
 
 describe("pushImageUrl", () => {
-  const params = (link: string | null) => new URL(link ?? "", "https://photos.example").searchParams;
+  const params = (link: string | null) =>
+    new URL(link ?? "", "https://photos.example").searchParams;
 
   it("grants one photo, for a day", () => {
     const link = params(pushImageUrl("/a.jpg", "image", nineAm));
     expect(verifyPushImageUrl(link, nineAm)).toEqual({ path: "/a.jpg", height: 640 });
-    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 23 * 3_600_000))).not.toBeNull();
-    expect(verifyPushImageUrl(link, new Date(nineAm.getTime() + 24 * 3_600_000))).toBeNull();
+    expect(
+      verifyPushImageUrl(link, new Date(nineAm.getTime() + 23 * 3_600_000)),
+    ).not.toBeNull();
+    expect(
+      verifyPushImageUrl(link, new Date(nineAm.getTime() + 24 * 3_600_000)),
+    ).toBeNull();
   });
 
   it("refuses an altered link, an unknown size and a folder", () => {
     const link = params(pushImageUrl("/a.jpg", "icon", nineAm));
-    for (const [name, value] of [["path", "/b.jpg"], ["expires", "99999999999999"], ["sig", "x"]]) {
+    for (const [name, value] of [
+      ["path", "/b.jpg"],
+      ["expires", "99999999999999"],
+      ["sig", "x"],
+    ]) {
       const altered = new URLSearchParams(link);
       altered.set(name, value);
       expect(verifyPushImageUrl(altered, nineAm)).toBeNull();
@@ -188,7 +235,9 @@ describe("pushImageUrl", () => {
     const original = new URLSearchParams(link);
     original.set("size", "original");
     expect(verifyPushImageUrl(original, nineAm)?.height).toBe(160);
-    expect(verifyPushImageUrl(params(pushImageUrl("/a/", "icon", nineAm)), nineAm)).toBeNull();
+    expect(
+      verifyPushImageUrl(params(pushImageUrl("/a/", "icon", nineAm)), nineAm),
+    ).toBeNull();
   });
 
   it("is off, and no link verifies, without a VAPID key", () => {
@@ -201,7 +250,11 @@ describe("pushImageUrl", () => {
 
 describe("sendOnThisDay", () => {
   const withDevice = (
-    test: (ctx: { db: IndexDatabase; store: PushSubscriptionStore; sessionToken: string }) => Promise<void>,
+    test: (ctx: {
+      db: IndexDatabase;
+      store: PushSubscriptionStore;
+      sessionToken: string;
+    }) => Promise<void>,
   ) =>
     withTempDb(async (db, sqlite) => {
       await addPhoto(db, "trip/a & b.jpg", "2020-03-09T12:00:00Z");
@@ -225,10 +278,17 @@ describe("sendOnThisDay", () => {
       expect(send).toHaveBeenCalledTimes(1);
       const [subscription, payload] = send.mock.calls[0];
       expect(subscription).toEqual({ endpoint, keys: { p256dh: "p", auth: "a" } });
-      const message = JSON.parse(String(payload)) as { url: string; image: string; icon: string };
+      const message = JSON.parse(String(payload)) as {
+        url: string;
+        image: string;
+        icon: string;
+      };
       expect(message.url).toBe("/?preview=%2Ftrip%2Fa+%26+b.jpg");
       // The picture comes as small signed copies the browser can fetch without signing in.
-      for (const [size, link] of [["image", message.image], ["icon", message.icon]] as const) {
+      for (const [size, link] of [
+        ["image", message.image],
+        ["icon", message.icon],
+      ] as const) {
         const { pathname, searchParams } = new URL(link, "https://photos.example");
         expect(pathname).toBe("/api/push/image");
         expect(verifyPushImageUrl(searchParams, nineAm)).toEqual({
@@ -285,7 +345,10 @@ describe("sendOnThisDay", () => {
 
   it("sends nothing to Safari, which can't show the photo, once a day", () =>
     withDevice(async ({ db, store, sessionToken }) => {
-      await store.save({ endpoint: appleEndpoint, p256dh: "p", auth: "a", sessionToken }, null);
+      await store.save(
+        { endpoint: appleEndpoint, p256dh: "p", auth: "a", sessionToken },
+        null,
+      );
       const send = mockSend();
       await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).toHaveBeenCalledTimes(1);
@@ -313,12 +376,16 @@ describe("sendOnThisDay", () => {
       expect(await store.due("2026-03-09")).toEqual([]);
     }));
 
-  it.each([404, 410])("forgets a device the push service reports gone (%i)", (statusCode) =>
-    withDevice(async ({ db, store }) => {
-      const send = mockSend().mockRejectedValue(Object.assign(new Error("gone"), { statusCode }));
-      await sendOnThisDay(db, store, nineAm, render, send);
-      expect(await store.due("2099-01-01")).toEqual([]);
-    }),
+  it.each([404, 410])(
+    "forgets a device the push service reports gone (%i)",
+    (statusCode) =>
+      withDevice(async ({ db, store }) => {
+        const send = mockSend().mockRejectedValue(
+          Object.assign(new Error("gone"), { statusCode }),
+        );
+        await sendOnThisDay(db, store, nineAm, render, send);
+        expect(await store.due("2099-01-01")).toEqual([]);
+      }),
   );
 
   it.each([
@@ -329,7 +396,9 @@ describe("sendOnThisDay", () => {
     [{ statusCode: 403 }, 1],
   ])("after %j, two checks make %i attempt(s)", (failure, attempts) =>
     withDevice(async ({ db, store }) => {
-      const send = mockSend().mockRejectedValue(Object.assign(new Error("failed"), failure));
+      const send = mockSend().mockRejectedValue(
+        Object.assign(new Error("failed"), failure),
+      );
       await sendOnThisDay(db, store, nineAm, render, send);
       await sendOnThisDay(db, store, nineAm, render, send);
       expect(send).toHaveBeenCalledTimes(attempts);

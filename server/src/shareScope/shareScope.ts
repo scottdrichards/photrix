@@ -45,7 +45,10 @@ export class ShareScopeError extends Error {
 const withTimeout = <T>(p: Promise<T>, label: string): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error(`${label} search timed out after ${config().search.timeoutMs}ms`)),
+      () =>
+        reject(
+          new Error(`${label} search timed out after ${config().search.timeoutMs}ms`),
+        ),
       config().search.timeoutMs,
     );
     p.then(
@@ -126,14 +129,21 @@ export const assertShareFilterIsScoped = (
  */
 export const resolveShareFilter = async (
   shareScope: ShareScope<unknown>,
-  database: Pick<IndexDatabase, "getDefaultExclusionFilter">,
+  database: {
+    maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
+  },
   cacheKey?: string,
 ): Promise<FilterElement> => {
   const filter = await resolveUncheckedShareFilter(shareScope, cacheKey);
-  assertShareFilterIsScoped(filter, { allowWholeLibrary: isWholeLibraryShare(shareScope) });
-  const exclusion = await database.getDefaultExclusionFilter();
+  assertShareFilterIsScoped(filter, {
+    allowWholeLibrary: isWholeLibraryShare(shareScope),
+  });
+  const exclusion = await database.maintenance.getDefaultExclusionFilter();
   return exclusion
-    ? { operation: "and", conditions: [filter, { operation: "not", conditions: [exclusion] }] }
+    ? {
+        operation: "and",
+        conditions: [filter, { operation: "not", conditions: [exclusion] }],
+      }
     : filter;
 };
 
@@ -146,7 +156,7 @@ const resolveUncheckedShareFilter = async (
   cacheKey?: string,
 ): Promise<FilterElement> => {
   if (!shareScope.semanticQuery?.trim()) {
-    return (shareScope.filter ?? {});
+    return shareScope.filter ?? {};
   }
   if (!cacheKey) {
     return resolveSemanticShareFilter(shareScope);
@@ -163,7 +173,8 @@ const resolveUncheckedShareFilter = async (
   resolvedShareFilters.set(cacheKey, entry);
   // A failure isn't cached: the next request retries.
   filter.catch(() => {
-    if (resolvedShareFilters.get(cacheKey) === entry) resolvedShareFilters.delete(cacheKey);
+    if (resolvedShareFilters.get(cacheKey) === entry)
+      resolvedShareFilters.delete(cacheKey);
   });
   return filter;
 };
@@ -171,18 +182,21 @@ const resolveUncheckedShareFilter = async (
 const resolveSemanticShareFilter = async (
   shareScope: ShareScope<unknown>,
 ): Promise<FilterElement> => {
-  const baseFilter = (shareScope.filter ?? {});
+  const baseFilter = shareScope.filter ?? {};
   const semanticQuery = shareScope.semanticQuery?.trim() ?? "";
   // A share's text matching stays on transcripts: widening it to captions,
   // tags and paths would silently grant existing links more photos. Tokens
   // minted before the two kinds merged name the old sources; those keep
   // exactly the searches they named rather than gaining the rest of the kind.
   const partsFor = (source: string): Array<"image" | "audio" | "transcript"> => {
-    if (source === "image" || source === "audio" || source === "transcript") return [source];
+    if (source === "image" || source === "audio" || source === "transcript")
+      return [source];
     if (toSearchSource(source) === "semantic") return ["image", "audio"];
     return toSearchSource(source) === "text" ? ["transcript"] : [];
   };
-  const named = [...new Set((shareScope.searchSources ?? [...SEARCH_SOURCES]).flatMap(partsFor))];
+  const named = [
+    ...new Set((shareScope.searchSources ?? [...SEARCH_SOURCES]).flatMap(partsFor)),
+  ];
   // Nothing recognisable still has to narrow by the query, never drop it.
   const parts = named.length > 0 ? named : SEARCH_SOURCES.flatMap(partsFor);
 
