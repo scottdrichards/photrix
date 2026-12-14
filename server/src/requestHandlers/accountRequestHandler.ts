@@ -63,9 +63,9 @@ const readBody = <Schema extends z.ZodType>({ req, res }: RouteContext, schema: 
   readValidatedJson(req, res, schema, { withPath: false, ifEmpty: {} });
 
 /** Every route, keyed by `METHOD /path`. */
-const routes: Record<string, (ctx: RouteContext) => Promise<void>> = {
+const routes: Record<string, (ctx: RouteContext) => void | Promise<void>> = {
   // Whoami.
-  "GET /api/account": async ({ res, username }) => {
+  "GET /api/account": ({ res, username }) => {
     writeJson(res, 200, {
       username,
       // Passkeys only make sense once the server is configured with a real
