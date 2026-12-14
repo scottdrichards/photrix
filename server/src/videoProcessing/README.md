@@ -12,7 +12,9 @@ share exports and the frames the face pass looks at.
 | `hlsService.ts` | `serveHls`: answers one HLS request (master, variant playlist or segment) as a typed result the handler maps to a response |
 | `hlsEncodeQueue.ts` | claims an encode for a variant and queues it on the orchestrator's blocking queue |
 | `hlsPlaylistRewrite.ts`, `hlsSegmentNames.ts` | points ffmpeg's playlists at the files API; `segment_NNN.ts` names |
-| `generateMultibitrateHLS.ts` | one on-demand ffmpeg encode per HLS variant (360p/720p/1080p) |
+| `hlsLayout.ts` | the bitrate ladder (360p to 2160p), the HLS cache layout and the master playlist |
+| `encodePipeline.ts` | the decode, filter and encode pipeline for a GPU and source, and its fallback tiers (also used by the share export) |
+| `generateMultibitrateHLS.ts` | one on-demand ffmpeg encode per HLS variant |
 | `buildHlsPlaylist.ts`, `hlsOutputFrameRate.ts` | the synthetic VOD playlist and the output frame rate |
 | `hlsSession.ts` | encode lifecycle: kill an idle encode, delete an idle tree, restart on a far seek |
 | `hlsSegmentWatcher.ts` | lets a segment request wait for the encoder to write it |
