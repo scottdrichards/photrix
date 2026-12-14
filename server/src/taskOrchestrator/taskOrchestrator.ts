@@ -19,32 +19,14 @@ import {
   unmetResources,
 } from "./taskResources.ts";
 import { createTaskStatusCache } from "./taskStatusCache.ts";
+import { createUserActivity, type UserActivityLease } from "./userActivity.ts";
 
 const log = getLogger("TaskOrchestrator");
 
-// After a user request, background/implied work treats the user as "active" for
-// this long and yields via the duty cycle so the request is served promptly.
-const ACTIVITY_COOLDOWN_MS = 2_000;
 // Under pressure, background work runs on a duty cycle rather than stopping: an
 // OFF rest where pressured runners pause, then an ON burst where they run. This
 // keeps the backlog always making progress while freeing disk/CPU in between
 // (PHOTRIX_BG_DUTY_ON_MS / PHOTRIX_BG_DUTY_OFF_MS).
-// Hard ceiling on how long a single user-activity lease can hold background work
-// in a full stop without being refreshed. A lease whose release never runs (a
-// response whose finish/close never fired, a lifecycle hook that never ended) used
-// to pin a bare counter above zero forever, silently freezing all indexing: new
-// and moved files sat unprocessed for 37h before anyone noticed. Past this age the
-// lease is dropped and logged loudly by label so the leaking caller can be found.
-// Well above the HTTP server's 5-minute requestTimeout; long-lived holders (HLS
-// playback) refresh their lease while in use. PHOTRIX_USER_LEASE_MAX_MS.
-
-// One holder of user activity (an in-flight request, a playback session, the
-// startup warmup). release() is idempotent; refresh() pushes out the expiry for
-// holders that legitimately outlive PHOTRIX_USER_LEASE_MAX_MS.
-type UserActivityLease = {
-  release: () => void;
-  refresh: () => void;
-};
 
 export type TaskOrchestrator = {
   // Also implicates implied tasks
@@ -162,34 +144,10 @@ export const createTaskOrchestrator = (
   //      freeing CPU between bursts; high-priority work (the filesystem scan)
   //      keeps running full speed. Workers are NOT frozen here — the goal is to
   //      keep making progress, just more gently.
-  let userActiveUntil = 0;
-  // Activity leases currently held. While any are live the box belongs to the
-  // user, so background work stays fully stopped regardless of the cooldown
-  // clock; the cooldown only adds a trailing grace period after the last one.
-  type LeaseState = { label: string; startedAt: number; expiresAt: number };
-  const activeLeases = new Set<LeaseState>();
-  const expireStaleLeases = () => {
-    if (activeLeases.size === 0) return;
-    const t = now();
-    for (const lease of activeLeases) {
-      if (t < lease.expiresAt) continue;
-      activeLeases.delete(lease);
-      log.warn(
-        { label: lease.label, ageMs: t - lease.startedAt },
-        "User-activity lease expired without release; dropping it so background work can resume",
-      );
-      recordServerDiagnosticEvent({
-        level: "warn",
-        event: "task.userLease.expired",
-        message: `User-activity lease expired: ${lease.label}`,
-        data: { label: lease.label, ageMs: t - lease.startedAt },
-      });
-    }
-  };
-  const userActive = () => {
-    expireStaleLeases();
-    return activeLeases.size > 0 || now() < userActiveUntil;
-  };
+  //
+  // Whether the user is active decides regime 1. Reconciled after every change; defined below with the rest of the backoff.
+  const userActivity = createUserActivity({ now, onChange: () => reconcileBackoff() });
+  const userActive = userActivity.isActive;
 
   // Regime 1: background/implied work must be fully stopped.
   const fullStop = () => !processBackgroundTasks || userActive();
@@ -327,11 +285,8 @@ export const createTaskOrchestrator = (
 
   const getDiagnosticsSnapshot = () => ({
     processBackgroundTasks,
-    activeRequests: activeLeases.size,
-    activeLeases: [...activeLeases].map(({ label, startedAt }) => ({
-      label,
-      ageMs: now() - startedAt,
-    })),
+    activeRequests: userActivity.leaseCount(),
+    activeLeases: userActivity.leases(),
     userActive: userActive(),
     overloaded: overloadActive(),
     dutyOff,
@@ -564,34 +519,8 @@ export const createTaskOrchestrator = (
     onQueueExhausted: (callback: () => void) => {
       onQueueExhausted = callback;
     },
-    noteUserActivity: () => {
-      userActiveUntil = now() + ACTIVITY_COOLDOWN_MS;
-      reconcileBackoff();
-    },
-    beginUserRequest: (label: string) => {
-      const startedAt = now();
-      const lease: LeaseState = {
-        label,
-        startedAt,
-        expiresAt: startedAt + config().background.userLeaseMaxMs,
-      };
-      activeLeases.add(lease);
-      // Extend the cooldown immediately too, so even a request that ends before
-      // the next reconcile still leaves a trailing grace window.
-      userActiveUntil = now() + ACTIVITY_COOLDOWN_MS;
-      reconcileBackoff();
-      return {
-        release: () => {
-          if (!activeLeases.delete(lease)) return; // already released or expired
-          userActiveUntil = now() + ACTIVITY_COOLDOWN_MS;
-          reconcileBackoff();
-        },
-        refresh: () => {
-          if (activeLeases.has(lease))
-            lease.expiresAt = now() + config().background.userLeaseMaxMs;
-        },
-      };
-    },
+    noteUserActivity: userActivity.note,
+    beginUserRequest: userActivity.begin,
     getDiagnosticsSnapshot,
   };
 };
