@@ -1,4 +1,3 @@
-import { access } from "node:fs/promises";
 import path from "node:path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import type { StandardHeight } from "../common/standardHeights.ts";
@@ -12,6 +11,7 @@ import { generateVideoThumbnail } from "../videoProcessing/videoUtils.ts";
 import { convertImageToMultipleSizes, IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { convertEmbeddedThumbnail } from "./embeddedThumbnail.ts";
 import { config } from "../config/config.ts";
+import { fileExists } from "../common/fileExists.ts";
 
 const log = getLogger("thumbnailBackfill");
 
@@ -103,11 +103,6 @@ export const createReadPacer = (
   };
 };
 
-const exists = (filePath: string): Promise<boolean> =>
-  access(filePath).then(
-    () => true,
-    () => false,
-  );
 
 type PlannedWork = { readBytes: number; run: () => Promise<unknown> };
 
@@ -121,7 +116,7 @@ export const planThumbnailWork = async (
   sizeInBytes: number | null,
 ): Promise<PlannedWork | null> => {
   if (mimeType.startsWith("video/")) {
-    if (await exists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, "jpg")))
+    if (await fileExists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, "jpg")))
       return null;
     return {
       readBytes: VIDEO_THUMBNAIL_READ_ESTIMATE_BYTES,
@@ -133,15 +128,15 @@ export const planThumbnailWork = async (
   // The micro tile is either the JPEG's embedded EXIF thumbnail (160.micro2)
   // or, when there is none, a full-decode 160 — see microThumbnail.ts.
   const [hasTile, hasEmbeddedMicro, hasDecodedMicro] = await Promise.all([
-    exists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
-    exists(
+    fileExists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
+    fileExists(
       getMirroredCachedFilePath(
         fullPath,
         `${MICRO_HEIGHT}.micro2`,
         IMAGE_OUTPUT_EXTENSION,
       ),
     ),
-    exists(getMirroredCachedFilePath(fullPath, MICRO_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
+    fileExists(getMirroredCachedFilePath(fullPath, MICRO_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
   ]);
   const hasMicro = hasEmbeddedMicro || hasDecodedMicro;
   if (hasTile && hasMicro) return null;

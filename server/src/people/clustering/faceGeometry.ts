@@ -1,10 +1,11 @@
 import { planSplit } from "../review/faceReview.ts";
+import { dotProduct } from "../../common/dotProduct.ts";
 
 /**
  * The geometry of a face cluster: a centre and a distance.
  *
  * A cluster is a **spherical cap** — a centre direction plus a similarity floor,
- * where a face belongs iff `dot(face, centre) >= minSimilarity`. Embeddings are
+ * where a face belongs iff `dotProduct(face, centre) >= minSimilarity`. Embeddings are
  * unit vectors, so "distance" here is an angle on the unit sphere and a cap is
  * the sphere's equivalent of a ball.
  *
@@ -31,7 +32,7 @@ import { planSplit } from "../review/faceReview.ts";
 export type Cap = {
   /** Unit-length direction. */
   centre: Float32Array;
-  /** Similarity floor: a face is inside iff dot(face, centre) >= this. */
+  /** Similarity floor: a face is inside iff dotProduct(face, centre) >= this. */
   minSimilarity: number;
 };
 
@@ -48,12 +49,6 @@ const EXCLUSION_EPSILON = 1e-5;
 const clampUnitRange = (value: number): number =>
   value > 1 ? 1 : value < -1 ? -1 : value;
 
-export const dot = (a: Float32Array, b: Float32Array): number => {
-  const length = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < length; i += 1) sum += a[i] * b[i];
-  return sum;
-};
 
 export const normalize = (vector: Float32Array): Float32Array => {
   let magnitudeSquared = 0;
@@ -74,7 +69,7 @@ export const normalize = (vector: Float32Array): Float32Array => {
  * that `growCapToInclude` moves exactly half the overshoot.
  */
 export const slerp = (a: Float32Array, b: Float32Array, t: number): Float32Array => {
-  const cosOmega = clampUnitRange(dot(a, b));
+  const cosOmega = clampUnitRange(dotProduct(a, b));
   const omega = Math.acos(cosOmega);
   const sinOmega = Math.sin(omega);
   // Coincident (or antipodal, where the path is undefined): nothing to rotate
@@ -127,7 +122,7 @@ export const minimalEnclosingCap = (
     let furthest = vectors[0];
     let lowest = Infinity;
     for (const vector of vectors) {
-      const similarity = dot(vector, centre);
+      const similarity = dotProduct(vector, centre);
       if (similarity < lowest) {
         lowest = similarity;
         furthest = vector;
@@ -138,7 +133,7 @@ export const minimalEnclosingCap = (
 
   let minSimilarity = Infinity;
   for (const vector of vectors) {
-    const similarity = dot(vector, centre);
+    const similarity = dotProduct(vector, centre);
     if (similarity < minSimilarity) minSimilarity = similarity;
   }
   return { centre, minSimilarity };
@@ -161,7 +156,7 @@ export const minimalEnclosingCap = (
  * A vector already inside is returned unchanged.
  */
 export const growCapToInclude = (cap: Cap, vector: Float32Array): Cap => {
-  const similarity = dot(vector, cap.centre);
+  const similarity = dotProduct(vector, cap.centre);
   if (similarity >= cap.minSimilarity) return cap;
 
   const capAngle = Math.acos(clampUnitRange(cap.minSimilarity));
@@ -189,7 +184,7 @@ export const growCapToInclude = (cap: Cap, vector: Float32Array): Cap => {
  * situation visible before it is applied rather than after.
  */
 export const shrinkCapToExclude = (cap: Cap, vector: Float32Array): number =>
-  dot(vector, cap.centre) + EXCLUSION_EPSILON;
+  dotProduct(vector, cap.centre) + EXCLUSION_EPSILON;
 
 /** Members of `vectors` that a cap with this floor would no longer hold. */
 export const collateralOf = <T extends { vector: Float32Array }>(
@@ -198,7 +193,7 @@ export const collateralOf = <T extends { vector: Float32Array }>(
   members: T[],
 ): T[] =>
   members.filter((member) => {
-    const similarity = dot(member.vector, cap.centre);
+    const similarity = dotProduct(member.vector, cap.centre);
     return similarity >= cap.minSimilarity && similarity < minSimilarity;
   });
 
@@ -264,7 +259,7 @@ export const refitCaps = (
     if (!cap) continue;
 
     const contaminated = avoid.some(
-      (vector) => dot(vector, cap.centre) >= cap.minSimilarity,
+      (vector) => dotProduct(vector, cap.centre) >= cap.minSimilarity,
     );
     const budgetLeft = caps.length + pending.length + 1 < maxCaps;
 

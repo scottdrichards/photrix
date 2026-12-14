@@ -52,14 +52,6 @@ export const MOMENT_VISUAL_SIMILARITY_THRESHOLD = 0.93;
  */
 const REPRESENTATIVE_QUALITY_BONUS_WEIGHT = 0.5;
 
-/** Unit vector dot product == cosine similarity (embeddingCodec's decode
- * re-normalizes to unit length, so no extra magnitude division is needed). */
-export const dot = (a: Float32Array, b: Float32Array): number => {
-  const length = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < length; i += 1) sum += a[i] * b[i];
-  return sum;
-};
 
 /**
  * Cosine similarity between a candidate embedding and a running (unnormalized)
