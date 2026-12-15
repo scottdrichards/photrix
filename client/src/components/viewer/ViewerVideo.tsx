@@ -8,6 +8,7 @@ import { PlaybackBottleneckBadge } from "./PlaybackBottleneckBadge";
 import { TranscriptSearch } from "./TranscriptSearch";
 import type { useVideoPlayback } from "./useVideoPlayback";
 import type { useViewerTranscript } from "./useViewerTranscript";
+import { VideoControls } from "./VideoControls";
 import { VideoFaceStrip } from "./VideoFaceStrip";
 import { VideoLoadingOverlay } from "./VideoLoadingOverlay";
 import { VideoPeopleTimeline } from "./VideoPeopleTimeline";
@@ -35,6 +36,11 @@ type Props = {
   naming: boolean;
   readOnly: boolean;
   onPickFace: (face: NamedFace) => void;
+  /** The viewer's controls are hidden; the player's hide with them. */
+  controlsHidden: boolean;
+  /** On a phone, a tap on the picture shows or hides the controls. */
+  onTapVideo?: () => void;
+  onPlayerMenuOpenChange: (open: boolean) => void;
 };
 
 /** The video player with its overlays, the status badge and the people timeline under it. */
@@ -48,6 +54,9 @@ export const ViewerVideo = ({
   naming,
   readOnly,
   onPickFace,
+  controlsHidden,
+  onTapVideo,
+  onPlayerMenuOpenChange,
 }: Props) => {
   const { videoStatus, playback, bottleneck, retry, activeLevelHeight, videoAspectRatio, setVideoAspectRatio } = video;
   const { transcriptTrackUrl, showCaptions, setShowCaptions, transcriptSegments } = transcript;
@@ -96,7 +105,9 @@ export const ViewerVideo = ({
         <video
           ref={videoRef}
           key={photo.path}
-          controls
+          // photrix's own controls (VideoControls) stand in for the browser's,
+          // so the video's settings can live in the player's menu.
+          playsInline
           className={css.videoMedia}
           poster={photo.previewUrl}
           preload="metadata"
@@ -128,6 +139,16 @@ export const ViewerVideo = ({
           />
         )}
         <VideoLoadingOverlay state={playback} onRetry={retry} />
+        <VideoControls
+          videoRef={videoRef}
+          path={photo.path}
+          durationHint={photo.metadata?.duration}
+          video={video}
+          transcript={transcript}
+          hidden={controlsHidden}
+          onTapVideo={onTapVideo}
+          onMenuOpenChange={onPlayerMenuOpenChange}
+        />
         <VideoScrubPreview
           videoRef={videoRef}
           path={photo.path}

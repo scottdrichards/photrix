@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import {
   ArrowDownload24Regular,
-  ClosedCaption24Regular,
-  ClosedCaptionOff24Regular,
-  DocumentSearch24Regular,
   ImageEdit24Regular,
   Info24Regular,
   Print24Regular,
@@ -11,17 +8,13 @@ import {
   Share24Regular,
 } from "@fluentui/react-icons";
 import type { PhotoItem } from "../../api";
-import type { useVideoPlayback } from "./useVideoPlayback";
-import type { useViewerTranscript } from "./useViewerTranscript";
 
-/** What both the desktop toolbar and the phone's top bar and menu are given. */
+/**
+ * What both the desktop toolbar and the phone's top bar and menu are given. A
+ * video's own settings (quality, captions, speed) live in its player.
+ */
 export type ViewerActionProps = {
   photo: PhotoItem;
-  video: Pick<
-    ReturnType<typeof useVideoPlayback>,
-    "videoStatus" | "hlsLevels" | "manualLevel" | "activeLevelHeight" | "chooseLevel"
-  >;
-  transcript: ReturnType<typeof useViewerTranscript>;
   showFaces: boolean;
   faceToggleDisabled: boolean;
   onToggleFaces: () => void;
@@ -34,15 +27,7 @@ export type ViewerActionProps = {
 };
 
 export type ViewerAction = {
-  id:
-    | "share"
-    | "download"
-    | "print"
-    | "searchCaptions"
-    | "captions"
-    | "faces"
-    | "edit"
-    | "info";
+  id: "share" | "download" | "print" | "faces" | "edit" | "info";
   /** The button's accessible name on the desktop toolbar. */
   label: string;
   /** The desktop tooltip, where it says more than the label. */
@@ -63,7 +48,6 @@ export type ViewerAction = {
 /** The viewer's actions for this item, in toolbar order. */
 export const viewerActions = ({
   photo,
-  transcript,
   showFaces,
   faceToggleDisabled,
   onToggleFaces,
@@ -99,30 +83,6 @@ export const viewerActions = ({
       onClick: () => window.print(),
       look: "info",
     },
-    isVideo &&
-      transcript.transcriptSegments.length > 0 && {
-        id: "searchCaptions",
-        label: "Search captions",
-        title: "Find where something is said",
-        menuLabel: "Find in captions",
-        icon: <DocumentSearch24Regular />,
-        onClick: () => transcript.setShowTranscriptSearch((current) => !current),
-        pressed: transcript.showTranscriptSearch,
-        look: "face",
-      },
-    isVideo &&
-      Boolean(transcript.transcriptTrackUrl) && {
-        id: "captions",
-        label: transcript.showCaptions ? "Hide captions" : "Show captions",
-        menuLabel: transcript.showCaptions ? "Hide captions" : "Show captions",
-        icon: transcript.showCaptions ? (
-          <ClosedCaption24Regular />
-        ) : (
-          <ClosedCaptionOff24Regular />
-        ),
-        onClick: () => transcript.setShowCaptions((current) => !current),
-        look: "face",
-      },
     {
       id: "faces",
       label: showFaces ? "Hide faces" : "Show faces",
@@ -153,20 +113,4 @@ export const viewerActions = ({
     },
   ];
   return actions.filter((action): action is ViewerAction => Boolean(action));
-};
-
-/** The quality picker's choices, best first, when the stream offers more than one. */
-export const qualityChoices = ({
-  photo,
-  video: { videoStatus, hlsLevels, activeLevelHeight },
-}: Pick<ViewerActionProps, "photo" | "video">) => {
-  if (photo.mediaType !== "video" || videoStatus !== "hls" || hlsLevels.length <= 1)
-    return null;
-  return [
-    { value: -1, label: `Auto${activeLevelHeight ? ` (${activeLevelHeight}p)` : ""}` },
-    ...[...hlsLevels].reverse().map((level) => ({
-      value: level.index,
-      label: level.height >= 2160 ? "4K" : `${level.height}p`,
-    })),
-  ];
 };

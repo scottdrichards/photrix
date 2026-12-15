@@ -134,12 +134,16 @@ export function FullscreenViewer() {
   // on a tap (or by themselves while a video plays).
   const compact = useCompactViewer();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
+  const isVideo = photoMediaType === "video";
+  // A playing video hides the controls on any screen, as video players do; a
+  // photo's hide only on a phone, on a tap.
   const chrome = useViewerChromeVisibility({
-    enabled: compact && !editMode,
+    enabled: (compact || isVideo) && !editMode,
     photoPath,
-    isVideo: photoMediaType === "video",
+    isVideo,
     videoRef,
-    holdOpen: menuOpen,
+    holdOpen: menuOpen || playerMenuOpen,
   });
 
   const { setCropActive } = edit;
@@ -193,8 +197,6 @@ export function FullscreenViewer() {
 
   const actionProps = photo && {
     photo,
-    video,
-    transcript,
     showFaces: faces.showFaces,
     faceToggleDisabled,
     onToggleFaces: () => faces.setShowFaces((current) => !current),
@@ -242,8 +244,17 @@ export function FullscreenViewer() {
               onClick={handleContainerClick}
               onTouchStart={usesSwipeViewer ? undefined : handleTouchStart}
               onTouchEnd={usesSwipeViewer ? undefined : handleTouchEnd}
-              // A touch while a video plays brings its controls back.
-              onPointerDown={compact && photo.mediaType === "video" ? chrome.reveal : undefined}
+              // A touch, or the mouse moving, while a video plays brings its
+              // controls back. On a phone a tap on the picture itself is the
+              // player's: it shows or hides them.
+              onPointerDown={
+                photo.mediaType === "video"
+                  ? (e) => {
+                      if (!(compact && e.target === videoRef.current)) chrome.reveal();
+                    }
+                  : undefined
+              }
+              onPointerMove={photo.mediaType === "video" && !compact ? chrome.reveal : undefined}
             >
               {actionProps && compact && (
                 <ViewerTopBar
@@ -261,7 +272,7 @@ export function FullscreenViewer() {
                   onMenuOpenChange={setMenuOpen}
                 />
               )}
-              {actionProps && !compact && <ViewerToolbar {...actionProps} />}
+              {actionProps && !compact && <ViewerToolbar {...actionProps} hidden={chrome.hidden} />}
               {!compact && photo.mediaType !== "video" && photo.livePhotoUrl && (
                 <button
                   type="button"
@@ -323,6 +334,9 @@ export function FullscreenViewer() {
                   naming={Boolean(faces.activeFaceAssign)}
                   readOnly={READ_ONLY}
                   onPickFace={faces.setActiveFaceAssign}
+                  controlsHidden={chrome.hidden}
+                  onTapVideo={compact ? chrome.toggle : undefined}
+                  onPlayerMenuOpenChange={setPlayerMenuOpen}
                 />
               ) : showLiveVideo && photo.livePhotoUrl ? (
                 // Feedback #104: without a poster, the still image
