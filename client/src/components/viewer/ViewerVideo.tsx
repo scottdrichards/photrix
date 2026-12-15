@@ -145,6 +145,7 @@ export const ViewerVideo = ({
           durationHint={photo.metadata?.duration}
           video={video}
           transcript={transcript}
+          phase={playback.phase}
           hidden={controlsHidden}
           onTapVideo={onTapVideo}
           onMenuOpenChange={onPlayerMenuOpenChange}

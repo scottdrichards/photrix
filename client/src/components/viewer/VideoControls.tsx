@@ -17,6 +17,7 @@ import {
   TopSpeed20Regular,
 } from "@fluentui/react-icons";
 import { logFailure } from "../../logFailure";
+import { Spinner } from "../../Spinner";
 import { playVideo } from "../playVideo";
 import {
   formatTime,
@@ -25,6 +26,7 @@ import {
   speedLabel,
 } from "./playerSettings";
 import { usePopupMenu } from "./usePopupMenu";
+import type { PlaybackState } from "./VideoLoadingOverlay";
 import type { useVideoPlayback } from "./useVideoPlayback";
 import type { useViewerTranscript } from "./useViewerTranscript";
 import css from "./VideoControls.module.css";
@@ -42,6 +44,8 @@ type Props = {
     "videoStatus" | "hlsLevels" | "manualLevel" | "activeLevelHeight" | "chooseLevel"
   >;
   transcript: ReturnType<typeof useViewerTranscript>;
+  /** Where getting the stream going has got to. */
+  phase: PlaybackState["phase"];
   /** The viewer's controls are hidden (a tap, or a few idle seconds of playback). */
   hidden: boolean;
   /** On a phone a tap on the picture shows or hides the controls; elsewhere it plays or pauses. */
@@ -68,11 +72,14 @@ export const VideoControls = ({
   durationHint,
   video,
   transcript,
+  phase,
   hidden,
   onTapVideo,
   onMenuOpenChange,
 }: Props) => {
   const [paused, setPaused] = useState(true);
+  // The element is waiting for data it doesn't have yet.
+  const [waiting, setWaiting] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
@@ -134,6 +141,11 @@ export const VideoControls = ({
       setBuffered(end);
     };
     const onClick = () => (onTapVideo ? onTapVideo() : togglePlay());
+    const onWaiting = () => setWaiting(true);
+    const onFlowing = () => setWaiting(false);
+    const flowing = ["playing", "canplay", "pause", "emptied"];
+    el.addEventListener("waiting", onWaiting);
+    for (const name of flowing) el.addEventListener(name, onFlowing);
     const events = [
       "play",
       "pause",
@@ -153,6 +165,8 @@ export const VideoControls = ({
     return () => {
       for (const name of events) el.removeEventListener(name, sync);
       el.removeEventListener("click", onClick);
+      el.removeEventListener("waiting", onWaiting);
+      for (const name of flowing) el.removeEventListener(name, onFlowing);
     };
     // togglePlay only reads the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,12 +202,30 @@ export const VideoControls = ({
     setPage(null);
     run();
   };
+  // The middle of the picture: a spinner while the stream is being set up or
+  // runs dry, which the browser's own controls used to show; otherwise a play
+  // button while paused. Nothing when it can't play: that has its own message.
+  const centre =
+    phase === "unavailable"
+      ? null
+      : phase === "measuring" || phase === "negotiating"
+        ? "loading"
+        : paused
+          ? "play"
+          : waiting || phase === "buffering" || phase === "starting"
+            ? "loading"
+            : null;
   const percent = (value: number) =>
     total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
   return (
     <>
-      {paused && (
+      {centre === "loading" && (
+        <span className={css.loading} role="status" aria-label="Loading">
+          <Spinner />
+        </span>
+      )}
+      {centre === "play" && (
         <button
           type="button"
           className={css.bigPlay}
