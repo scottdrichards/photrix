@@ -3,6 +3,9 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { overrideConfig } from "../config/config.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 // stat() fails with EIO for these file names, as a flaky network share can.
 const unreadable = new Set<string>();

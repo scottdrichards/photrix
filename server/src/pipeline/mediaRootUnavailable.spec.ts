@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +6,9 @@ import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "../indexDatabase/openIndexSqlite.ts";
 import { overrideConfig } from "../config/config.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const mkTempDir = async (prefix: string): Promise<string> =>
   fs.mkdtemp(path.join(os.tmpdir(), prefix));

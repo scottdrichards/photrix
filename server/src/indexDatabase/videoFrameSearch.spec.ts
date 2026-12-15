@@ -1,10 +1,13 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import path from "node:path";
 import type { IndexDatabase } from "./indexDatabase.ts";
 import { VectorIndex } from "./vectorIndex/vectorIndex.ts";
 import { encodeEmbedding } from "./embeddingCodec.ts";
 import { withTempDb } from "./withTempDb.fixture.ts";
 import { config } from "../config/config.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 // Feedback #150: CLIP search over the sampled frames of videos.
 

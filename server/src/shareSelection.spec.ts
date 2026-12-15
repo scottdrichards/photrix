@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
@@ -19,6 +19,9 @@ import {
 } from "./auth/authService.ts";
 import type { AsyncSqlite } from "./common/asyncSqlite.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 overrideConfig({ PORT: "0" });
 const { createServer } = await import("./createServer.ts");

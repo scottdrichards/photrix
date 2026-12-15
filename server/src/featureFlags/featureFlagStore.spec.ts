@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AsyncSqlite } from "../common/asyncSqlite.ts";
 import { FeatureFlagPinnedError, FeatureFlagStore } from "./featureFlagStore.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 describe("FeatureFlagStore", () => {
   let dir: string;

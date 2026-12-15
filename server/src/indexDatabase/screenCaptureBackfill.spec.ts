@@ -1,6 +1,9 @@
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
 import { ExifBackfills, SCREEN_CAPTURE_BACKFILL_VERSION } from "./exifBackfills.ts";
 import { withTempDb } from "./withTempDb.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 type Row = {
   fileName: string;

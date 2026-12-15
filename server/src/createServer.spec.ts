@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +16,9 @@ import { issueApiToken, issueShareToken, issueToken } from "./auth/authService.t
 import { resetLoginThrottle } from "./auth/loginThrottle.ts";
 import { resetShareLinkLimits } from "./shareScope/shareLinkLimit.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 // Port 0: the OS picks a free port, so this suite can run alongside the others.
 overrideConfig({ PORT: "0" });

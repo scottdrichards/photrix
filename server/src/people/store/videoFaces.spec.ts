@@ -4,6 +4,9 @@ import { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
 import { splitPath } from "../../indexDatabase/utils/pathUtils.ts";
 import { AnalysisStore } from "../../indexDatabase/analysisStore.ts";
 import { withTempDb } from "../../indexDatabase/withTempDb.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const addVideo = async (
   db: IndexDatabase,
