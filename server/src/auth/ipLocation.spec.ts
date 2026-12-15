@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import type http from "node:http";
 import { overrideConfig } from "../config/config.fixture.ts";
-import { classifyIp, clientIpFromRequest, compareSessionsForList } from "./ipLocation.ts";
+import {
+  classifyIp,
+  clientIpFromRequest,
+  compareSessionsForList,
+  usesUplink,
+} from "./ipLocation.ts";
 
 describe("classifyIp", () => {
   it("labels private IPv4 ranges as local network", () => {
@@ -87,9 +92,9 @@ describe("clientIpFromRequest", () => {
 
   it("uses the leftmost entry when fewer proxies appended than configured", () => {
     overrideConfig({ PHOTRIX_TRUSTED_PROXY_HOPS: "3" });
-    expect(clientIpFromRequest(requestFrom("127.0.0.1", "203.0.113.7, 198.51.100.2"))).toBe(
-      "203.0.113.7",
-    );
+    expect(
+      clientIpFromRequest(requestFrom("127.0.0.1", "203.0.113.7, 198.51.100.2")),
+    ).toBe("203.0.113.7");
   });
 
   it("ignores the header when no proxy is trusted", () => {
@@ -102,5 +107,20 @@ describe("clientIpFromRequest", () => {
   it("falls back to the connection's address when there is no header", () => {
     expect(clientIpFromRequest(requestFrom("198.51.100.9"))).toBe("198.51.100.9");
     expect(clientIpFromRequest(requestFrom("198.51.100.9", " , "))).toBe("198.51.100.9");
+  });
+});
+
+describe("usesUplink", () => {
+  it("is true for an internet address and for an unknown one", () => {
+    expect(usesUplink("203.0.113.9")).toBe(true);
+    expect(usesUplink("2001:db8::1")).toBe(true);
+    expect(usesUplink(null)).toBe(true);
+  });
+
+  it("is false for the local network and the server itself", () => {
+    expect(usesUplink("192.168.1.20")).toBe(false);
+    expect(usesUplink("::ffff:10.0.0.4")).toBe(false);
+    expect(usesUplink("127.0.0.1")).toBe(false);
+    expect(usesUplink("::1")).toBe(false);
   });
 });

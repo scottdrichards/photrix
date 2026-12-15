@@ -16,7 +16,8 @@ share exports and the frames the face pass looks at.
 | `encodePipeline.ts` | the decode, filter and encode pipeline for a GPU and source, and its fallback tiers (also used by the share export) |
 | `generateMultibitrateHLS.ts` | one on-demand ffmpeg encode per HLS variant |
 | `buildHlsPlaylist.ts`, `hlsOutputFrameRate.ts` | the synthetic VOD playlist and the output frame rate |
-| `hlsSession.ts` | encode lifecycle: kill an idle encode, delete an idle tree, restart on a far seek |
+| `hlsSession.ts` | encode lifecycle: kill an idle encode, delete an idle tree, restart on a far seek, cap encodes running at once |
+| `uploadBudget.ts` | the server's shared upload: what each viewer outside the local network is streaming, and what's left for a new one |
 | `hlsSegmentWatcher.ts` | lets a segment request wait for the encoder to write it |
 | `videoUtils.ts` | thumbnail and scrub-frame extracts (tonemapped for HDR) |
 | `videoStoryboard.ts` | the scrub storyboard JPEG (layout in `@photrix/api-contract/video-storyboard`) |
@@ -31,6 +32,13 @@ playback" in `/documentation/ARCHITECTURE.md`.
 - HLS encodes are queued by `hlsEncodeQueue.ts` on the task orchestrator's
   **blocking** queue, so playback never waits behind background work. A GPU encode first reclaims
   VRAM from the background ML workers (`ensureGpuHeadroom`).
+- At most `PHOTRIX_HLS_MAX_ENCODES` encodes run at once across every viewer
+  (paused ones don't count). A new one takes the slot of an encode nobody is
+  using any more, or waits for one to free, so the running ones stay faster
+  than realtime instead of all falling behind together.
+- Viewers outside the local network share `PHOTRIX_UPLOAD_BUDGET_MBPS`. Playback
+  negotiation gives a new viewer the original only if it fits in what's left,
+  and otherwise offers only the HLS qualities that fit (`maxHeight`).
 - Every ffmpeg/ffprobe run has a timeout: a damaged file or a stalled read from
   a network share must not hold a conversion slot forever.
 - HLS output is ephemeral and lives under `CACHE_DIR`; nothing here writes next

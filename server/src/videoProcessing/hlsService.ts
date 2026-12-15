@@ -10,11 +10,16 @@ import {
   getVariantPlaylistPath,
   getVariantSegmentPath,
   prepareMultibitrateHLSStructure,
+  variantForHeight,
 } from "./hlsLayout.ts";
-import { getCachedVideoDuration, getCachedVideoSourceProfile } from "./getVideoMetadata.ts";
+import {
+  getCachedVideoDuration,
+  getCachedVideoSourceProfile,
+} from "./getVideoMetadata.ts";
 import { getGpuAcceleration } from "./gpuAcceleration.ts";
 import { ensureVariantEncoding, type EncodeTarget } from "./hlsEncodeQueue.ts";
 import {
+  limitMasterPlaylist,
   rewriteMasterPlaylist,
   rewriteVariantPlaylist,
   segmentUrlBase,
@@ -22,7 +27,12 @@ import {
 } from "./hlsPlaylistRewrite.ts";
 import { parseSegmentIndex, segmentFileName } from "./hlsSegmentNames.ts";
 import { waitForHlsFile } from "./hlsSegmentWatcher.ts";
-import { keepVariantAlive, recentEncodeSpeed, touchHlsSession, touchVariant } from "./hlsSession.ts";
+import {
+  keepVariantAlive,
+  recentEncodeSpeed,
+  touchHlsSession,
+  touchVariant,
+} from "./hlsSession.ts";
 
 const hlsLog = getLogger("HLS");
 
@@ -44,6 +54,11 @@ export type HlsRequest = {
   segment: string | null;
   /** Auth token to carry into rewritten URLs, for players that can't send headers. */
   token: string | null;
+  /**
+   * The highest quality the master playlist offers, when the shared upload
+   * can't carry the whole ladder (see uploadBudget). Null offers every rung.
+   */
+  maxHeight?: number | null;
   lookupVideo: () => Promise<IndexedVideo | null | undefined>;
   taskOrchestrator: EncodeTarget["taskOrchestrator"];
   /**
@@ -59,6 +74,8 @@ export type HlsResponse =
   | {
       kind: "segment";
       path: string;
+      /** Nominal bitrate (bps) of the segment's quality, for the upload budget. */
+      bitrate: number;
       /** How long the request waited for the encoder to write the segment. */
       waitMs: number;
       /** The encoder's recent pace in x realtime, when this request waited on it. */
@@ -92,7 +109,9 @@ const waitForSegment = async (opts: {
     while (!clientGone) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) return false;
-      if (await waitForHlsFile(hlsDir, segmentPath, Math.min(SEGMENT_RECHECK_MS, remaining))) {
+      if (
+        await waitForHlsFile(hlsDir, segmentPath, Math.min(SEGMENT_RECHECK_MS, remaining))
+      ) {
         return true;
       }
       if (!existsSync(hlsDir) || clientGone) return false;
@@ -161,7 +180,9 @@ const serveSegment = async (
     // on can end (it reached the file's end, failed, or was dropped to make room
     // for other viewers' encodes), and only a new request would otherwise notice.
     recheck:
-      segmentIndex === null ? undefined : () => ensureVariantEncoding(target, segmentIndex),
+      segmentIndex === null
+        ? undefined
+        : () => ensureVariantEncoding(target, segmentIndex),
   });
   if (!available) {
     recordServerDiagnosticEvent({
@@ -170,7 +191,11 @@ const serveSegment = async (
       message: `Timed out waiting for HLS segment ${segment}`,
       data: { ...diagnostics, queueSnapshot: taskOrchestrator.getDiagnosticsSnapshot() },
     });
-    return { kind: "unavailable", status: 404, error: "HLS segment not found or timed out" };
+    return {
+      kind: "unavailable",
+      status: 404,
+      error: "HLS segment not found or timed out",
+    };
   }
   const waitMs = Date.now() - waitStartedAt;
   // Only a request that waited reads the encoder's pace: the encode was then
@@ -180,7 +205,9 @@ const serveSegment = async (
       ? null
       : recentEncodeSpeed(hlsDir, variantHeight, segmentIndex, (index) => {
           const written = attemptSync(() =>
-            statSync(getVariantSegmentPath(hlsDir, variantHeight, segmentFileName(index))),
+            statSync(
+              getVariantSegmentPath(hlsDir, variantHeight, segmentFileName(index)),
+            ),
           );
           return written.ok ? written.value.mtimeMs : null;
         });
@@ -190,10 +217,19 @@ const serveSegment = async (
     message: `Served HLS segment ${segment}`,
     data: { path: subPath, hlsDir, variantHeight, segment, waitMs, encodeSpeed },
   });
-  return { kind: "segment", path: segmentPath, waitMs, encodeSpeed };
+  return {
+    kind: "segment",
+    path: segmentPath,
+    bitrate: variantForHeight(variantHeight)?.bitrate ?? 0,
+    waitMs,
+    encodeSpeed,
+  };
 };
 
-const serveVariantPlaylist = async (session: Session, variant: string): Promise<HlsResponse> => {
+const serveVariantPlaylist = async (
+  session: Session,
+  variant: string,
+): Promise<HlsResponse> => {
   const { request, hlsDir, durationSeconds } = session;
   const { subPath } = request;
   const variantHeight = clampToSupportedHeight(parseInt(variant, 10), session.sourceSize);
@@ -231,9 +267,16 @@ const serveVariantPlaylist = async (session: Session, variant: string): Promise<
         queueSnapshot: request.taskOrchestrator.getDiagnosticsSnapshot(),
       },
     });
-    return { kind: "unavailable", status: 404, error: "HLS variant playlist not found or timed out" };
+    return {
+      kind: "unavailable",
+      status: 404,
+      error: "HLS variant playlist not found or timed out",
+    };
   }
-  const content = rewriteVariantPlaylist(await readFile(variantPlaylistPath, "utf-8"), baseUrl);
+  const content = rewriteVariantPlaylist(
+    await readFile(variantPlaylistPath, "utf-8"),
+    baseUrl,
+  );
   return { kind: "playlist", content, durationSeconds };
 };
 
@@ -256,7 +299,10 @@ const serveMasterPlaylist = async (session: Session): Promise<HlsResponse> => {
     },
   });
   const content = rewriteMasterPlaylist(
-    await readFile(session.masterPlaylistPath, "utf-8"),
+    limitMasterPlaylist(
+      await readFile(session.masterPlaylistPath, "utf-8"),
+      request.maxHeight ?? null,
+    ),
     variantUrlBase(request.subPath, request.token),
   );
   return { kind: "playlist", content, durationSeconds: session.durationSeconds };
@@ -279,7 +325,11 @@ export const serveHls = async (request: HlsRequest): Promise<HlsResponse> => {
     // Without a duration the player still works; it just can't size the scrubber up front.
     // Memoized: this runs for every playlist and segment request of an unindexed file.
     const probed = await attempt(getCachedVideoDuration(sourcePath));
-    if (!probed.ok) hlsLog.warn({ err: probed.error }, "ffprobe failed; streaming without a known duration");
+    if (!probed.ok)
+      hlsLog.warn(
+        { err: probed.error },
+        "ffprobe failed; streaming without a known duration",
+      );
     else if (probed.value !== null) durationSeconds = probed.value;
   }
 
@@ -297,7 +347,8 @@ export const serveHls = async (request: HlsRequest): Promise<HlsResponse> => {
         kind: "unavailable",
         status: 422,
         error: "HLS not available",
-        message: "No cached HLS and hardware acceleration is not available for on-the-fly encoding",
+        message:
+          "No cached HLS and hardware acceleration is not available for on-the-fly encoding",
       };
     }
     // Writes the dirs and the multi-variant master.m3u8 before answering.

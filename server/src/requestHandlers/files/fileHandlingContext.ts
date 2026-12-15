@@ -24,6 +24,11 @@ export type FileHandlingContext = {
   frameTimeMs: number | null;
   database: IndexDatabase;
   taskOrchestrator: TaskOrchestrator;
+  /**
+   * Who is watching, for the shared upload budget (see uploadBudget): the
+   * stream's key, and whether the response crosses the server's internet link.
+   */
+  viewer: { streamKey: string; usesUplink: boolean };
 };
 
 export const messageOf = (error: unknown): string =>

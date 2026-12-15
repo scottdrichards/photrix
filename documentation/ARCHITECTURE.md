@@ -70,14 +70,19 @@ handling in `files/streamFile.ts`.
    (probed once at app start).
 2. `GET /api/video/negotiate` → `videoNegotiation.ts` picks **direct** (link
    can carry the original and the browser can decode it), **live GPU HLS**,
-   or **error** (with a reason saying which).
+   or **error** (with a reason saying which). For a viewer outside the local
+   network, the original must also fit in the part of the server's shared
+   upload (`PHOTRIX_UPLOAD_BUDGET_MBPS`) other viewers aren't using
+   (`videoProcessing/uploadBudget.ts`); otherwise HLS is offered only up to
+   the quality that fits (`maxHeight` on the master playlist URL).
 3. HLS: hls.js requests the master → variant playlist → segments from
    `files/videoRepresentations.ts` `tryHLSStream`, which hands each to
    `videoProcessing/hlsService.ts` `serveHls`. Each variant is a separate
    on-demand ffmpeg encode (`generateMultibitrateHLS.ts`) at the source's own
    frame rate up to 30fps (`hlsOutputFrameRate.ts`), queued through the
    task orchestrator (`hlsEncodeQueue.ts`), killed after 8s unused and deleted after 90s
-   (`hlsSession.ts`). Segment requests wait for the encoder
+   (`hlsSession.ts`). At most `PHOTRIX_HLS_MAX_ENCODES` run at once across all
+   viewers; past that a new one waits for a slot. Segment requests wait for the encoder
    (`hlsSegmentWatcher.ts`).
 4. Client ABR: hls.js, with upswitches held back by `client/src/components/viewer/hlsAbrGuard.ts`.
    A stalled direct stream falls back to HLS after 3s.

@@ -1,3 +1,5 @@
+import { clientIpFromRequest, usesUplink } from "../../auth/ipLocation.ts";
+import { noteStream, streamKey } from "../../videoProcessing/uploadBudget.ts";
 import * as http from "http";
 import type { Stats } from "fs";
 import { stat } from "fs/promises";
@@ -221,6 +223,7 @@ const fileHandler = async (
     );
   }
 
+  const clientIp = clientIpFromRequest(req);
   const handlingContext: FileHandlingContext = {
     req,
     url,
@@ -238,6 +241,10 @@ const fileHandler = async (
     frameTimeMs: isVideo ? frameTimeMs : null,
     database,
     taskOrchestrator,
+    viewer: {
+      streamKey: streamKey(clientIp, relativePath),
+      usesUplink: usesUplink(clientIp),
+    },
   };
 
   switch (representation) {
@@ -283,6 +290,16 @@ const fileHandler = async (
       res,
       "Requested representation is not supported for this file type",
     );
+  }
+
+  // A video original sent over the internet link counts against the shared
+  // upload budget at its average bitrate while it is being sent.
+  if (isVideo && handlingContext.viewer.usesUplink) {
+    const duration = (await database.files.getFileRecord(relativePath))?.duration;
+    if (duration && duration > 0) {
+      const mbps = (fileStats.size * 8) / duration / 1_000_000;
+      res.once("close", noteStream(handlingContext.viewer.streamKey, mbps));
+    }
   }
 
   streamFile(req, res, normalizedPath, {
