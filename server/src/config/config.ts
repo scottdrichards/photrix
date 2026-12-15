@@ -157,10 +157,20 @@ const read = (env: Env, role: Role) => {
     help: `Required when sign-in is on: the key share links are encrypted with. A random string of at least ${MIN_SHARE_TOKEN_SECRET_LENGTH} characters, e.g. \`openssl rand -base64 32\`. Not the password: every share link carries ciphertext under this key, so a password-derived key would let a link holder test password guesses offline. Changing it invalidates every share link.`,
     minLength: MIN_SHARE_TOKEN_SECRET_LENGTH,
   });
-  const allowUnauthenticated = r.flag("PHOTRIX_ALLOW_UNAUTHENTICATED", false, ["true", "false"], {
-    help: "With sign-in off, the server only listens on 127.0.0.1 and won't start with PHOTRIX_PUBLIC_URL set, so a missing password can't expose the library. true listens on every interface anyway, for a server on a private network with nothing forwarded to it.",
-  });
-  if (role === "server" && !enabled && !allowUnauthenticated && server.publicUrl !== undefined) {
+  const allowUnauthenticated = r.flag(
+    "PHOTRIX_ALLOW_UNAUTHENTICATED",
+    false,
+    ["true", "false"],
+    {
+      help: "With sign-in off, the server only listens on 127.0.0.1 and won't start with PHOTRIX_PUBLIC_URL set, so a missing password can't expose the library. true listens on every interface anyway, for a server on a private network with nothing forwarded to it.",
+    },
+  );
+  if (
+    role === "server" &&
+    !enabled &&
+    !allowUnauthenticated &&
+    server.publicUrl !== undefined
+  ) {
     r.problem(
       "PHOTRIX_PUBLIC_URL is set but sign-in is off: set AUTH_PASSWORD or PHOTRIX_ACCOUNTS, or PHOTRIX_ALLOW_UNAUTHENTICATED=true to serve the library to anyone",
     );
@@ -322,6 +332,12 @@ const read = (env: Env, role: Role) => {
     }),
     paceAheadSegments: r.count("PHOTRIX_HLS_PACE_AHEAD_SEGMENTS", 30, {
       help: "An encode this many segments ahead of the furthest one requested is paused until the player catches up.",
+    }),
+    maxEncodes: r.count("PHOTRIX_HLS_MAX_ENCODES", 2, {
+      help: "Video conversions that may run at once across every viewer. Paused ones (well ahead of their viewer) don't count. Past this a new one waits for a slot, so each running one stays faster than realtime.",
+    }),
+    uploadBudgetMbps: r.countOrZero("PHOTRIX_UPLOAD_BUDGET_MBPS", 20, {
+      help: "Upload speed (Mbps) the server may spend on video for viewers outside the local network, shared by all of them. A new viewer is offered only the sizes that fit in what's left. 0 turns the budget off.",
     }),
   };
 

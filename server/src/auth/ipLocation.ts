@@ -52,6 +52,14 @@ const LABELS: Record<AddressKind, string> = {
   server: "This server",
 };
 
+/**
+ * Whether a request from `ip` travels over the server's internet link: true
+ * for a public address, and for an unknown one (the safe guess), false for the
+ * local network and the server itself.
+ */
+export const usesUplink = (ip: string | null): boolean =>
+  ip === null || classifyAddress(ip) === "public";
+
 export const classifyIp = (ip: string | null): IpLocation => {
   if (!ip) return { ip: null, label: "Unknown" };
   return { ip, label: LABELS[classifyAddress(ip)] };

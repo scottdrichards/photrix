@@ -7,6 +7,7 @@ import {
   parseShareVideoShortSide,
 } from "../../videoProcessing/exportShareVideo.ts";
 import { serveHls } from "../../videoProcessing/hlsService.ts";
+import { noteStream } from "../../videoProcessing/uploadBudget.ts";
 import {
   generateVideoThumbnail,
   generateVideoScrubFrame,
@@ -15,7 +16,10 @@ import {
 } from "../../videoProcessing/videoUtils.ts";
 import { generateVideoStoryboard } from "../../videoProcessing/videoStoryboard.ts";
 // Let the player tell a slow encoder from a slow network (feedback #178).
-import { ENCODE_SPEED_HEADER, SEGMENT_WAIT_HEADER } from "@photrix/api-contract/hls-segment-headers";
+import {
+  ENCODE_SPEED_HEADER,
+  SEGMENT_WAIT_HEADER,
+} from "@photrix/api-contract/hls-segment-headers";
 import {
   messageOf,
   unsupported,
@@ -54,6 +58,12 @@ export const tryVideoThumbnail = async (ctx: FileHandlingContext) => {
   }
 };
 
+/** `maxHeight`: the highest quality to offer, set when the upload is busy. */
+const parseMaxHeight = (value: string | null): number | null => {
+  const height = value === null ? NaN : Number.parseInt(value, 10);
+  return Number.isInteger(height) && height > 0 ? height : null;
+};
+
 /** Maps a request to the on-demand HLS service and its answer to a response. */
 export const tryHLSStream = async (ctx: FileHandlingContext): Promise<boolean> => {
   const { isVideo, representation, normalizedPath, subPath, res, url, database } = ctx;
@@ -66,6 +76,7 @@ export const tryHLSStream = async (ctx: FileHandlingContext): Promise<boolean> =
       variant: url.searchParams.get("variant"),
       segment: url.searchParams.get("segment"),
       token: url.searchParams.get("token"),
+      maxHeight: parseMaxHeight(url.searchParams.get("maxHeight")),
       lookupVideo: () => database.files.getFileRecord(subPath),
       taskOrchestrator: ctx.taskOrchestrator,
       onClientGone: (listener) => {
@@ -82,6 +93,11 @@ export const tryHLSStream = async (ctx: FileHandlingContext): Promise<boolean> =
         res.setHeader(SEGMENT_WAIT_HEADER, String(result.waitMs));
         if (result.encodeSpeed !== null) {
           res.setHeader(ENCODE_SPEED_HEADER, String(result.encodeSpeed));
+        }
+        // Over the internet link, the player counts against the shared upload
+        // budget at the quality it is fetching now.
+        if (ctx.viewer.usesUplink) {
+          res.once("close", noteStream(ctx.viewer.streamKey, result.bitrate / 1_000_000));
         }
         await streamHlsSegment(res, result.path);
         break;

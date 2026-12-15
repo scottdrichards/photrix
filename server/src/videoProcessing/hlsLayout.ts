@@ -78,6 +78,9 @@ const VARIANT_BY_HEIGHT = new Map(
   [...HLS_VARIANTS, UHD_VARIANT].map((v) => [v.height, v]),
 );
 
+/** Every rung a source may be offered, lowest first. */
+export const hlsLadder = (): readonly Variant[] => [...HLS_VARIANTS, UHD_VARIANT];
+
 /** Fallback height for a request that names an unsupported one. */
 const DEFAULT_HLS_HEIGHT = 720;
 
