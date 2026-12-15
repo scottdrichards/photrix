@@ -766,3 +766,181 @@
   color: var(--danger);
   white-space: nowrap;
 }
+
+/* ── Phone layout (useCompactViewer: keep the query in step) ──
+   Phone photo apps put back on the left and an overflow menu on the right of
+   one bar over a fade, hide everything on a tap, and leave the video's own
+   controls alone. */
+
+.topBar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) 24px
+    max(4px, env(safe-area-inset-left));
+  color: var(--viewer-overlay-fg);
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.25) 55%, transparent);
+  /* The fade itself lets taps through to the photo; only its buttons catch them. */
+  pointer-events: none;
+}
+
+.topBar > * {
+  pointer-events: auto;
+}
+
+.topBarSpacer {
+  flex: 1;
+  pointer-events: none;
+}
+
+.barButton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.barButton:active,
+.barButton[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.barButton[aria-pressed="true"] {
+  color: var(--brand, #4ea1ff);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% - 18px);
+  right: max(8px, env(safe-area-inset-right));
+  min-width: 232px;
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  padding: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(30, 32, 36, 0.97);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--viewer-overlay-fg);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible,
+.menuItem:active {
+  outline: none;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.menuItem:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.menuItem[data-active] {
+  color: var(--brand, #4ea1ff);
+}
+
+.menuIconSpacer {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  flex: none;
+}
+
+.menuItemDetail {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+}
+
+.menuDivider {
+  height: 1px;
+  margin: 6px 0;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+[data-viewer-chrome] {
+  transition: opacity 200ms ease-out;
+}
+
+.viewerLayout[data-chrome-hidden] [data-viewer-chrome] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Touch screens swipe between items; the arrows only cover the photo. */
+@media (hover: none) and (pointer: coarse) {
+  .navButton {
+    display: none;
+  }
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  /* Solid black, as phone viewers are: through the dimmed backdrop the page
+     header's own buttons showed under the viewer's. */
+  .dialog::backdrop {
+    background-color: #000;
+  }
+
+  /* Edge to edge, as phone viewers are. */
+  .videoWrapper {
+    width: min(100%, calc((100dvh - var(--people-h, 0px)) * var(--video-ar, 1.7778)));
+    max-width: 100%;
+  }
+
+  /* The quality now shows in the menu; the badge sat on the video's own controls. */
+  .videoBadge {
+    display: none;
+  }
+
+  .taggingBar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    max-width: none;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 24px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.25) 60%, transparent);
+  }
+}
+
+/* Stacked under the photo here, so it needs no room for a toolbar row. */
+@media (max-width: 900px) {
+  .infoSidebar {
+    padding-top: var(--space-m);
+  }
+}

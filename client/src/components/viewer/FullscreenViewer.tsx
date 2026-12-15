@@ -27,6 +27,9 @@ import { useAiDescription } from "./useAiDescription";
 import { FileInfoPanel } from "./FileInfoPanel";
 import { EditPreviewFrame } from "./EditPreviewFrame";
 import { ViewerToolbar } from "./ViewerToolbar";
+import { ViewerTopBar } from "./ViewerTopBar";
+import { useCompactViewer } from "./useCompactViewer";
+import { useViewerChromeVisibility } from "./useViewerChromeVisibility";
 import { ViewerVideo } from "./ViewerVideo";
 import { useFolderOpen } from "./useFolderOpen";
 import { usePhotoCaptionTitle } from "./usePhotoCaptionTitle";
@@ -127,6 +130,18 @@ export function FullscreenViewer() {
   const { handleTouchStart, handleTouchEnd, currentIndex, prevPhoto, nextPhoto } =
     useViewerNavigation({ photo, items, editMode, setEditMode, setSelected, selectNext, selectPrevious });
 
+  // On a phone the controls sit in a top bar with an overflow menu, and hide
+  // on a tap (or by themselves while a video plays).
+  const compact = useCompactViewer();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const chrome = useViewerChromeVisibility({
+    enabled: compact && !editMode,
+    photoPath,
+    isVideo: photoMediaType === "video",
+    videoRef,
+    holdOpen: menuOpen,
+  });
+
   const { setCropActive } = edit;
   const { collapseZoom } = zoom;
   const handleCropActiveChange = useCallback(
@@ -176,6 +191,24 @@ export function FullscreenViewer() {
     />
   );
 
+  const actionProps = photo && {
+    photo,
+    video,
+    transcript,
+    showFaces: faces.showFaces,
+    faceToggleDisabled,
+    onToggleFaces: () => faces.setShowFaces((current) => !current),
+    editMode,
+    onToggleEdit: () => {
+      setEditMode((m) => !m);
+      if (!editMode) setShowFileInfo(false);
+    },
+    showFileInfo,
+    onToggleFileInfo: () => setShowFileInfo((current) => !current),
+    onExport: setExportMode,
+    onClose: () => setSelected(null),
+  };
+
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
@@ -198,7 +231,7 @@ export function FullscreenViewer() {
               onClose={() => setExportMode(null)}
             />
           )}
-          <div className={css.viewerLayout}>
+          <div className={css.viewerLayout} data-chrome-hidden={chrome.hidden || undefined}>
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
             <div
               className={
@@ -209,25 +242,27 @@ export function FullscreenViewer() {
               onClick={handleContainerClick}
               onTouchStart={usesSwipeViewer ? undefined : handleTouchStart}
               onTouchEnd={usesSwipeViewer ? undefined : handleTouchEnd}
+              // A touch while a video plays brings its controls back.
+              onPointerDown={compact && photo.mediaType === "video" ? chrome.reveal : undefined}
             >
-              <ViewerToolbar
-                photo={photo}
-                video={video}
-                transcript={transcript}
-                showFaces={faces.showFaces}
-                faceToggleDisabled={faceToggleDisabled}
-                onToggleFaces={() => faces.setShowFaces((current) => !current)}
-                editMode={editMode}
-                onToggleEdit={() => {
-                  setEditMode((m) => !m);
-                  if (!editMode) setShowFileInfo(false);
-                }}
-                showFileInfo={showFileInfo}
-                onToggleFileInfo={() => setShowFileInfo((current) => !current)}
-                onExport={setExportMode}
-                onClose={() => setSelected(null)}
-              />
-              {photo.mediaType !== "video" && photo.livePhotoUrl && (
+              {actionProps && compact && (
+                <ViewerTopBar
+                  {...actionProps}
+                  live={
+                    photo.mediaType !== "video" && photo.livePhotoUrl
+                      ? {
+                          showing: showLiveVideo,
+                          onToggle: () => setShowLiveVideo((v) => !v),
+                          icon: showLiveVideo ? <Live24Filled /> : <Live24Regular />,
+                        }
+                      : undefined
+                  }
+                  hidden={chrome.hidden}
+                  onMenuOpenChange={setMenuOpen}
+                />
+              )}
+              {actionProps && !compact && <ViewerToolbar {...actionProps} />}
+              {!compact && photo.mediaType !== "video" && photo.livePhotoUrl && (
                 <button
                   type="button"
                   onClick={() => setShowLiveVideo((v) => !v)}
@@ -249,6 +284,8 @@ export function FullscreenViewer() {
                 <button
                   type="button"
                   className={`${css.navButton} ${css.navPrev}`}
+                  data-viewer-chrome
+                  inert={chrome.hidden}
                   onClick={(e) => {
                     e.stopPropagation();
                     selectPrevious();
@@ -263,6 +300,8 @@ export function FullscreenViewer() {
                 <button
                   type="button"
                   className={`${css.navButton} ${css.navNext}`}
+                  data-viewer-chrome
+                  inert={chrome.hidden}
                   onClick={(e) => {
                     e.stopPropagation();
                     selectNext();
@@ -345,6 +384,7 @@ export function FullscreenViewer() {
                   onNext={selectNext}
                   onPrev={selectPrevious}
                   onClose={() => setSelected(null)}
+                  onSingleTap={compact ? chrome.toggle : undefined}
                 >
                   {faceOverlay}
                 </SwipePhotoViewer>
@@ -370,7 +410,12 @@ export function FullscreenViewer() {
               )}
               {!editMode && !READ_ONLY && photo.mediaType !== "video" && !faces.activeFaceAssign && (
                 // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-                <div className={css.taggingBar} onClick={(e) => e.stopPropagation()}>
+                <div
+                  className={css.taggingBar}
+                  data-viewer-chrome
+                  inert={chrome.hidden}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <StarRating
                     // One instance per photo: preview/focus state from the last
                     // photo (e.g. the star just tapped) must not carry over.
