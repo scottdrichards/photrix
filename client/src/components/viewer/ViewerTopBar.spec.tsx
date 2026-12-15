@@ -17,21 +17,6 @@ const video = {
 const setup = (overrides: Partial<ComponentProps<typeof ViewerTopBar>> = {}) => {
   const props: ComponentProps<typeof ViewerTopBar> = {
     photo,
-    video: {
-      videoStatus: null,
-      hlsLevels: [],
-      manualLevel: -1,
-      activeLevelHeight: null,
-      chooseLevel: vi.fn(),
-    } as unknown as ComponentProps<typeof ViewerTopBar>["video"],
-    transcript: {
-      transcriptSegments: [],
-      transcriptTrackUrl: null,
-      showCaptions: false,
-      setShowCaptions: vi.fn(),
-      showTranscriptSearch: false,
-      setShowTranscriptSearch: vi.fn(),
-    } as unknown as ComponentProps<typeof ViewerTopBar>["transcript"],
     showFaces: false,
     faceToggleDisabled: false,
     onToggleFaces: vi.fn(),
@@ -100,34 +85,11 @@ describe("ViewerTopBar", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("offers the stream's qualities on a page of their own", () => {
-    const chooseLevel = vi.fn();
-    setup({
-      photo: video,
-      video: {
-        videoStatus: "hls",
-        hlsLevels: [
-          { index: 0, height: 480 },
-          { index: 1, height: 1080 },
-        ],
-        manualLevel: -1,
-        activeLevelHeight: 1080,
-        chooseLevel,
-      } as unknown as ComponentProps<typeof ViewerTopBar>["video"],
-    });
+  it("leaves a video's own settings to its player", () => {
+    setup({ photo: video });
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Quality/ }));
-    const choices = screen.getAllByRole("menuitemradio");
-    expect(choices.map((choice) => choice.textContent)).toEqual([
-      "Auto (1080p)",
-      "1080p",
-      "480p",
-    ]);
-    expect(choices[0]).toHaveAttribute("aria-checked", "true");
-
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "480p" }));
-    expect(chooseLevel).toHaveBeenCalledWith(0);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual(["Download", "Show faces", "Info"]);
   });
 
   it("can't be reached while the controls are hidden", () => {

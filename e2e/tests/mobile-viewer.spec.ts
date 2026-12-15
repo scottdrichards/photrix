@@ -61,13 +61,43 @@ test.describe("the viewer on a phone", () => {
     await expect(page.getByRole("button", { name: "More options" })).toBeVisible();
   });
 
-  test("keeps a video's own controls clear of photrix's buttons", async ({ page }) => {
+  test("keeps a video's settings in its player, under the picture", async ({ page }) => {
     await openItem(page, VIDEO);
     await expect(page.getByTestId("video-status")).toBeHidden();
+
+    // The viewer's menu holds the item's actions, not the video's settings.
+    await page.getByRole("button", { name: "More options" }).click();
+    await expect(page.getByRole("menuitem", { name: /Quality|captions/i })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press("Escape");
+
+    const settings = page.getByRole("button", { name: "Settings" });
     const video = await page.locator("video").first().boundingBox();
-    const bar = await page.getByRole("button", { name: "More options" }).boundingBox();
-    if (!video || !bar) throw new Error("the video and the bar should both be on screen");
-    // The bar sits above the bottom of the video, where its controls are.
-    expect(bar.y + bar.height).toBeLessThan(video.y + video.height - 48);
+    const box = await settings.boundingBox();
+    if (!video || !box)
+      throw new Error("the video and its settings should both be on screen");
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    // The player's controls sit on the video, along its bottom edge.
+    expect(box.y + box.height).toBeLessThanOrEqual(video.y + video.height + 1);
+    expect(box.y).toBeGreaterThan(video.y + video.height / 2);
+
+    await settings.click();
+    await page.getByRole("menuitem", { name: /Speed/ }).click();
+    await page.getByRole("menuitemradio", { name: "1.5×" }).click();
+    expect(
+      await page
+        .locator("video")
+        .first()
+        .evaluate((v) => v.playbackRate),
+    ).toBe(1.5);
+
+    // A tap on the picture hides the controls, player's included, and the next brings them back.
+    const hidden = page.locator("[data-chrome-hidden]");
+    await page.touchscreen.tap(video.x + video.width / 2, video.y + video.height / 5);
+    await expect(hidden).toHaveCount(1);
+    await page.waitForTimeout(400);
+    await page.touchscreen.tap(video.x + video.width / 2, video.y + video.height / 5);
+    await expect(hidden).toHaveCount(0);
   });
 });
