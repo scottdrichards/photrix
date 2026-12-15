@@ -74,6 +74,8 @@ type SwipePhotoViewerProps = {
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
+  /** A single touch tap: shows or hides the viewer's controls on a phone. */
+  onSingleTap?: () => void;
   children?: ReactNode;
 };
 
@@ -89,6 +91,7 @@ export function SwipePhotoViewer({
   onNext,
   onPrev,
   onClose,
+  onSingleTap,
   children,
 }: SwipePhotoViewerProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -186,6 +189,7 @@ export function SwipePhotoViewer({
       onNext,
       onPrev,
       onClose,
+      onSingleTap,
     });
 
   useEffect(() => {
