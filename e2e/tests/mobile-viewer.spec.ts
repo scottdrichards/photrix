@@ -73,28 +73,21 @@ test.describe("the viewer on a phone", () => {
     await page.keyboard.press("Escape");
 
     const settings = page.getByRole("button", { name: "Settings" });
-    const video = await page.locator("video").first().boundingBox();
-    // The controls are laid out in the player's box, which holds the video and
-    // can round to a pixel or two taller than the video element itself.
-    const player = await page.locator("video").first().locator("..").boundingBox();
+    // The viewer's own video: the grid behind it has videos of its own.
+    const viewerVideo = page.locator("dialog[open] video");
+    const video = await viewerVideo.boundingBox();
     const box = await settings.boundingBox();
-    if (!video || !player || !box)
+    if (!video || !box)
       throw new Error("the video and its settings should both be on screen");
     expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(player.height - video.height)).toBeLessThan(4);
     // The player's controls sit on the video, along its bottom edge.
-    expect(box.y + box.height).toBeLessThanOrEqual(player.y + player.height + 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(video.y + video.height + 1);
     expect(box.y).toBeGreaterThan(video.y + video.height / 2);
 
     await settings.click();
     await page.getByRole("menuitem", { name: /Speed/ }).click();
     await page.getByRole("menuitemradio", { name: "1.5×" }).click();
-    expect(
-      await page
-        .locator("video")
-        .first()
-        .evaluate((v) => v.playbackRate),
-    ).toBe(1.5);
+    expect(await viewerVideo.evaluate((v) => v.playbackRate)).toBe(1.5);
 
     // A tap on the picture hides the controls, player's included, and the next brings them back.
     const hidden = page.locator("[data-chrome-hidden]");
