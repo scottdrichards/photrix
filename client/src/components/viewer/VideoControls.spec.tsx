@@ -150,10 +150,11 @@ describe("VideoControls", () => {
     expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(1);
   });
 
-  it("keeps the middle clear when the video can't play", () => {
+  it("shows no controls when the video can't play, leaving its message alone", () => {
     setup({ phase: "unavailable" });
     expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   });
 
   it("can't be reached while the controls are hidden", () => {
