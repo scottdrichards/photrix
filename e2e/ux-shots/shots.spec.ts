@@ -34,8 +34,9 @@ for (const [label, options] of [
       await openTile(page, clip);
       await page.waitForTimeout(6_000);
       await shot(page, `${tag}-paused`);
-      if (AFTER) {
-        await page.getByRole("button", { name: "Settings" }).click();
+      const settings = page.getByRole("button", { name: "Settings" });
+      if (AFTER && (await settings.count())) {
+        await settings.click();
         await page.waitForTimeout(400);
         await shot(page, `${tag}-settings`);
         const quality = page.getByRole("menuitem", { name: /Quality/ });
@@ -46,7 +47,7 @@ for (const [label, options] of [
         }
         await page.keyboard.press("Escape");
       }
-      await page.locator("video").first().evaluate((v: HTMLVideoElement) => {
+      await page.locator("dialog[open] video").evaluate((v: HTMLVideoElement) => {
         v.muted = true;
         v.loop = true;
         void v.play();
