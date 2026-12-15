@@ -27,7 +27,9 @@ export const ViewerTopBar = ({ live, hidden, onMenuOpenChange, ...props }: Props
   const menuRef = useRef<HTMLDivElement>(null);
   const actions = viewerActions(props);
   const share = actions.find((action) => action.id === "share");
-  const inMenu = actions.filter((action) => action.id !== "share");
+  // A greyed-out row in a menu only adds noise (no faces found, say), so the
+  // menu leaves out what can't be used right now.
+  const inMenu = actions.filter((action) => action.id !== "share" && !action.disabled);
   const qualities = qualityChoices(props);
   const currentQuality = qualities?.find(
     (choice) => choice.value === props.video.manualLevel,

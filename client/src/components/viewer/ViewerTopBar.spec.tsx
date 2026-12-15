@@ -77,6 +77,13 @@ describe("ViewerTopBar", () => {
     expect(props.onMenuOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it("leaves out what can't be used right now", () => {
+    setup({ faceToggleDisabled: true });
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual(["Download", "Print", "Edit", "Info"]);
+  });
+
   it("closes the menu on Escape without closing the viewer", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));

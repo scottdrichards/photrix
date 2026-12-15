@@ -903,6 +903,12 @@
 }
 
 @media (max-width: 900px), (max-height: 500px) {
+  /* Solid black, as phone viewers are: through the dimmed backdrop the page
+     header's own buttons showed under the viewer's. */
+  .dialog::backdrop {
+    background-color: #000;
+  }
+
   /* Edge to edge, as phone viewers are. */
   .videoWrapper {
     width: min(100%, calc((100dvh - var(--people-h, 0px)) * var(--video-ar, 1.7778)));
