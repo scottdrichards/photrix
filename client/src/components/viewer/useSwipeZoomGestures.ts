@@ -51,6 +51,12 @@ type SwipeZoomGestureOptions = {
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
+  /**
+   * A single touch tap, on the photo or beside it, once it is clear it isn't
+   * the first half of a double tap. Phones use it to show and hide the
+   * viewer's controls; without it a tap beside the photo closes the viewer.
+   */
+  onSingleTap?: () => void;
 };
 
 export function useSwipeZoomGestures({
@@ -64,10 +70,27 @@ export function useSwipeZoomGestures({
   onNext,
   onPrev,
   onClose,
+  onSingleTap,
 }: SwipeZoomGestureOptions) {
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pendingCommit = useRef<"next" | "prev" | null>(null);
   const lastTap = useRef(0);
+  const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSingleTapRef = useRef(onSingleTap);
+  onSingleTapRef.current = onSingleTap;
+  const cancelSingleTap = () => {
+    if (singleTapTimer.current) clearTimeout(singleTapTimer.current);
+    singleTapTimer.current = null;
+  };
+  // A tap waits out the double-tap window before it counts as a single tap.
+  const scheduleSingleTap = () => {
+    cancelSingleTap();
+    singleTapTimer.current = setTimeout(() => {
+      singleTapTimer.current = null;
+      onSingleTapRef.current?.();
+    }, DOUBLE_TAP_MS);
+  };
+  useEffect(() => cancelSingleTap, []);
   const gesture = useRef<GestureState>({
     mode: "idle",
     startX: 0,
@@ -93,6 +116,7 @@ export function useSwipeZoomGestures({
     pointers.current.clear();
     gesture.current.mode = "idle";
     pendingCommit.current = null;
+    cancelSingleTap();
   }, [photoPath]);
 
   const clampPan = (
@@ -134,18 +158,26 @@ export function useSwipeZoomGestures({
       e.clientX <= rect.right &&
       e.clientY >= rect.top &&
       e.clientY <= rect.bottom;
+    const isTouch = e.pointerType === "touch";
     if (!isOnImage) {
+      if (isTouch && onSingleTapRef.current) {
+        scheduleSingleTap();
+        return;
+      }
       onClose();
       return;
     }
     const now = Date.now();
     const isDoubleTap = now - lastTap.current < DOUBLE_TAP_MS;
     lastTap.current = now;
-    // Mouse users get single-click zoom; touch users double-tap (a single tap
-    // stays free for closing / future interactions).
+    // Mouse users get single-click zoom; touch users double-tap, and a single
+    // tap shows or hides the controls.
     if (e.pointerType === "mouse" || isDoubleTap) {
+      cancelSingleTap();
       zoomToPoint(e.clientX, e.clientY);
+      return;
     }
+    if (isTouch && onSingleTapRef.current) scheduleSingleTap();
   };
 
   const finishSwipe = () => {
