@@ -106,6 +106,8 @@ describe("VideoControls", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Speed/ }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "1.5×" }));
     expect(el.playbackRate).toBe(1.5);
+    // Kept when a source loads, which resets the speed to the default.
+    expect(el.defaultPlaybackRate).toBe(1.5);
   });
 
   it("plays and pauses from its button, a click on the picture and the k key", () => {

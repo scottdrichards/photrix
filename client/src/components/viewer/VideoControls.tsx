@@ -426,7 +426,12 @@ export const VideoControls = ({
                   checked: speed === rate,
                   pick: () => {
                     const el = videoRef.current;
-                    if (el) el.playbackRate = speed;
+                    if (!el) return;
+                    // Loading a source (the stream starting, a fallback to a
+                    // converted stream, Retry) resets the speed to the default,
+                    // so set both: a speed picked early is kept.
+                    el.defaultPlaybackRate = speed;
+                    el.playbackRate = speed;
                   },
                 }))
             ).map((choice) => (
