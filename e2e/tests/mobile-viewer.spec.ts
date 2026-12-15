@@ -74,12 +74,16 @@ test.describe("the viewer on a phone", () => {
 
     const settings = page.getByRole("button", { name: "Settings" });
     const video = await page.locator("video").first().boundingBox();
+    // The controls are laid out in the player's box, which holds the video and
+    // can round to a pixel or two taller than the video element itself.
+    const player = await page.locator("video").first().locator("..").boundingBox();
     const box = await settings.boundingBox();
-    if (!video || !box)
+    if (!video || !player || !box)
       throw new Error("the video and its settings should both be on screen");
     expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(player.height - video.height)).toBeLessThan(4);
     // The player's controls sit on the video, along its bottom edge.
-    expect(box.y + box.height).toBeLessThanOrEqual(video.y + video.height + 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(player.y + player.height + 0.5);
     expect(box.y).toBeGreaterThan(video.y + video.height / 2);
 
     await settings.click();
