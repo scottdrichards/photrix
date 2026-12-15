@@ -1408,9 +1408,10 @@ describe("FullscreenViewer", () => {
     ]);
     expect(firstHls.currentLevel).toBe(-1);
 
-    fireEvent.change(await screen.findByLabelText("Video quality"), {
-      target: { value: "1" },
-    });
+    // Quality is chosen in the player's own settings menu.
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Quality/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "720p" }));
     // nextLevel switches at the next fragment; currentLevel would flush the buffer.
     expect(firstHls.nextLevel).toBe(1);
     expect(firstHls.currentLevel).toBe(-1);
@@ -1423,7 +1424,12 @@ describe("FullscreenViewer", () => {
     render(<FullscreenViewer />);
     const secondHls = await parseManifest([{ height: 480 }, { height: 540 }]);
     expect(secondHls.currentLevel).toBe(1);
-    expect(await screen.findByLabelText("Video quality")).toHaveValue("1");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Quality/ }));
+    expect(screen.getByRole("menuitemradio", { name: "540p" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 
   it("marks playback unavailable — never raw — after repeated HLS network failures", async () => {

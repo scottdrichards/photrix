@@ -1,5 +1,5 @@
 /* Feedback #168: the frame shown while dragging through a video. It sits
-   above the browser's own control bar, roughly over the point being dragged
+   above the player's scrub bar, roughly over the point being dragged
    to, and never takes the pointer, so the drag carries on underneath. */
 .preview {
   /* A fixed height and the video's own shape, so a portrait video gets a
@@ -7,7 +7,7 @@
   --scrub-h: min(135px, 22vh);
   --scrub-w: calc(var(--scrub-h) * var(--scrub-ar, 1.7778));
   position: absolute;
-  bottom: 64px;
+  bottom: 84px;
   left: clamp(
     calc(var(--scrub-w) / 2 + 8px),
     calc(var(--scrub-fraction, 0.5) * 100%),

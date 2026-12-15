@@ -4,21 +4,21 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 export const CONTROLS_AUTO_HIDE_MS = 3000;
 
 type Options = {
-  /** Only a phone-sized viewer hides its controls. */
+  /** A phone-sized viewer, or one showing a video, hides its controls. */
   enabled: boolean;
   /** Which item is open; null when the viewer is closed. */
   photoPath: string | null;
   isVideo: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
-  /** Something the user opened (the overflow menu) keeps the controls up. */
+  /** Something the user opened (a menu) keeps the controls up. */
   holdOpen: boolean;
 };
 
 /**
  * Whether the viewer's own controls are hidden, the way phone photo and video
  * apps do it: a tap on a photo shows or hides them, and a playing video hides
- * them a few seconds after the last touch, with the browser's own video
- * controls, and shows them again on a touch or when it pauses.
+ * them a few seconds after the last touch or mouse movement, its player's
+ * controls with them, and shows them again on a touch or when it pauses.
  */
 export const useViewerChromeVisibility = ({
   enabled,
