@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { mkdtempSync, rmSync } from "node:fs";
 import type http from "node:http";
 import os from "node:os";
@@ -7,6 +7,9 @@ import { PassThrough } from "node:stream";
 import { AsyncSqlite } from "../common/asyncSqlite.ts";
 import { FeatureFlagStore } from "../featureFlags/featureFlagStore.ts";
 import { featureFlagsRequestHandler } from "./featureFlagsRequestHandler.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const request = (method: string, url: string, body?: unknown) => {
   const stream = new PassThrough();

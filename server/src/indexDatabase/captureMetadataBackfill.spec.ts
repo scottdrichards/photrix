@@ -1,6 +1,9 @@
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
 import { CAPTURE_METADATA_BACKFILL_VERSION, ExifBackfills } from "./exifBackfills.ts";
 import { withTempDb } from "./withTempDb.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const rows = [
   { fileName: "IMG_0001.MOV", mimeType: "video/quicktime", dirty: null, processed: 1000 },

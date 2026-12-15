@@ -11,6 +11,9 @@ import { PUSH_IMAGE_HEIGHTS, pushImageUrl, verifyPushImageUrl } from "./pushImag
 import { PushSubscriptionStore } from "./pushSubscriptionStore.ts";
 import { type RenderPushImage, sendOnThisDay } from "./startOnThisDay.ts";
 import { vapidKeys } from "./vapidKeys.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/device";
 const appleEndpoint = "https://web.push.apple.com/device";

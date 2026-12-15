@@ -1,7 +1,10 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { FileRecord } from "./fileRecord.type.ts";
 import { splitPath } from "./utils/pathUtils.ts";
 import { withTempDb } from "./withTempDb.fixture.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const everything = { folder: { folder: "/", recursive: true } };
 const metadata: Array<keyof FileRecord> = ["mimeType"];

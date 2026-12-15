@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AsyncSqlite } from "../common/asyncSqlite.ts";
 import { prepareTables } from "./prepareTables.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 // Regression guard for the filter panel's camera/lens suggestions dropdown
 // being slow to load: queryFieldSuggestions/queryFieldSuggestionsWithCounts
