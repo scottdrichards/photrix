@@ -118,8 +118,8 @@ describe("usesUplink", () => {
   });
 
   it("is false for the local network and the server itself", () => {
-    expect(usesUplink("192.168.1.20")).toBe(false);
-    expect(usesUplink("::ffff:10.0.0.4")).toBe(false);
+    expect(usesUplink("100.64.1.20")).toBe(false);
+    expect(usesUplink("::ffff:169.254.0.4")).toBe(false);
     expect(usesUplink("127.0.0.1")).toBe(false);
     expect(usesUplink("::1")).toBe(false);
   });

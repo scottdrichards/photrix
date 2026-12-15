@@ -58,7 +58,7 @@ describe("the shared upload budget", () => {
 
   it("doesn't apply on the local network or with the budget off", () => {
     noteStream(streamKey("203.0.113.1", "a.mp4"), 30);
-    expect(availableUploadMbps(streamKey("192.168.1.5", "b.mp4"), false)).toBeNull();
+    expect(availableUploadMbps(streamKey("100.64.1.5", "b.mp4"), false)).toBeNull();
     overrideConfig({ PHOTRIX_UPLOAD_BUDGET_MBPS: "0" });
     expect(availableUploadMbps(streamKey("203.0.113.2", "b.mp4"), true)).toBeNull();
   });
