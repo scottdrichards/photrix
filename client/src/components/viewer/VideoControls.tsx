@@ -98,7 +98,9 @@ export const VideoControls = ({
     typeof document !== "undefined" && document.pictureInPictureEnabled === true;
   const total = duration > 0 ? duration : (durationHint ?? 0);
 
-  useEffect(() => onMenuOpenChange(page !== null), [page, onMenuOpenChange]);
+  // A menu open when the video turns out unplayable goes with the controls.
+  const menuOpen = page !== null && phase !== "unavailable";
+  useEffect(() => onMenuOpenChange(menuOpen), [menuOpen, onMenuOpenChange]);
   useEffect(() => setPage(null), [path, hidden]);
 
   const togglePlay = () => {
@@ -202,19 +204,20 @@ export const VideoControls = ({
     setPage(null);
     run();
   };
+  // A video that can't play has its own message and retry button, and nothing
+  // here would do anything, so the player shows no controls at all.
+  if (phase === "unavailable") return null;
   // The middle of the picture: a spinner while the stream is being set up or
   // runs dry, which the browser's own controls used to show; otherwise a play
-  // button while paused. Nothing when it can't play: that has its own message.
+  // button while paused.
   const centre =
-    phase === "unavailable"
-      ? null
-      : phase === "measuring" || phase === "negotiating"
-        ? "loading"
-        : paused
-          ? "play"
-          : waiting || phase === "buffering" || phase === "starting"
-            ? "loading"
-            : null;
+    phase === "measuring" || phase === "negotiating"
+      ? "loading"
+      : paused
+        ? "play"
+        : waiting || phase === "buffering" || phase === "starting"
+          ? "loading"
+          : null;
   const percent = (value: number) =>
     total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
