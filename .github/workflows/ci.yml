@@ -79,6 +79,12 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      # The runner image lists Microsoft's package source, which this job needs
+      # nothing from (Chromium's libraries and ffmpeg come from Ubuntu's), and
+      # any one source that fails makes apt-get update, and so this whole job,
+      # fail: it answered 403 to a master run on 2026-12-15.
+      - name: Drop package sources this job doesn't use
+        run: (grep -l packages.microsoft.com /etc/apt/sources.list.d/* || true) | xargs -r sudo rm -f
       - name: Install Playwright Chromium and its system libraries
         working-directory: e2e
         run: bunx playwright install --with-deps chromium
