@@ -29,6 +29,7 @@ const setup = (overrides: Partial<ComponentProps<typeof VideoControls>> = {}) =>
       showTranscriptSearch: false,
       setShowTranscriptSearch,
     } as unknown as ComponentProps<typeof VideoControls>["transcript"],
+    phase: "playing",
     hidden: false,
     onMenuOpenChange: vi.fn(),
     ...overrides,
@@ -141,6 +142,18 @@ describe("VideoControls", () => {
       target: { value: "30" },
     });
     expect(el.currentTime).toBe(30);
+  });
+
+  it("shows a spinner while the stream is set up, and nothing over a can't-play message", () => {
+    setup({ phase: "negotiating" });
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(1);
+  });
+
+  it("keeps the middle clear when the video can't play", () => {
+    setup({ phase: "unavailable" });
+    expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(1);
   });
 
   it("can't be reached while the controls are hidden", () => {
