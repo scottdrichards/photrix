@@ -11,6 +11,12 @@ export const rowToFileRecord = (
   const date = (v: string | number | null) =>
     v === null || v === undefined ? undefined : new Date(v);
   const json = (v: string): unknown => JSON.parse(v);
+  // Rows indexed before one-item XMP lists were normalized hold a bare string.
+  const jsonList = (v: string): unknown => {
+    const parsed: unknown = JSON.parse(v);
+    if (typeof parsed === "string") return parsed.trim() ? [parsed] : undefined;
+    return parsed;
+  };
   const processedAtToIso = (v: string | number | null) =>
     v === null || v === undefined ? undefined : new Date(v).toISOString();
   // `flash` and `isScreenCapture` are stored as INTEGER 0/1 (see fileRecordToColumnNamesAndValues).
@@ -30,7 +36,7 @@ export const rowToFileRecord = (
     ["dateTaken", date],
     "dateTakenOffset",
     ["regions", json],
-    ["personInImage", json],
+    ["personInImage", jsonList],
     "description",
     "cameraMake",
     "cameraModel",
@@ -48,7 +54,7 @@ export const rowToFileRecord = (
     "videoCodec",
     "audioCodec",
     "rating",
-    ["tags", json],
+    ["tags", jsonList],
     "orientation",
     "livePhotoVideoFileName",
     "embeddedVideoLength",
