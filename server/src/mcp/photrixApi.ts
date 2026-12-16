@@ -3,9 +3,11 @@
 // inherits auth, share-scoping, and all query/aggregation logic for free and can
 // run on a different host from Photrix itself.
 import type {
+  FaceBox,
   FaceClusterDetailResult,
   FaceClusterResult,
   FaceClusterSummary,
+  FaceReviewResult,
 } from "@photrix/api-contract";
 import type {
   FilterCondition,
@@ -75,6 +77,55 @@ export type FilterElement = SharedFilterElement<FilterCondition>;
 export type SortParam = `${"date" | "rating"}:${"asc" | "desc"}`;
 type FetchedImage = { base64: string; mimeType: string };
 
+/** One detected face in a file, resolved to its person (see `aggregate=facesForFile`). */
+export type PhotoFace = {
+  faceId: number;
+  box: FaceBox;
+  personId: string;
+  name: string | null;
+  /** In no cluster: `personId` names no person, and only the face itself can be named. */
+  unclustered?: true;
+  /** Video faces only: the frame the box is on. */
+  frameTimeMs?: number;
+};
+
+/** The user-editable fields of a file; see PATCH /api/files/{path}. */
+export type FileMetadataPatch = {
+  rating?: number | null;
+  tags?: string[];
+  description?: string | null;
+};
+
+/** The owner-only POST /api/people/<action> routes the MCP tools call. */
+export type PeopleAction =
+  | "rename"
+  | "merge"
+  | "tags"
+  | "assign-face"
+  | "verdict"
+  | "separate"
+  | "cutoff";
+
+/** What GET /api/people/optimize proposes; see people/review/planOptimization.ts. */
+export type OptimizeProposal =
+  | {
+      kind: "merge";
+      targetId: string;
+      sourceId: string;
+      similarity: number;
+      targetName: string | null;
+      sourceName: string | null;
+      nameConflict: boolean;
+    }
+  | {
+      kind: "tighten";
+      clusterId: string;
+      name: string | null;
+      threshold: number;
+      affected: number;
+      gap: number;
+    };
+
 // ---- API calls ----
 
 // Each MCP request builds its own token-bound api so a remote agent
@@ -90,7 +141,23 @@ export type PhotrixApi = {
     sources?: string[];
   }) => Promise<SearchResponse>;
   listPeople: (includeSubfolders?: boolean) => Promise<FaceClusterResult>;
-  getPersonPhotos: (clusterId: string) => Promise<FaceClusterDetailResult>;
+  /** A person's faces, best match first (at most 2000), optionally within a file filter. */
+  getPersonPhotos: (
+    clusterId: string,
+    filter?: FilterElement,
+  ) => Promise<FaceClusterDetailResult>;
+  /** One person's faces ranked against their reference, with anomaly flags. */
+  getPersonReview: (clusterId: string) => Promise<FaceReviewResult>;
+  /** Library-wide repair proposals (merges and tightenings). Changes nothing. */
+  getPeopleProposals: (minWeight?: number) => Promise<{ proposals: OptimizeProposal[] }>;
+  /** The faces detected in one file, each with its person. */
+  getFacesForFile: (relativePath: string) => Promise<PhotoFace[]>;
+  /** One file's metadata by its relativePath, or null when the index has no such file. */
+  getFile: (relativePath: string, metadata: string[]) => Promise<FileItem | null>;
+  /** Changes a file's rating, tags or description. */
+  updateFile: (relativePath: string, patch: FileMetadataPatch) => Promise<void>;
+  /** Calls POST /api/people/<action> and returns its JSON. */
+  peopleAction: <T = { ok: true }>(action: PeopleAction, body: object) => Promise<T>;
   queryFiles: (opts: {
     filter?: FilterElement;
     metadata: string[];
@@ -101,7 +168,12 @@ export type PhotrixApi = {
   }) => Promise<QueryResponse>;
   getDateRange: () => Promise<DateRangeResponse>;
   getCount: (filter?: FilterElement) => Promise<CountResponse>;
-  fetchImage: (relativePath: string, height: number) => Promise<FetchedImage>;
+  /** `extra` adds query parameters, such as a `crop` region or a video frame's `t`. */
+  fetchImage: (
+    relativePath: string,
+    height: number,
+    extra?: Record<string, string>,
+  ) => Promise<FetchedImage>;
   /** "ok", "unauthorized" (Photrix refused the token), or a reachability error. */
   checkAuth: () => Promise<"ok" | "unauthorized">;
 };
@@ -111,23 +183,34 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
   const authHeaders = (): Record<string, string> =>
     authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
-  const apiFetch = async (pathWithQuery: string): Promise<Response> => {
+  const apiFetch = async (
+    pathWithQuery: string,
+    init: { method?: "POST" | "PATCH"; body?: object } = {},
+  ): Promise<Response> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config().mcp.timeoutMs);
     try {
       return await fetch(`${photrixBaseUrl()}${pathWithQuery}`, {
         signal: controller.signal,
-        headers: authHeaders(),
+        ...(init.method ? { method: init.method } : {}),
+        headers: {
+          ...authHeaders(),
+          ...(init.body ? { "content-type": "application/json" } : {}),
+        },
+        ...(init.body ? { body: JSON.stringify(init.body) } : {}),
       });
     } finally {
       clearTimeout(timer);
     }
   };
 
-  const apiJson = async <T>(pathWithQuery: string): Promise<T> => {
+  const apiJson = async <T>(
+    pathWithQuery: string,
+    init?: Parameters<typeof apiFetch>[1],
+  ): Promise<T> => {
     let res: Response;
     try {
-      res = await apiFetch(pathWithQuery);
+      res = await apiFetch(pathWithQuery, init);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         throw new Error(
@@ -141,10 +224,17 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       throw new Error(
-        `Photrix API returned ${res.status} for ${pathWithQuery}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
+        `Photrix API returned ${res.status} for ${pathWithQuery.split("?")[0]}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
       );
     }
     return (await res.json()) as T;
+  };
+
+  // A write can rename, merge or move faces, so the cached people list is stale.
+  const forgetPeople = () => {
+    for (const key of peopleCache.keys()) {
+      if (key.startsWith(`${authToken ?? ""}\u0000`)) peopleCache.delete(key);
+    }
   };
 
   return {
@@ -169,13 +259,65 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
       return value;
     },
 
-    getPersonPhotos: (clusterId) => {
+    getPersonPhotos: (clusterId, filter) => {
       const params = new URLSearchParams({
         aggregate: "peopleClusterDetail",
         clusterId,
         includeSubfolders: "true",
       });
+      if (filter !== undefined) params.set("filter", JSON.stringify(filter));
       return apiJson<FaceClusterDetailResult>(`/api/files/?${params.toString()}`);
+    },
+
+    getPersonReview: (clusterId) =>
+      apiJson<FaceReviewResult>(
+        `/api/people/review?${new URLSearchParams({ clusterId }).toString()}`,
+      ),
+
+    getPeopleProposals: (minWeight) =>
+      apiJson<{ proposals: OptimizeProposal[] }>(
+        `/api/people/optimize${minWeight !== undefined ? `?minWeight=${minWeight}` : ""}`,
+      ),
+
+    getFacesForFile: async (relativePath) => {
+      const params = new URLSearchParams({
+        aggregate: "facesForFile",
+        path: relativePath,
+      });
+      const payload = await apiJson<{ faces?: PhotoFace[] }>(
+        `/api/files/?${params.toString()}`,
+      );
+      return Array.isArray(payload.faces) ? payload.faces : [];
+    },
+
+    getFile: async (relativePath, metadata) => {
+      // An exact path list is answered from the unique path index. Stacks and
+      // the default exclusion are off so the named file always resolves.
+      const params = new URLSearchParams({
+        metadata: metadata.join(","),
+        pageSize: "1",
+        includeSubfolders: "true",
+        includeExcluded: "true",
+        collapseMomentClusters: "false",
+        filter: JSON.stringify({ relativePath: [relativePath] }),
+      });
+      const res = await apiJson<QueryResponse>(`/api/files/?${params.toString()}`);
+      return res.items[0] ?? null;
+    },
+
+    updateFile: async (relativePath, patch) => {
+      await apiJson<{ ok: true }>(`/api/files/${encodeRelativePath(relativePath)}`, {
+        method: "PATCH",
+        body: patch,
+      });
+    },
+
+    peopleAction: async <T>(action: PeopleAction, body: object) => {
+      try {
+        return await apiJson<T>(`/api/people/${action}`, { method: "POST", body });
+      } finally {
+        forgetPeople();
+      }
     },
 
     queryFiles: (opts) => {
@@ -205,10 +347,11 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
 
     // Pull a display-ready copy of an image so the agent can actually "see" the
     // photo. `webSafe` transcodes HEIC/RAW to JPEG and resizes to the given edge.
-    fetchImage: async (relativePath, height) => {
+    fetchImage: async (relativePath, height, extra = {}) => {
       const params = new URLSearchParams({
         representation: "webSafe",
         height: String(height),
+        ...extra,
       });
       const res = await apiFetch(
         `/api/files/${encodeRelativePath(relativePath)}?${params.toString()}`,
