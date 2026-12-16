@@ -30,7 +30,9 @@ const peopleCache = new Map<string, { at: number; value: Promise<FaceClusterResu
 const encodeRelativePath = (relativePath: string): string =>
   relativePath.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
 
-// A human-openable URL for a result (auth may still be required in the browser).
+// The API URL of a result's image. Like every Photrix API route it needs the
+// caller's token in an Authorization header, so a bare browser visit is
+// refused; to look at a photo, use get_photo_image.
 export const viewUrl = (relativePath: string, height = 1080): string =>
   `${config().mcp.publicUrl}/api/files/${encodeRelativePath(relativePath)}?representation=webSafe&height=${height}`;
 
