@@ -50,6 +50,12 @@ export const CAPTURE_METADATA_BACKFILL_VERSION = 8;
 // analysis worker decodes raws with rawpy. See requeueModernCameraFormats.
 export const MODERN_CAMERA_FORMATS_BACKFILL_VERSION = 9;
 
+// PRAGMA user_version marking that HEIC/HEIF files with no camera or location
+// were re-queued for EXIF once exifr's silent miss on libheif-written files
+// (it returns nothing for their Exif item) fell back to the ISO-BMFF reader.
+// See requeueLibheifHeif.
+export const LIBHEIF_HEIF_BACKFILL_VERSION = 10;
+
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
  * PRAGMA user_version. They only clear `exifProcessedAt`; nothing is re-read
@@ -253,5 +259,29 @@ export class ExifBackfills {
       { exifRequeued: exif?.changes ?? 0, analysisRequeued: analysis?.changes ?? 0 },
       "Re-queued CR3/HEIF files for EXIF and raws for image analysis",
     );
+  }
+
+  /**
+   * One-time re-queue of HEIC/HEIF files whose EXIF read found no camera and
+   * no location: exifr returned nothing for HEIFs written by libheif (desktop
+   * converters, some Android exports), so their date, camera and GPS were
+   * never read. Files with in-app metadata edits are left alone.
+   */
+  async requeueLibheifHeif(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
+    if ((versionRow?.user_version ?? 0) >= LIBHEIF_HEIF_BACKFILL_VERSION) return;
+
+    const result = await this.db.run(
+      `UPDATE files SET exifProcessedAt = NULL
+       WHERE exifProcessedAt IS NOT NULL
+         AND cameraMake IS NULL
+         AND locationLatitude IS NULL
+         AND userMetadataDirtyAt IS NULL
+         AND mimeType IN ('image/heic', 'image/heif')`,
+    );
+
+    await this.db.exec(`PRAGMA user_version = ${LIBHEIF_HEIF_BACKFILL_VERSION}`);
+    this.invalidateStatusCounts();
+    log.info({ requeued: result?.changes ?? 0 }, "Re-queued HEIF files for EXIF re-scan");
   }
 }

@@ -86,7 +86,7 @@ re-run can reproduce); it is not fine for user judgements.
   `*_VERSION` constant next to it (`TAGS_BACKFILL_VERSION`,
   `FACE_ATTRIBUTE_RESET_VERSION`, …). All of them share the one
   `user_version` counter, so a new one takes the next unused number (highest
-  today: 6, `TAGS_BACKFILL_VERSION`) and runs only when the stored version is
+  today: 10, `LIBHEIF_HEIF_BACKFILL_VERSION`) and runs only when the stored version is
   below it. Search for `_VERSION = ` before picking one.
 - **Every migration is idempotent and resumable.** Check before acting (does
   the legacy table or column still exist? is the version already stamped?),
