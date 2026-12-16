@@ -10,7 +10,13 @@ import type { SQLPart } from "./filterToSQL.ts";
 // smiling), and people's tags.
 
 /** The filter fields `faceFieldToSQL` compiles. */
-export const faceFields = new Set(["hasFaces", "faceCluster", "faceMatch", "personTag"]);
+export const faceFields = new Set([
+  "hasFaces",
+  "faceCluster",
+  "faceMatch",
+  "personTag",
+  "faceCount",
+]);
 
 const toClusterIds = (constraint: unknown): number[] =>
   (Array.isArray(constraint) ? constraint : [constraint]).filter(
@@ -83,6 +89,43 @@ const faceMatchConstraintToSQL = (constraint: unknown): SQLPart | null => {
   return faceMatchToSQL(clusterIds, attributes, includeUnknown);
 };
 
+const MAX_FACE_COUNT = 10_000;
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= 0 &&
+  value <= MAX_FACE_COUNT;
+
+/**
+ * How many face rows a file has, within `{ min, max }` (either may be left out).
+ * Counts detections, so a video counts each sampled frame's faces: callers that
+ * mean "people in the picture" should also restrict to images. The count reads
+ * only `by_file_v4`'s leading columns, so it stays an index-only probe.
+ */
+const faceCountToSQL = (constraint: unknown): SQLPart | null => {
+  if (!constraint || typeof constraint !== "object" || Array.isArray(constraint)) {
+    return null;
+  }
+  const { min, max } = constraint as { min?: unknown; max?: unknown };
+  if (min !== undefined && !isCount(min)) return null;
+  if (max !== undefined && !isCount(max)) return null;
+  if (min === undefined && max === undefined) return null;
+  if (min !== undefined && max !== undefined && min > max) return null;
+  const count =
+    "(SELECT COUNT(*) FROM faces WHERE faces.folder = files.folder AND faces.fileName = files.fileName)";
+  const clauses: string[] = [];
+  const params: number[] = [];
+  if (min !== undefined) {
+    clauses.push(`${count} >= ?`);
+    params.push(min);
+  }
+  if (max !== undefined) {
+    clauses.push(`${count} <= ?`);
+    params.push(max);
+  }
+  return { where: clauses.join(" AND "), params };
+};
+
 /** SQL for one of `faceFields`; null when the constraint is invalid. */
 export const faceFieldToSQL = (field: string, constraint: unknown): SQLPart | null => {
   if (field === "hasFaces") {
@@ -115,6 +158,10 @@ export const faceFieldToSQL = (field: string, constraint: unknown): SQLPart | nu
 
   if (field === "faceMatch") {
     return faceMatchConstraintToSQL(constraint);
+  }
+
+  if (field === "faceCount") {
+    return faceCountToSQL(constraint);
   }
 
   if (field === "personTag") {

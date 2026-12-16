@@ -66,7 +66,8 @@ export type FileQueryExtraField =
   | "relativePath"
   | "hasFaces"
   | "faceCluster"
-  | "faceMatch";
+  | "faceMatch"
+  | "faceCount";
 
 /** The per-face "photo ready" attributes a face filter can require. */
 export const FACE_ATTRIBUTE_KEYS = [

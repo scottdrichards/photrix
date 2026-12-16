@@ -22,7 +22,7 @@ analysis queues, and the `IndexDatabase` that composes every store.
 | `prepareTables.ts`                                    | Reconciles the live schema with `tables.ts` at startup (adds, drops, indexes)       |
 | `migrate*.ts`                                         | Data migrations that must run before `prepareTables` (see Migrations)               |
 | `filterToSQL.ts`                                      | Converts JSON filter trees (from HTTP params) to parameterized WHERE clauses        |
-| `faceFilterSQL.ts`                                    | The people/face filter fields (`hasFaces`, `faceCluster`, `faceMatch`, `personTag`) |
+| `faceFilterSQL.ts`                                    | The people/face filter fields (`hasFaces`, `faceCluster`, `faceMatch`, `personTag`, `faceCount`) |
 | `rowFileRecordConversionFunctions.ts`                 | Converts raw DB rows → typed `FileRecord` objects                                   |
 | `momentClusterEngine.ts`                              | Burst / near-duplicate grouping behind `momentStore`                                |
 | `embeddingCodec.ts`, `vectorIndex/`                   | int8 embedding storage and the in-memory similarity index                           |

@@ -37,6 +37,11 @@ export type FilterCondition = BaseFilterCondition & {
    * URLs that only name people.
    */
   faceMatch?: FaceMatchFilter | null;
+  /**
+   * Match files with between `min` and `max` detected faces (inclusive; either
+   * may be left out). A video counts every sampled frame's faces.
+   */
+  faceCount?: { min?: number; max?: number } | null;
   /** Match files containing a face whose person has this tag (e.g. "Richards Family"). */
   personTag?: string | null;
   semanticImage?: RuntimeSemanticSimilarityFilter | null;
