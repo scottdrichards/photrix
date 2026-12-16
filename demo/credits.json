@@ -408,22 +408,6 @@
     "people": []
   },
   {
-    "path": "Trips/2011 Acadia/thunder-hole.jpg",
-    "title": "File:Thunder Hole, Acadia National Park, Maine - 68557185.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Thunder_Hole,_Acadia_National_Park,_Maine_-_68557185.jpg",
-    "author": "Ken Lund",
-    "license": "CC BY-SA 2.0",
-    "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
-    "changes": [
-      "resized to fit 1600px and saved as JPG",
-      "metadata rewritten (tags, rating, people and description added)"
-    ],
-    "synthetic": [
-      "gps"
-    ],
-    "people": []
-  },
-  {
     "path": "Trips/2013 Grand Canyon/kolb-studio-sunset.jpg",
     "title": "File:Grand Canyon National Park, Kolb Studio Sunset 0131 (2010) - Flickr - Grand Canyon NPS.jpg",
     "page": "https://commons.wikimedia.org/wiki/File:Grand_Canyon_National_Park,_Kolb_Studio_Sunset_0131_(2010)_-_Flickr_-_Grand_Canyon_NPS.jpg",
@@ -565,7 +549,7 @@
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
     "changes": [
-      "cut to 6s from 30s, 1080p H264, audio removed"
+      "cut to 6s from 30s, 1080p H264, audio removed, cropped to the top 50%"
     ],
     "synthetic": [
       "date",
@@ -590,23 +574,6 @@
     "people": []
   },
   {
-    "path": "Trips/2020 Yellowstone spring/steamboat-geyser.jpg",
-    "title": "File:Steamboat Geyser eruption (4 47 PM, 10 April 2020) 2 (49759828321).jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Steamboat_Geyser_eruption_(4_47_PM,_10_April_2020)_2_(49759828321).jpg",
-    "author": "James St. John",
-    "license": "CC BY 2.0",
-    "license_url": "https://creativecommons.org/licenses/by/2.0",
-    "changes": [
-      "resized to fit 1600px and saved as JPG",
-      "metadata rewritten (tags, rating, people and description added)"
-    ],
-    "synthetic": [
-      "date",
-      "gps"
-    ],
-    "people": []
-  },
-  {
     "path": "Videos/aurora-from-space.webm",
     "title": "File:Aurora Borealis from Space (4K).webm",
     "page": "https://commons.wikimedia.org/wiki/File:Aurora_Borealis_from_Space_(4K).webm",
@@ -614,7 +581,7 @@
     "license": "Public domain",
     "license_url": "",
     "changes": [
-      "cut to 6s from 5s, 1080p VP9, audio removed"
+      "cut to 6s from 60s, 1080p VP9, audio removed"
     ],
     "synthetic": [
       "date"
