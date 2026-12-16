@@ -111,9 +111,53 @@ describe("photrix MCP tools", () => {
     const result = await session.call("query_photos", { minRating: 5 });
 
     expect(result.text).toContain(
-      "view: https://photos.example.com/api/files/2020/a.jpg?representation=webSafe&height=1080",
+      "view: https://photos.example.com/?preview=%2F2020%2Fa.jpg",
     );
     expect(result.text).toContain("/2021/b.mp4 — video");
+  });
+
+  // A bare /api/files link carries no sign-in (the web app keeps its token in
+  // local storage and sends it as a header), so it fails even for someone
+  // signed in to Photrix in that browser. Every view link must open the web
+  // app's viewer instead, and the photo's path must survive the trip intact.
+  it("links every result to the web app's viewer, never to a raw file", async () => {
+    const folder = "/2016/12/Wedding/Temple/";
+    const fileName = "Brady Peterson - Wedding 2016-12-28 Sarah & Scott-142.jpg";
+    const path = `${folder}${fileName}`;
+    const item = { folder, fileName, rating: 5, dateTaken: Date.UTC(2016, 11, 28) };
+    const { api } = fakeApi({
+      searchPhotos: async () => ({ items: [item], total: 1, query: "wedding" }),
+      queryFiles: async (opts) => ({
+        items: [item],
+        total: 1,
+        page: 1,
+        pageSize: opts.pageSize,
+      }),
+      getFile: async () => item,
+    });
+    const session = await connect(api, {
+      PHOTRIX_PUBLIC_URL: "https://photos.example.com",
+    });
+    close = session.close;
+
+    const results = await Promise.all([
+      session.call("search_photos", { query: "wedding" }),
+      session.call("query_photos", { minRating: 5 }),
+      session.call("on_this_day", { month: 12, day: 28 }),
+      session.call("get_person_photos", { person: "bob" }),
+      session.call("get_photo_details", { path }),
+    ]);
+
+    for (const result of results) {
+      expect(result.isError).toBeFalsy();
+      expect(result.text).not.toContain("/api/files");
+      expect(result.text).not.toContain("token");
+      const links = [...result.text.matchAll(/view: (\S+)/g)].map((m) => new URL(m[1]));
+      expect(links).toHaveLength(1);
+      expect(links[0].origin).toBe("https://photos.example.com");
+      expect(links[0].pathname).toBe("/");
+      expect(links[0].searchParams.get("preview")).toBe(path);
+    }
   });
 
   it("maps image sizes onto Photrix's standard heights and flags video frames", async () => {

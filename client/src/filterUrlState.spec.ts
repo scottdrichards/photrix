@@ -69,6 +69,17 @@ describe("app URL state", () => {
       expect(restored.preview).toBe("trip/2024/sunset.jpg");
     });
 
+    // The MCP server's "view:" links (server/src/mcp/photrixApi.ts viewUrl)
+    // open the viewer this way; the path must come back exactly, & and all.
+    it("opens a photo linked from outside the app, odd characters included", () => {
+      const path =
+        "/2016/12/Wedding/Temple/Brady Peterson - Wedding 2016-12-28 Sarah & Scott-142.jpg";
+      const search = `?${new URLSearchParams({ preview: path })}`;
+      const state = parseAppUrlState({ pathname: "/", search });
+      expect(state.preview).toBe(path);
+      expect(state.filter.path).toBe("");
+    });
+
     it("omits the param entirely when nothing is open", () => {
       expect(buildAppUrl(baseState())).not.toContain("preview=");
     });
