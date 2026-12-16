@@ -30,18 +30,11 @@ const peopleCache = new Map<string, { at: number; value: Promise<FaceClusterResu
 const encodeRelativePath = (relativePath: string): string =>
   relativePath.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
 
-/**
- * A link a person can open: the web app with its viewer on this photo, the
- * same `?preview=` deep link the On This Day notification uses.
- *
- * Not the file itself: /api/files only accepts the web app's token, which it
- * keeps in local storage and sends as a header, never as a cookie. A browser
- * opening a bare file link sends no sign-in at all, so the file route refuses
- * it even when the person is signed in to Photrix in that same browser. The
- * web app page carries no secret, and once it loads it signs the request in.
- */
-export const viewUrl = (relativePath: string): string =>
-  `${config().mcp.publicUrl}/?${new URLSearchParams({ preview: `/${relativePath.replace(/^\/+/, "")}` })}`;
+// The API URL of a result's image. Like every Photrix API route it needs the
+// caller's token in an Authorization header, so a bare browser visit is
+// refused; to look at a photo, use get_photo_image.
+export const viewUrl = (relativePath: string, height = 1080): string =>
+  `${config().mcp.publicUrl}/api/files/${encodeRelativePath(relativePath)}?representation=webSafe&height=${height}`;
 
 // ---- Response shapes ----
 // The people endpoints' shapes come from @photrix/api-contract, so they can't
