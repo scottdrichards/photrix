@@ -37,6 +37,13 @@ export type FilterCondition = BaseFilterCondition & {
    * URLs that only name people.
    */
   faceMatch?: FaceMatchFilter | null;
+  /**
+   * Match files with no face outside these people: every face in the photo
+   * belongs to one of them. A face not assigned to any cluster yet counts as
+   * someone else. Says nothing about whether each of them is present; pair it
+   * with `faceCluster`/`faceMatch` for "exactly these people".
+   */
+  faceClusterOnly?: number[] | null;
   /** Match files containing a face whose person has this tag (e.g. "Richards Family"). */
   personTag?: string | null;
   semanticImage?: RuntimeSemanticSimilarityFilter | null;

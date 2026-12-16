@@ -66,6 +66,7 @@ export type FileQueryExtraField =
   | "relativePath"
   | "hasFaces"
   | "faceCluster"
+  | "faceClusterOnly"
   | "faceMatch";
 
 /** The per-face "photo ready" attributes a face filter can require. */
@@ -78,7 +79,7 @@ export const FACE_ATTRIBUTE_KEYS = [
 
 export type FaceAttributeKey = (typeof FACE_ATTRIBUTE_KEYS)[number];
 
-export type FaceClusterMatchMode = "all" | "any";
+export type FaceClusterMatchMode = "all" | "any" | "only";
 
 /**
  * Face filter carrying both *who* and *how they look*.
@@ -308,8 +309,10 @@ export type ClientFilterState = Partial<{
   /** Face-cluster ids (People-tab clusters, e.g. `person-3`) to match faces against. */
   faceClusterFilter: string[] | null;
   /**
-   * How multiple selected people combine: every selected person must match
-   * (`all`, default) or any selected person may match (`any`).
+   * How the selected people combine: every selected person must match (`all`,
+   * default), any selected person may match (`any`), or every selected person
+   * must match and nobody else may be in the photo (`only`). Under `only` a
+   * face not yet given to any person counts as somebody else.
    */
   faceClusterMatchMode: FaceClusterMatchMode;
   /**

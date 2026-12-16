@@ -242,6 +242,12 @@ export const buildFilters = ({
     }
   }
 
+  // "Only these people": each of them is in the photo (the condition above,
+  // built as for `all`) and nobody else is.
+  if (clusterIds && faceClusterMatchMode === "only") {
+    filters.push({ faceClusterOnly: clusterIds });
+  }
+
   if (locationBounds) {
     filters.push(locationBoundsToFilter(locationBounds));
   }

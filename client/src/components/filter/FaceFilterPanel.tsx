@@ -110,11 +110,15 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
   const getClusterLabel = (cluster: PersonCluster) => cluster.name ?? `${cluster.count} faces`;
 
   // In OR mode the picker must stay broad: the current face selection should
-  // not prune away other candidate people the user might want to add.
+  // not prune away other candidate people the user might want to add. In Only
+  // mode it lists who appears alongside the selection (as for All): read
+  // strictly, the photos left have nobody else in them to add.
   const clusterQueryFilter =
     clusterMatchMode === "any"
       ? { ...filter, faceClusterFilter: undefined, faceClusterMatchMode: undefined }
-      : filter;
+      : clusterMatchMode === "only"
+        ? { ...filter, faceClusterMatchMode: undefined }
+        : filter;
   const queryKey = JSON.stringify(clusterQueryFilter);
 
   useEffect(() => {
@@ -219,6 +223,15 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
               aria-pressed={clusterMatchMode === "any"}
             >
               Any
+            </button>
+            <button
+              type="button"
+              className={`${css.modeButton} ${clusterMatchMode === "only" ? css.modeButtonSelected : ""}`}
+              onClick={() => setClusterMode("only")}
+              aria-pressed={clusterMatchMode === "only"}
+              title="Only the selected people, and nobody else in the photo"
+            >
+              Only
             </button>
           </div>
           {hasAnyFilter ? (

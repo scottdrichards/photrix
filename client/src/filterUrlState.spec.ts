@@ -80,6 +80,23 @@ describe("app URL state", () => {
     });
   });
 
+  describe("face match mode", () => {
+    it("round-trips 'only'", () => {
+      const restored = roundTrip(
+        baseState({
+          filter: {
+            includeSubfolders: true,
+            path: "",
+            faceClusterFilter: ["person-3", "person-7"],
+            faceClusterMatchMode: "only",
+          },
+        }),
+      );
+      expect(restored.filter.faceClusterFilter).toEqual(["person-3", "person-7"]);
+      expect(restored.filter.faceClusterMatchMode).toBe("only");
+    });
+  });
+
   describe("face attributes", () => {
     it("round-trips a selection", () => {
       const restored = roundTrip(
