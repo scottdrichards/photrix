@@ -82,7 +82,13 @@ it on; per-user MCP keys keep working alongside it.
 - In Claude, add a custom connector with the URL `https://mcp.photos.example.com/mcp`
   and no client id or secret. Claude registers itself and opens Photrix's sign-in
   page, which shows where you'll be sent back to. Sign in with your Photrix
-  username and password (passkey-only accounts can't use this page).
+  username and password, or press **Allow with a passkey**.
+- The passkey button needs `PHOTRIX_RP_ORIGIN` to be the same origin as
+  `MCP_PUBLIC_URL` (the page must be on the passkey's site), and a passkey
+  already added under Account → Passkeys. Each challenge is bound to that one
+  sign-in page, single-use, expires after 2 minutes and requires user
+  verification (PIN or biometric). Failed passkeys count against Photrix's
+  per-address login limit, like wrong passwords.
 - Allowing it makes an MCP key named after the app, listed with your other MCP
   keys. Revoke that key to disconnect the app: its tool calls stop at once.
 - Only Claude's callback (`https://claude.ai/api/mcp/auth_callback`,

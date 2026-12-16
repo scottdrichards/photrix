@@ -30,6 +30,9 @@ describe("MCP OAuth sign-in", () => {
   let photrix: http.Server | undefined;
   let calls: PhotrixCall[] = [];
   let validKeys = new Set<string>();
+  // The fake Photrix's passkey challenges: session id -> the binding it was issued for.
+  let passkeyChallenges = new Map<string, string | undefined>();
+  let fakeRpId = "mcp.example.com";
 
   afterEach(async () => {
     for (const srv of [mcp, photrix]) {
@@ -39,6 +42,8 @@ describe("MCP OAuth sign-in", () => {
     photrix = undefined;
     calls = [];
     validKeys = new Set();
+    passkeyChallenges = new Map();
+    fakeRpId = "mcp.example.com";
     resetConfig();
   });
 
@@ -69,6 +74,32 @@ describe("MCP OAuth sign-in", () => {
           return json(200, { token: key });
         }
         if (path === "/api/auth/logout") return json(200, { ok: true });
+        // Passkeys: a challenge redeems once, only with the binding it was
+        // issued for, and only for the fake's one good credential.
+        if (path === "/api/auth/passkey/authentication-options") {
+          const { binding } = JSON.parse(body || "{}") as { binding?: string };
+          const sessionId = `passkey-session-${passkeyChallenges.size + 1}`;
+          passkeyChallenges.set(sessionId, binding);
+          return json(200, {
+            options: { challenge: "Y2hhbGxlbmdl", rpId: fakeRpId, userVerification: "required" },
+            sessionId,
+          });
+        }
+        if (path === "/api/auth/passkey/authentication-verify") {
+          const { sessionId, response, binding } = JSON.parse(body) as {
+            sessionId: string;
+            response: { id?: string };
+            binding?: string;
+          };
+          if (response.id === "throttled") return json(429, {});
+          const issuedFor = passkeyChallenges.get(sessionId);
+          const known = passkeyChallenges.has(sessionId);
+          passkeyChallenges.delete(sessionId);
+          if (!known || issuedFor !== binding || response.id !== "good-credential") {
+            return json(401, { error: "Passkey authentication failed" });
+          }
+          return json(200, { token: "session-token" });
+        }
         const bearer = (req.headers.authorization ?? "").replace(/^Bearer /, "");
         return json(validKeys.has(bearer) ? 200 : 401, {});
       });
@@ -421,6 +452,174 @@ describe("MCP OAuth sign-in", () => {
     expect((await register(base)).status).toBe(404);
     const response = await listTools(base);
     expect(response.headers.get("www-authenticate")).toBe('Bearer realm="photrix"');
+  });
+  describe("passkey sign-in", () => {
+    const openPage = async (base: string) => {
+      const { client_id: clientId } = (await (await register(base)).json()) as {
+        client_id: string;
+      };
+      const response = await fetch(authorizeUrl(base, clientId));
+      const html = await response.text();
+      return { clientId, response, html, request: hiddenRequest(html) };
+    };
+
+    const passkeyOptions = (base: string, request: string) =>
+      fetch(`${base}/oauth/passkey/options`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", ...viaProxy },
+        body: new URLSearchParams({ request }).toString(),
+      });
+
+    const bindingFor = (request: string) =>
+      createHash("sha256").update(`photrix-oauth-passkey\0${request}`).digest("base64url");
+
+    it("allows only the page's own script, and still refuses framing", async () => {
+      const base = await start();
+      const { response, html } = await openPage(base);
+      const csp = response.headers.get("content-security-policy") ?? "";
+      const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+      const hash = createHash("sha256").update(script).digest("base64");
+      expect(csp).toContain(`script-src 'sha256-${hash}'`);
+      expect(csp).toContain("connect-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("default-src 'none'");
+      expect(csp).not.toMatch(/script-src[^;]*unsafe/);
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(html).toContain("Allow with a passkey");
+      // The password form is unchanged.
+      expect(html).toContain('name="password"');
+      expect(html).toContain('value="allow"');
+    });
+
+    it("signs in with a passkey bound to the page's request", async () => {
+      const base = await start();
+      const { clientId, request } = await openPage(base);
+
+      const optionsResponse = await passkeyOptions(base, request);
+      expect(optionsResponse.status).toBe(200);
+      const { sessionId, options } = (await optionsResponse.json()) as {
+        sessionId: string;
+        options: { rpId: string };
+      };
+      expect(options.rpId).toBe("mcp.example.com");
+      const asked = calls.find((c) => c.path === "/api/auth/passkey/authentication-options");
+      expect(JSON.parse(asked?.body ?? "{}")).toEqual({ binding: bindingFor(request) });
+
+      const redirect = await submit(base, {
+        request,
+        action: "passkey",
+        passkey: JSON.stringify({ id: "good-credential", response: {} }),
+        passkey_session: sessionId,
+      });
+      expect(redirect.status).toBe(302);
+      const location = new URL(redirect.headers.get("location") ?? "");
+      expect(location.searchParams.get("state")).toBe("state-123");
+      const code = location.searchParams.get("code") ?? "";
+      expect(code).not.toBe("");
+
+      const verify = calls.find((c) => c.path === "/api/auth/passkey/authentication-verify");
+      expect(verify?.headers["x-forwarded-for"]).toBe(VISITOR_IP);
+      expect(JSON.parse(verify?.body ?? "{}")).toMatchObject({
+        sessionId,
+        binding: bindingFor(request),
+      });
+      // The session made the key and was signed straight out.
+      expect(calls.map((c) => c.path)).toEqual(
+        expect.arrayContaining(["/api/account/mcp-keys", "/api/auth/logout"]),
+      );
+
+      const tokens = await exchange(base, clientId, code);
+      expect(tokens.status).toBe(200);
+      expect((await listTools(base, String(tokens.body.access_token))).status).toBe(200);
+    });
+
+    it("refuses a passkey challenge from another sign-in page", async () => {
+      const base = await start();
+      const first = await openPage(base);
+      const second = await openPage(base);
+      const { sessionId } = (await (await passkeyOptions(base, first.request)).json()) as {
+        sessionId: string;
+      };
+
+      const response = await submit(base, {
+        request: second.request,
+        action: "passkey",
+        passkey: JSON.stringify({ id: "good-credential", response: {} }),
+        passkey_session: sessionId,
+      });
+      expect(response.status).toBe(401);
+      expect(await response.text()).toContain("That passkey didn&#39;t sign you in");
+      expect(calls.some((c) => c.path === "/api/account/mcp-keys")).toBe(false);
+    });
+
+    it("refuses a replayed passkey", async () => {
+      const base = await start();
+      const { request } = await openPage(base);
+      const { sessionId } = (await (await passkeyOptions(base, request)).json()) as {
+        sessionId: string;
+      };
+      const fields = {
+        request,
+        action: "passkey",
+        passkey: JSON.stringify({ id: "good-credential", response: {} }),
+        passkey_session: sessionId,
+      };
+      expect((await submit(base, fields)).status).toBe(302);
+      expect((await submit(base, fields)).status).toBe(401);
+    });
+
+    it("won't hand out a challenge for an expired or forged request", async () => {
+      const base = await start();
+      expect((await passkeyOptions(base, "not-a-request")).status).toBe(400);
+
+      jest.useFakeTimers({ now: Date.now(), doNotFake: ["setTimeout", "setImmediate", "nextTick", "queueMicrotask"] });
+      try {
+        const { request } = await openPage(base);
+        jest.setSystemTime(Date.now() + 11 * 60_000);
+        expect((await passkeyOptions(base, request)).status).toBe(400);
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(calls.some((c) => c.path === "/api/auth/passkey/authentication-options")).toBe(
+        false,
+      );
+    });
+
+    it("offers no challenge when Photrix's passkeys belong to another address", async () => {
+      fakeRpId = "photos.other.example";
+      const base = await start();
+      const { request } = await openPage(base);
+      const response = await passkeyOptions(base, request);
+      expect(response.status).toBe(503);
+    });
+
+    it("needs a finished passkey, and passes on Photrix's throttle", async () => {
+      const base = await start();
+      const { request } = await openPage(base);
+      const missing = await submit(base, { request, action: "passkey" });
+      expect(missing.status).toBe(400);
+
+      const { sessionId } = (await (await passkeyOptions(base, request)).json()) as {
+        sessionId: string;
+      };
+      const throttled = await submit(base, {
+        request,
+        action: "passkey",
+        passkey: JSON.stringify({ id: "throttled", response: {} }),
+        passkey_session: sessionId,
+      });
+      expect(throttled.status).toBe(429);
+    });
+
+    it("cancels on any other action, without a sign-in", async () => {
+      const base = await start();
+      const { request } = await openPage(base);
+      const response = await submit(base, { request, action: "deny" });
+      expect(response.status).toBe(302);
+      expect(new URL(response.headers.get("location") ?? "").searchParams.get("error")).toBe(
+        "access_denied",
+      );
+    });
   });
 });
 

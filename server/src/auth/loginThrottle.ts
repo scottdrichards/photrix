@@ -132,6 +132,27 @@ export const throttleLogin = async (
   }
 };
 
+/**
+ * Runs one passkey check under the per-client failure budget that password
+ * logins share. A failed passkey counts against the client address only: the
+ * account isn't known until a credential checks out, and the per-username
+ * budget is for password guessing (a paused password must leave passkeys
+ * working). There is no hash slot to take; verifying a signature is cheap.
+ */
+export const throttlePasskeyLogin = async <T>(
+  clientIp: string | null,
+  check: () => Promise<T | null>,
+): Promise<T | null> => {
+  const client = clientIp ?? "unknown";
+  const now = Date.now();
+  const retryAfter =
+    failuresByClient.retryAfter(client, config().auth.login.maxFailures, now) ?? 0;
+  if (retryAfter > 0) throw new LoginThrottledError(retryAfter);
+  const result = await check();
+  if (result === null) failuresByClient.record(client, Date.now());
+  return result;
+};
+
 /** For tests. */
 export const resetLoginThrottle = (): void => {
   failuresByClient.clear();

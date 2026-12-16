@@ -13,6 +13,7 @@ const createJsonResponse = () => {
   let status = 0;
   let body = "";
   const res = {
+    setHeader: jest.fn(),
     writeHead: jest.fn((code: number) => {
       status = code;
       return res;
@@ -351,6 +352,96 @@ describe("passkey registration", () => {
 
     expect(getStatus()).toBe(200);
     expect(verifyPasskeyRegistration).toHaveBeenCalledWith("s1", { id: "x" }, "alice");
+  });
+});
+
+// The MCP server's OAuth page signs in with a passkey through these two
+// endpoints, binding the challenge to its request; failures count against the
+// same per-address login budget as passwords.
+describe("passkey sign-in", () => {
+  const mockPasskeys = (verified: string | null) => {
+    const generatePasskeyAuthenticationOptions = jest.fn(async () => ({
+      options: { challenge: "c" },
+      sessionId: "s1",
+    }));
+    const verifyPasskeyAuthentication = jest.fn(async () => verified);
+    jest.unstable_mockModule("../auth/passkeyService.ts", () => ({
+      isPasskeySupported: () => true,
+      isPublicOriginConfigured: () => true,
+      generatePasskeyRegistrationOptions: jest.fn(),
+      verifyPasskeyRegistration: jest.fn(),
+      generatePasskeyAuthenticationOptions,
+      verifyPasskeyAuthentication,
+    }));
+    return { generatePasskeyAuthenticationOptions, verifyPasskeyAuthentication };
+  };
+
+  const rawReq = (body: string) => {
+    const req = new EventEmitter() as http.IncomingMessage & EventEmitter;
+    req.url = "/api/auth/passkey/authentication-options";
+    req.headers = { host: "localhost" };
+    queueMicrotask(() => {
+      if (body) req.emit("data", Buffer.from(body));
+      req.emit("end");
+    });
+    return req;
+  };
+
+  it("still answers the app's own request, which has no body", async () => {
+    const { generatePasskeyAuthenticationOptions } = mockPasskeys("admin");
+    const { passkeyAuthenticationOptionsHandler } = await import("./authRequestHandler.ts");
+    const { res, getStatus } = createJsonResponse();
+    await passkeyAuthenticationOptionsHandler(rawReq(""), res);
+    expect(getStatus()).toBe(200);
+    expect(generatePasskeyAuthenticationOptions).toHaveBeenCalledWith({});
+  });
+
+  it("binds the challenge when asked, and refuses a malformed binding", async () => {
+    const { generatePasskeyAuthenticationOptions } = mockPasskeys("admin");
+    const { passkeyAuthenticationOptionsHandler } = await import("./authRequestHandler.ts");
+    const binding = "b".repeat(43);
+    const ok = createJsonResponse();
+    await passkeyAuthenticationOptionsHandler(rawReq(JSON.stringify({ binding })), ok.res);
+    expect(ok.getStatus()).toBe(200);
+    expect(generatePasskeyAuthenticationOptions).toHaveBeenCalledWith({ binding });
+
+    for (const body of [JSON.stringify({ binding: "short" }), JSON.stringify({ binding: 7 }), "{"]) {
+      const bad = createJsonResponse();
+      await passkeyAuthenticationOptionsHandler(rawReq(body), bad.res);
+      expect(bad.getStatus()).toBe(400);
+    }
+  });
+
+  it("passes the binding on to the check", async () => {
+    const { verifyPasskeyAuthentication } = mockPasskeys("admin");
+    const { passkeyAuthenticationVerifyHandler } = await import("./authRequestHandler.ts");
+    const binding = "b".repeat(43);
+    const { res, getStatus } = createJsonResponse();
+    await passkeyAuthenticationVerifyHandler(
+      makeReq("unused", { sessionId: "s1", response: { id: "x" }, binding }),
+      res,
+    );
+    expect(getStatus()).toBe(200);
+    expect(verifyPasskeyAuthentication).toHaveBeenCalledWith("s1", { id: "x" }, { binding });
+  });
+
+  it("applies the login throttle to failed passkeys", async () => {
+    overrideConfig({ PHOTRIX_LOGIN_MAX_FAILURES: "2" });
+    const { verifyPasskeyAuthentication } = mockPasskeys(null);
+    const { passkeyAuthenticationVerifyHandler } = await import("./authRequestHandler.ts");
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { res, getStatus } = createJsonResponse();
+      await passkeyAuthenticationVerifyHandler(
+        makeReq("unused", { sessionId: "s1", response: { id: "x" } }),
+        res,
+      );
+      statuses.push(getStatus());
+    }
+    expect(statuses).toEqual([401, 401, 429]);
+    // The throttled attempt never reached the check.
+    expect(verifyPasskeyAuthentication).toHaveBeenCalledTimes(2);
+    overrideConfig({ PHOTRIX_LOGIN_MAX_FAILURES: undefined });
   });
 });
 
