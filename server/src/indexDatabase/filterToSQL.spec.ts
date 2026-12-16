@@ -414,6 +414,97 @@ describe("filterToSQL", () => {
     });
   });
 
+  describe("faceClusterOnly (nobody but the selected people)", () => {
+    let db: Database.Database;
+
+    const columnDefs = (name: keyof typeof tables) =>
+      tables[name].columns
+        .map((c) => `${c.name} ${c.type}${c.isPrimaryKey ? " PRIMARY KEY" : ""}`)
+        .join(", ");
+
+    const addPhoto = (fileName: string, clusterIds: (number | null)[]) => {
+      db.prepare("INSERT INTO files (folder, fileName) VALUES (?, ?)").run("/album/", fileName);
+      for (const clusterId of clusterIds) {
+        db.prepare("INSERT INTO faces (folder, fileName, clusterId) VALUES (?, ?, ?)").run(
+          "/album/",
+          fileName,
+          clusterId,
+        );
+      }
+    };
+
+    const matches = (clusterIds: number[]) => {
+      const { where, params } = filterToSQL({
+        operation: "and",
+        conditions: [{ faceCluster: clusterIds }, { faceClusterOnly: clusterIds }],
+      });
+      return (
+        db
+          .prepare(`SELECT fileName FROM files WHERE ${where} ORDER BY fileName`)
+          .all(...(params as never[])) as { fileName: string }[]
+      ).map((row) => row.fileName);
+    };
+
+    beforeEach(() => {
+      db = new Database(":memory:");
+      db.exec(`CREATE TABLE files (${columnDefs("files")})`);
+      db.exec(`CREATE TABLE faces (${columnDefs("faces")})`);
+      db.exec(`CREATE TABLE faceClusters (${columnDefs("faceClusters")})`);
+      // 1 and 2 are the selected people; 3 is somebody else; 4 is a second
+      // cluster that was merged into person 1.
+      for (const [id, personId] of [
+        [1, null],
+        [2, null],
+        [3, null],
+        [4, 1],
+      ] as const) {
+        db.prepare("INSERT INTO faceClusters (id, personId) VALUES (?, ?)").run(id, personId);
+      }
+    });
+
+    afterEach(() => {
+      db.close();
+    });
+
+    it("keeps photos with exactly the selected people and drops ones with anybody else", () => {
+      addPhoto("a-just-the-two.jpg", [1, 2]);
+      addPhoto("b-plus-someone.jpg", [1, 2, 3]);
+      addPhoto("c-plus-unassigned-face.jpg", [1, 2, null]);
+      addPhoto("d-only-one-of-them.jpg", [1]);
+      addPhoto("e-merged-cluster.jpg", [4, 2]);
+
+      expect(matches([1, 2])).toEqual(["a-just-the-two.jpg", "e-merged-cluster.jpg"]);
+    });
+
+    it("with one person, keeps only photos of that person alone", () => {
+      addPhoto("a-alone.jpg", [1]);
+      addPhoto("b-alone-twice.jpg", [1, 4]);
+      addPhoto("c-with-someone.jpg", [1, 2]);
+
+      expect(matches([1])).toEqual(["a-alone.jpg", "b-alone-twice.jpg"]);
+    });
+
+    it("is a no-op when no people are selected", () => {
+      expect(filterToSQL({ faceClusterOnly: [] })).toEqual({ where: "", params: [] });
+      expect(filterToSQL({ faceClusterOnly: null })).toEqual({ where: "", params: [] });
+    });
+
+    it("only reads face columns carried by the by_file_v4 index", () => {
+      const indexed = new Set(
+        tables.faces.compositeIndexes
+          .find((index) => index.name === "by_file_v4")!
+          .expression.split(",")
+          .map((column) => column.trim()),
+      );
+      const { where } = filterToSQL({ faceClusterOnly: [1, 2] });
+      const referenced = [...where.matchAll(/faces\.(\w+)/g)].map((match) => match[1]);
+      expect(referenced.length).toBeGreaterThan(0);
+      for (const column of referenced) {
+        expect(indexed).toContain(column);
+      }
+    });
+  });
+
   it("builds runtime semantic image constraints", () => {
     const result = filterToSQL({
       semanticImage: { queryVector: [0.1, 0.2], minSimilarity: 0.18 },

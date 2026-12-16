@@ -42,6 +42,13 @@ export type FilterCondition = BaseFilterCondition & {
    * may be left out). A video counts every sampled frame's faces.
    */
   faceCount?: { min?: number; max?: number } | null;
+  /**
+   * Match files with no face outside these people: every face in the photo
+   * belongs to one of them. A face not assigned to any cluster yet counts as
+   * someone else. Says nothing about whether each of them is present; pair it
+   * with `faceCluster`/`faceMatch` for "exactly these people".
+   */
+  faceClusterOnly?: number[] | null;
   /** Match files containing a face whose person has this tag (e.g. "Richards Family"). */
   personTag?: string | null;
   semanticImage?: RuntimeSemanticSimilarityFilter | null;

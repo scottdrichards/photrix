@@ -14,6 +14,7 @@ export const faceFields = new Set([
   "hasFaces",
   "faceCluster",
   "faceMatch",
+  "faceClusterOnly",
   "personTag",
   "faceCount",
 ]);
@@ -162,6 +163,20 @@ export const faceFieldToSQL = (field: string, constraint: unknown): SQLPart | nu
 
   if (field === "faceCount") {
     return faceCountToSQL(constraint);
+  }
+
+  if (field === "faceClusterOnly") {
+    const clusterIds = toClusterIds(constraint);
+    if (clusterIds.length === 0) return null;
+    // No face in the photo belongs to anyone outside these people. A face with
+    // no cluster yet (LEFT JOIN, NULL clusterId) is somebody else too: it may
+    // be anyone, so "just Scott and Sarah" must not let it through. Reads only
+    // folder, fileName and clusterId from faces, which the by_file index
+    // covers, plus the faceClusters primary key.
+    return {
+      where: `NOT EXISTS (SELECT 1 FROM faces LEFT JOIN faceClusters ON faceClusters.id = faces.clusterId WHERE faces.folder = files.folder AND faces.fileName = files.fileName AND (faces.clusterId IS NULL OR COALESCE(faceClusters.personId, faces.clusterId) NOT IN (${clusterIds.map(() => "?").join(", ")})))`,
+      params: clusterIds,
+    };
   }
 
   if (field === "personTag") {

@@ -124,6 +124,39 @@ describe("buildFilters — face conditions", () => {
       conditions: [{ faceCluster: 3 }, { faceCluster: 12 }],
     });
   });
+
+  it("adds a nobody-else condition next to the people in 'only' mode", () => {
+    const filters = buildFilters({
+      faceClusterFilter: ["person-3", "person-12"],
+      faceClusterMatchMode: "only",
+    });
+
+    expect(faceCondition(filters)).toEqual({ faceCluster: [3, 12] });
+    expect(filters).toContainEqual({ faceClusterOnly: [3, 12] });
+  });
+
+  it("keeps the attributes on each person's own face in 'only' mode", () => {
+    const filters = buildFilters({
+      faceClusterFilter: ["person-3"],
+      faceClusterMatchMode: "only",
+      faceAttributeFilter: { attributes: ["smiling"] },
+    });
+
+    expect(faceCondition(filters)).toEqual({
+      faceMatch: { clusterIds: [3], attributes: ["smiling"] },
+    });
+    expect(filters).toContainEqual({ faceClusterOnly: [3] });
+  });
+
+  it("adds no nobody-else condition outside 'only' mode", () => {
+    for (const faceClusterMatchMode of [undefined, "all", "any"] as const) {
+      const filters = buildFilters({
+        faceClusterFilter: ["person-3"],
+        faceClusterMatchMode,
+      });
+      expect(filters.some((filter) => "faceClusterOnly" in filter)).toBe(false);
+    }
+  });
 });
 
 describe("buildFullShareFilter", () => {
