@@ -1,8 +1,9 @@
 # Photrix MCP server
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI
-agents query your Photrix photo library — semantic search, face recognition,
-"on this day" nostalgia, metadata filtering, and viewing actual photos.
+agents query and tidy your Photrix photo library — semantic search, face recognition,
+"on this day" nostalgia, metadata filtering, viewing actual photos, and fixing
+people and photo details.
 
 It talks to Photrix over the **HTTP API** (the same endpoints the web client
 uses), so it inherits Photrix's auth/share-scoping and can run on a different
@@ -131,14 +132,38 @@ is disabled and no `MCP_AUTH_TOKEN` is set.
 
 ## Tools
 
-| Tool                | What it does                                                                   |
-| ------------------- | ------------------------------------------------------------------------------ |
-| `search_photos`     | Natural-language / semantic search (CLIP image + CLAP audio + transcripts).    |
-| `list_people`       | List face-clustered people (id, name, face count), optionally by name.         |
-| `get_person_photos` | Photos a person appears in, by id or name; date range, sort, paging.           |
-| `on_this_day`       | Photos taken on a month/day across all years; highest-rated first, paged.      |
-| `query_photos`      | Structured filters: date range, min rating, tag, camera, folder; sort, paging. |
-| `get_photo_image`   | Fetch a photo as a JPEG (small 320px / medium 640px / large 1080px high).      |
+Read-only tools:
+
+| Tool                   | What it does                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `search_photos`        | Natural-language / semantic search (CLIP image + CLAP audio + transcripts).                                                |
+| `list_people`          | List face-clustered people (id, name, face count), optionally by name.                                                     |
+| `get_person_photos`    | Photos a person appears in, by id or name; date range, sort, paging.                                                       |
+| `on_this_day`          | Photos taken on a month/day across all years; highest-rated first, paged.                                                  |
+| `query_photos`         | Structured filters: date range, rating, tag, camera, folder, media type, people (all, any or only these), number of faces. |
+| `get_photo_image`      | Fetch a photo as an image (small 320px / medium 640px / large 1080px high).                                                |
+| `get_photo_details`    | One photo's rating, tags, description and every face in it (face id, person, box).                                         |
+| `list_person_faces`    | A person's individual faces with face id, photo and date; filter by date, oldest/newest/best first.                        |
+| `view_face`            | A cropped image of one face, to check who it really is.                                                                    |
+| `review_person`        | The faces that match a person least well, weakest first, with a suggested cut-off.                                         |
+| `suggest_people_fixes` | Photrix's merge/tighten suggestions for the people list.                                                                   |
+
+Tools that change the library (each describes what it changes; none deletes files):
+
+| Tool                   | What it does                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `assign_face`          | Move one face to an existing person, or to a new person by name.                          |
+| `set_face_verdicts`    | Mark faces as confirmed for, or not, their person (or clear the mark). Up to 200 at once. |
+| `rename_person`        | Name, rename or unname a person. Reports the old name.                                    |
+| `set_person_tags`      | Replace a person's tags. Reports the old tags.                                            |
+| `merge_people`         | Merge up to 20 people into one. Refuses ambiguous names.                                  |
+| `split_person_cluster` | Split one of a person's face clusters back out as its own person.                         |
+| `apply_person_cutoff`  | Drop faces below a similarity threshold from a person. Dry run unless `apply: true`.      |
+| `update_photo`         | Set a photo's rating, tags (replace, add or remove) and description. Reports old values.  |
+
+Not exposed on purpose: file deletion, photo edit adjustments, share links,
+account/keys/passkeys/sessions, admin and background-task controls, diagnostics,
+and the cluster geometry tools (refit, shrink, grow, new cluster).
 
 A name passed to `get_person_photos` may be a first or partial name. When it
 matches more than one person the tool lists them instead of guessing.

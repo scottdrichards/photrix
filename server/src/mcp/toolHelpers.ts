@@ -159,3 +159,72 @@ export const resolvePerson = (
   }
   return { candidates: [] };
 };
+
+const PERSON_ID = /^person-\d+$/;
+
+/**
+ * A person id ('person-42') from what an agent passed: an id as-is, or a name
+ * that `resolvePerson` can single out. An ambiguous or unknown name comes back
+ * as an error naming the candidates, so the agent can call again with an id.
+ */
+export const resolvePersonArg = async (
+  listPeople: () => Promise<{ clusters: PersonCluster[] }>,
+  person: string,
+): Promise<{ id: string; numericId: number; label: string } | { error: string }> => {
+  const trimmed = person.trim();
+  if (PERSON_ID.test(trimmed)) {
+    return { id: trimmed, numericId: Number(trimmed.slice("person-".length)), label: "" };
+  }
+  const { clusters } = await listPeople();
+  const { match, candidates } = resolvePerson(clusters, person);
+  if (!match) {
+    return {
+      error: candidates.length
+        ? `"${person}" matches more than one person: ${candidates
+            .slice(0, 10)
+            .map((c) => `${c.id} (${nameOf(c)})`)
+            .join(", ")}. Call again with the id.`
+        : `No person named "${person}" found. Call list_people to see people and their ids.`,
+    };
+  }
+  return {
+    id: match.id,
+    numericId: Number(match.id.slice("person-".length)),
+    label: ` (${nameOf(match)})`,
+  };
+};
+
+/** "2023-04-01" from an ISO string or epoch ms, or "undated". */
+export const dayOf = (value: number | string | null | undefined): string => {
+  const ms = asMs(value);
+  return ms === null ? "undated" : new Date(ms).toISOString().slice(0, 10);
+};
+
+// The web app's face crop: the box (centre x/y, width, height, all 0..1 of the
+// picture) grown by this much on every side so the crop shows the whole head.
+const FACE_CROP_PADDING = 0.6;
+
+/** The `crop` (and, for a video, `t`) query parameters that show one face. */
+export const faceCropParams = (face: {
+  box: { x: number; y: number; width: number; height: number };
+  frameTimeMs?: number;
+}): Record<string, string> => {
+  const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+  const grow = 1 + 2 * FACE_CROP_PADDING;
+  const w = clamp01(face.box.width * grow);
+  const h = clamp01(face.box.height * grow);
+  const x = clamp01(Math.min(Math.max(face.box.x - w / 2, 0), 1 - w));
+  const y = clamp01(Math.min(Math.max(face.box.y - h / 2, 0), 1 - h));
+  // The server wants x and y below 1; a box at the far edge rounds to just under.
+  const fix = (n: number) => String(Math.min(n, 0.9999));
+  return {
+    crop: [fix(x), fix(y), String(w), String(h)].join(","),
+    ...(typeof face.frameTimeMs === "number" ? { t: String(face.frameTimeMs) } : {}),
+  };
+};
+
+/** "12.3s" for a video face's frame, for the agent to tell frames apart. */
+export const frameLabel = (frameTimeMs: number | undefined): string =>
+  typeof frameTimeMs === "number"
+    ? ` (video, frame at ${(frameTimeMs / 1000).toFixed(1)}s)`
+    : "";
