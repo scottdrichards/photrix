@@ -5,7 +5,7 @@ import { readTextBody } from "../../common/readBody.ts";
 import { attempt } from "../../common/result.ts";
 import { config } from "../../config/config.ts";
 import { createPhotrixApi, photrixBaseUrl } from "../photrixApi.ts";
-import { renderErrorPage, renderLoginPage } from "./loginPage.ts";
+import { PASSKEY_SCRIPT_HASH, renderErrorPage, renderLoginPage } from "./loginPage.ts";
 import { createRateLimit } from "./rateLimit.ts";
 import { isSealed, open, seal } from "./sealedToken.ts";
 
@@ -24,6 +24,10 @@ import { isSealed, open, seal } from "./sealedToken.ts";
 //   MCP key, so they are useless to Photrix itself and only this server can
 //   read them. Access tokens last an hour; refresh tokens rotate on every use.
 //   Revoking the MCP key in Photrix cuts the app off.
+// - A passkey works in place of the password. The page's script asks for a
+//   challenge bound to its own authorization request; Photrix checks the
+//   assertion (origin, rpId, user verification, the challenge is single-use
+//   and expires in 2 min) and applies its login throttle, as for a password.
 // - PKCE (S256) is required. Every endpoint is rate-limited per address.
 
 const ACCESS_TTL_S = 60 * 60;
@@ -172,11 +176,16 @@ const sendHtml = (
   formTarget?: string,
 ) => {
   const formAction = ["'self'", formTarget].filter(Boolean).join(" ");
+  // The sign-in page (the one with a form target) runs exactly one script, the
+  // passkey button's, allowed by its hash; it may only fetch from this origin.
+  const script = formTarget
+    ? `; script-src '${PASSKEY_SCRIPT_HASH}'; connect-src 'self'`
+    : "";
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     ...NO_STORE,
     // form-action covers the redirect back to the app after the form posts.
-    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'${script}; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
@@ -207,6 +216,7 @@ const tooMany = (res: http.ServerResponse, retryAfter: number) =>
 const limits = {
   register: createRateLimit(20, 15 * 60_000),
   authorizePage: createRateLimit(60, 15 * 60_000),
+  passkeyOptions: createRateLimit(30, 15 * 60_000),
   signIn: createRateLimit(20, 15 * 60_000),
   token: createRateLimit(60, 60_000),
 };
@@ -389,45 +399,44 @@ type SignIn =
   | { ok: true; key: string }
   | { ok: false; reason: "credentials" | "throttled" | "unavailable" };
 
+const postToPhotrix = (path: string, body: object, headers: Record<string, string> = {}) =>
+  attempt(
+    fetch(`${photrixBaseUrl()}${path}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(config().mcp.timeoutMs),
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+
+const tokenFrom = async (response: Response): Promise<string | null> => {
+  if (!response.ok) return null;
+  const body = await attempt(response.json() as Promise<{ token?: unknown }>);
+  return body.ok && typeof body.value?.token === "string" ? body.value.token : null;
+};
+
+/** The person's address, so Photrix's own login limits and records see them, not this server. */
+const forwardedFor = (clientIp: string | null): Record<string, string> =>
+  clientIp ? { "x-forwarded-for": clientIp } : {};
+
 /**
- * Signs in to Photrix as the person, makes an MCP key for the app, and signs
- * that session out. The person's address goes along so Photrix's own login
- * limits and records see them, not this server.
+ * Signs in to Photrix as the person (`path` and `body` are a password or a
+ * passkey sign-in), makes an MCP key for the app, and signs that session out.
  */
 const signInAndMintKey = async (
-  username: string,
-  password: string,
+  path: "/api/auth/login" | "/api/auth/passkey/authentication-verify",
+  body: object,
   clientIp: string | null,
   keyName: string,
 ): Promise<SignIn> => {
-  const base = photrixBaseUrl();
-  const post = (path: string, body: object, headers: Record<string, string> = {}) =>
-    attempt(
-      fetch(`${base}${path}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(config().mcp.timeoutMs),
-        headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify(body),
-      }),
-    );
-  const tokenFrom = async (response: Response): Promise<string | null> => {
-    if (!response.ok) return null;
-    const body = await attempt(response.json() as Promise<{ token?: unknown }>);
-    return body.ok && typeof body.value?.token === "string" ? body.value.token : null;
-  };
-
-  const login = await post(
-    "/api/auth/login",
-    { username, password },
-    clientIp ? { "x-forwarded-for": clientIp } : {},
-  );
+  const login = await postToPhotrix(path, body, forwardedFor(clientIp));
   if (!login.ok) return { ok: false, reason: "unavailable" };
   if (login.value.status === 401) return { ok: false, reason: "credentials" };
   if (login.value.status === 429) return { ok: false, reason: "throttled" };
   const session = await tokenFrom(login.value);
   if (!session) return { ok: false, reason: "unavailable" };
 
-  const minted = await post(
+  const minted = await postToPhotrix(
     "/api/account/mcp-keys",
     { name: keyName },
     { authorization: `Bearer ${session}` },
@@ -435,8 +444,62 @@ const signInAndMintKey = async (
   const key = minted.ok ? await tokenFrom(minted.value) : null;
   // The session was only for making the key. If this sign-out fails the
   // session still expires on its own, so the result stands either way.
-  await post("/api/auth/logout", { token: session });
+  await postToPhotrix("/api/auth/logout", { token: session });
   return key ? { ok: true, key } : { ok: false, reason: "unavailable" };
+};
+
+/**
+ * The tag that binds a passkey challenge to one authorization request: a hash
+ * of the sealed request, which is unique per page. Photrix redeems the
+ * challenge only with the same tag.
+ */
+const passkeyBindingFor = (request: string): string =>
+  createHash("sha256").update(`photrix-oauth-passkey\0${request}`).digest("base64url");
+
+const openPendingRequest = (settings: Settings, request: string): RequestRecord | null => {
+  const record = open<RequestRecord>(settings.secret, "request", request);
+  return record && record.exp > nowSeconds() ? record : null;
+};
+
+/**
+ * POST /oauth/passkey/options: a challenge for the passkey button, bound to the
+ * page's own request. Refused when this address isn't Photrix's passkey origin,
+ * since an assertion made here could never verify.
+ */
+const passkeyOptions = async (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  settings: Settings,
+) => {
+  const form = new URLSearchParams(await readTextBody(req, FORM_MAX_BYTES));
+  const request = form.get("request") ?? "";
+  if (!openPendingRequest(settings, request)) {
+    oauthError(res, 400, "invalid_request", "This sign-in page has expired. Go back to the app and connect again.");
+    return;
+  }
+  const unavailable = () =>
+    oauthError(res, 503, "temporarily_unavailable", "Passkeys aren't available here. Use your password.");
+  const response = await postToPhotrix(
+    "/api/auth/passkey/authentication-options",
+    { binding: passkeyBindingFor(request) },
+    forwardedFor(clientIpFromRequest(req)),
+  );
+  if (!response.ok || !response.value.ok) {
+    unavailable();
+    return;
+  }
+  const body = await attempt(
+    response.value.json() as Promise<{ options?: { rpId?: unknown }; sessionId?: unknown }>,
+  );
+  if (
+    !body.ok ||
+    typeof body.value.sessionId !== "string" ||
+    body.value.options?.rpId !== new URL(settings.issuer).hostname
+  ) {
+    unavailable();
+    return;
+  }
+  sendJson(res, 200, { options: body.value.options, sessionId: body.value.sessionId });
 };
 
 const keyNameFor = (clientName: string, redirectUri: string) => {
@@ -451,12 +514,9 @@ const authorizeSubmit = async (
   settings: Settings,
 ) => {
   const form = new URLSearchParams(await readTextBody(req, FORM_MAX_BYTES));
-  const record = open<RequestRecord>(
-    settings.secret,
-    "request",
-    form.get("request") ?? "",
-  );
-  if (!record || record.exp <= nowSeconds()) {
+  const request = form.get("request") ?? "";
+  const record = openPendingRequest(settings, request);
+  if (!record) {
     sendHtml(
       res,
       400,
@@ -469,18 +529,20 @@ const authorizeSubmit = async (
   const target = new URL(record.ru);
   const back = (params: Record<string, string>) =>
     redirectTo(res, record.ru, { ...params, state: record.s, iss: settings.issuer });
-  if (form.get("action") !== "allow") {
+  // "allow" is the password button, "passkey" the passkey one: both are the
+  // person choosing to allow. Anything else cancels.
+  const action = form.get("action");
+  if (action !== "allow" && action !== "passkey") {
     back({ error: "access_denied", error_description: "The person cancelled" });
     return;
   }
   const username = (form.get("username") ?? "").trim().slice(0, 256);
-  const password = (form.get("password") ?? "").slice(0, 1024);
   const again = (status: number, error: string) =>
     sendHtml(
       res,
       status,
       renderLoginPage({
-        request: form.get("request") ?? "",
+        request,
         clientName: record.n,
         redirectHost: target.host,
         error,
@@ -495,18 +557,48 @@ const authorizeSubmit = async (
     again(429, "Too many sign-in attempts. Wait a few minutes and try again.");
     return;
   }
-  if (!username || !password) {
-    again(400, "Enter your Photrix username and password.");
-    return;
+  const keyName = keyNameFor(record.n, record.ru);
+  let result: SignIn;
+  if (action === "passkey") {
+    const sessionId = form.get("passkey_session") ?? "";
+    let response: unknown;
+    try {
+      response = JSON.parse(form.get("passkey") ?? "");
+    } catch {
+      // Not JSON: the same as no passkey at all, answered just below.
+      response = null;
+    }
+    if (!sessionId || typeof response !== "object" || response === null) {
+      again(400, "The passkey sign-in didn't finish. Try again, or use your password.");
+      return;
+    }
+    result = await signInAndMintKey(
+      "/api/auth/passkey/authentication-verify",
+      { sessionId, response, binding: passkeyBindingFor(request) },
+      clientIp,
+      keyName,
+    );
+  } else {
+    const password = (form.get("password") ?? "").slice(0, 1024);
+    if (!username || !password) {
+      again(400, "Enter your Photrix username and password.");
+      return;
+    }
+    result = await signInAndMintKey(
+      "/api/auth/login",
+      { username, password },
+      clientIp,
+      keyName,
+    );
   }
-  const result = await signInAndMintKey(
-    username,
-    password,
-    clientIp,
-    keyNameFor(record.n, record.ru),
-  );
   if (!result.ok) {
-    if (result.reason === "credentials") again(401, "Wrong username or password.");
+    if (result.reason === "credentials")
+      again(
+        401,
+        action === "passkey"
+          ? "That passkey didn't sign you in. Try again, or use your password."
+          : "Wrong username or password.",
+      );
     else if (result.reason === "throttled")
       again(429, "Too many sign-in attempts. Wait a few minutes and try again.");
     else again(503, "Photrix didn't answer. Try again in a moment.");
@@ -733,6 +825,12 @@ export const handleOAuthRequest = async (
   }
   if (pathname === "/oauth/authorize" && method === "POST") {
     await authorizeSubmit(req, res, settings);
+    return true;
+  }
+  if (pathname === "/oauth/passkey/options" && method === "POST") {
+    const wait = limits.passkeyOptions(ip);
+    if (wait > 0) tooMany(res, wait);
+    else await passkeyOptions(req, res, settings);
     return true;
   }
   if (pathname === "/oauth/token" && method === "POST") {

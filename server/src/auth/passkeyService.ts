@@ -17,6 +17,13 @@ import { config } from "../config/config.ts";
 type ChallengeEntry = {
   challenge: string;
   username?: string;
+  /**
+   * What the sign-in is for, when it isn't the app's own: the MCP server's
+   * OAuth page binds each challenge to one authorization request. A challenge
+   * redeems only with the same binding, so an assertion made for one request
+   * can't complete another, or the app's own sign-in, and the reverse.
+   */
+  binding?: string;
   expiresAt: number;
 };
 
@@ -77,7 +84,11 @@ const cleanExpiredChallenges = () => {
 // the oldest entries (a Map iterates in insertion order) are evicted.
 const MAX_PENDING_CHALLENGES = 1000;
 
-const storeChallenge = (challenge: string, username?: string): string => {
+const storeChallenge = (
+  challenge: string,
+  username?: string,
+  binding?: string,
+): string => {
   cleanExpiredChallenges();
   while (pendingChallenges.size >= MAX_PENDING_CHALLENGES) {
     const oldest = pendingChallenges.keys().next();
@@ -88,6 +99,7 @@ const storeChallenge = (challenge: string, username?: string): string => {
   pendingChallenges.set(sessionId, {
     challenge,
     username,
+    ...(binding !== undefined ? { binding } : {}),
     expiresAt: Date.now() + CHALLENGE_TTL_MS,
   });
   return sessionId;
@@ -238,26 +250,38 @@ export const deletePasskey = async (
 
 // --- Authentication ---
 
-export const generatePasskeyAuthenticationOptions = async () => {
+/**
+ * A bound challenge (see ChallengeEntry.binding) also requires user
+ * verification: it signs an app in from the internet, so the authenticator
+ * must have checked a PIN or biometric, not just a touch.
+ */
+export const generatePasskeyAuthenticationOptions = async (
+  { binding }: { binding?: string } = {},
+) => {
   const { rpID } = getRpConfig();
   const options = await generateAuthenticationOptions({
     rpID,
-    userVerification: "preferred",
+    userVerification: binding !== undefined ? "required" : "preferred",
     // No allowCredentials — the browser shows all passkeys for this RP (discoverable credential).
   });
-  const sessionId = storeChallenge(options.challenge);
+  const sessionId = storeChallenge(options.challenge, undefined, binding);
   return { options, sessionId };
 };
 
 export const verifyPasskeyAuthentication = async (
   sessionId: string,
   response: AuthenticationResponseJSON,
+  { binding }: { binding?: string } = {},
 ): Promise<string | null> => {
+  // Consumed before anything is checked, so a challenge is single-use even
+  // when the attempt fails.
   const entry = consumeChallenge(sessionId);
-  if (!entry) return null;
+  if (!entry || entry.username !== undefined) return null;
+  if (entry.binding !== binding) return null;
 
   const { origin, rpID } = getRpConfig();
 
+  if (typeof response.id !== "string") return null;
   const credRow = await getCredentialById(response.id);
   if (!credRow) return null;
 
@@ -270,14 +294,22 @@ export const verifyPasskeyAuthentication = async (
       : undefined,
   };
 
-  const verification = await verifyAuthenticationResponse({
-    response,
-    expectedChallenge: entry.challenge,
-    expectedOrigin: origin,
-    expectedRPID: rpID,
-    credential,
-    requireUserVerification: false,
-  });
+  // The library throws for a response that doesn't check out (wrong origin,
+  // challenge or rpId, no user verification when required, a bad signature or
+  // a malformed body). Every one of those is a failed sign-in, not a fault.
+  let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response,
+      expectedChallenge: entry.challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      credential,
+      requireUserVerification: entry.binding !== undefined,
+    });
+  } catch {
+    return null;
+  }
 
   if (!verification.verified) return null;
 

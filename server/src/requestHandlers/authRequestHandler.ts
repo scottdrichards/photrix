@@ -26,13 +26,17 @@ import {
   ShareScopeError,
 } from "../shareScope/shareScope.ts";
 import { clientIpFromRequest } from "../common/clientIp.ts";
-import { LoginThrottledError, throttleLogin } from "../auth/loginThrottle.ts";
+import {
+  LoginThrottledError,
+  throttleLogin,
+  throttlePasskeyLogin,
+} from "../auth/loginThrottle.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts";
 import { generateShareDescription } from "../shareDescription/generateShareDescription.ts";
 import { selectionLabel } from "../shareDescription/selectionLabel.ts";
 import { writeJson } from "../common/writeJson.ts";
-import { readJsonRequest } from "../common/readBody.ts";
+import { readJsonRequest, readTextBody } from "../common/readBody.ts";
 import { readValidatedJson } from "../common/readValidatedJson.ts";
 import { z } from "zod";
 
@@ -342,8 +346,19 @@ export const passkeyRegistrationVerifyHandler = async (
   writeJson(res, 200, { ok: true });
 };
 
+/**
+ * A sign-in made for someone else, the MCP server's OAuth page: an opaque tag
+ * that ties the challenge to one authorization request (see passkeyService).
+ */
+const passkeyBinding = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,128}$/, "binding must be 16-128 base64url characters")
+  .optional();
+const passkeyOptionsBody = z.object({ binding: passkeyBinding }, { error: "Send a JSON object" });
+const passkeyAuthenticationBody = passkeyVerifyBody.extend({ binding: passkeyBinding });
+
 export const passkeyAuthenticationOptionsHandler = async (
-  _req: http.IncomingMessage,
+  req: http.IncomingMessage,
   res: http.ServerResponse,
 ): Promise<void> => {
   if (!isPasskeySupported() || !isPublicOriginConfigured()) {
@@ -351,7 +366,24 @@ export const passkeyAuthenticationOptionsHandler = async (
     return;
   }
 
-  const { options, sessionId } = await generatePasskeyAuthenticationOptions();
+  // The app's own sign-in posts no body; the OAuth page's posts a binding.
+  let raw: unknown = {};
+  try {
+    const text = await readTextBody(req, SMALL_BODY_BYTES);
+    if (text.trim()) raw = JSON.parse(text);
+  } catch {
+    writeJson(res, 400, { error: "Send a JSON object" });
+    return;
+  }
+  const body = passkeyOptionsBody.safeParse(raw);
+  if (!body.success) {
+    writeJson(res, 400, { error: body.error.issues[0]?.message ?? "Invalid request body" });
+    return;
+  }
+
+  const { options, sessionId } = await generatePasskeyAuthenticationOptions(
+    body.data.binding !== undefined ? { binding: body.data.binding } : {},
+  );
   writeJson(res, 200, { options, sessionId });
 };
 
@@ -364,22 +396,36 @@ export const passkeyAuthenticationVerifyHandler = async (
     return;
   }
 
-  const body = await readValidatedJson(req, res, passkeyVerifyBody, {
+  const body = await readValidatedJson(req, res, passkeyAuthenticationBody, {
     withPath: false,
     maxBytes: SMALL_BODY_BYTES,
   });
   if (!body) return;
 
-  const username = await verifyPasskeyAuthentication(
-    body.sessionId,
-    body.response as never,
-  );
+  const clientIp = clientIpFromRequest(req);
+  let username: string | null;
+  try {
+    username = await throttlePasskeyLogin(clientIp, () =>
+      verifyPasskeyAuthentication(
+        body.sessionId,
+        body.response as never,
+        body.binding !== undefined ? { binding: body.binding } : {},
+      ),
+    );
+  } catch (error) {
+    if (error instanceof LoginThrottledError) {
+      res.setHeader("Retry-After", String(error.retryAfterSeconds));
+      writeJson(res, 429, { error: "Too many login attempts, try again later" });
+      return;
+    }
+    throw error;
+  }
   if (!username) {
     writeJson(res, 401, { error: "Passkey authentication failed" });
     return;
   }
 
-  const token = issueToken(username, clientIpFromRequest(req));
+  const token = issueToken(username, clientIp);
   writeJson(res, 200, { token });
 };
 
