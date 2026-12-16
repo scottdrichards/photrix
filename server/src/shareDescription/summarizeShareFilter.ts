@@ -202,6 +202,10 @@ export const summarizeShareFilter = async (
           }
           break;
 
+        case "faceClusterOnly":
+          named("Nobody else in the photo");
+          break;
+
         case "personInImage": {
           const people = list(value);
           if (people) named(`People tagged in the photo: ${people}`);

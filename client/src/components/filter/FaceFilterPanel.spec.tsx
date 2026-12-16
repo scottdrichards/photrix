@@ -317,6 +317,9 @@ describe("FaceFilterPanel attribute controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Any" }));
     expect(lastClusterMatchMode).toBe("any");
 
+    fireEvent.click(screen.getByRole("button", { name: "Only" }));
+    expect(lastClusterMatchMode).toBe("only");
+
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(lastClusterMatchMode).toBeUndefined();
   });
