@@ -316,6 +316,16 @@ const toFNumber = (_value: unknown, rawData: Record<string, unknown>) => {
 const toText = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
+// exifr returns a one-item XMP bag (one keyword, one named person) as a plain
+// string and only longer bags as arrays, so both forms become a string list.
+export const toStringList = (value: unknown): string[] | undefined => {
+  const items = (Array.isArray(value) ? value : [value])
+    .filter((item) => typeof item === "string" || typeof item === "number")
+    .map((item) => String(item).trim())
+    .filter((item) => item.length > 0);
+  return items.length > 0 ? items : undefined;
+};
+
 const exifFieldMapping = {
   description: {
     exifField: ["ImageDescription", "Caption-Abstract", "dc:description", "description"],
@@ -385,7 +395,10 @@ const exifFieldMapping = {
     "xmp:Rating",
   ],
   regions: { exifField: "Regions", conversionFn: extractRegions },
-  personInImage: ["PersonInImage", "xmp:PersonInImage"],
+  personInImage: ["PersonInImage", "xmp:PersonInImage"].map((exifField) => ({
+    exifField,
+    conversionFn: toStringList,
+  })),
   // exifr strips the XMP namespace prefix from tags it doesn't recognize as a
   // known EXIF/IPTC field, so dc:subject / lr:hierarchicalSubject surface
   // unprefixed (subject / hierarchicalSubject) in practice — keep both forms.
@@ -395,7 +408,7 @@ const exifFieldMapping = {
     "subject",
     "lr:hierarchicalSubject",
     "hierarchicalSubject",
-  ],
+  ].map((exifField) => ({ exifField, conversionFn: toStringList })),
   orientation: {
     exifField: "Orientation",
     conversionFn: (value) => toFiniteNumber(value),
@@ -412,7 +425,7 @@ export const mapRawExifToMetadata = (rawData: Record<string, unknown>) =>
           typeof source === "string" ? { exifField: source } : source;
         const fieldArray = Array.isArray(exifField) ? exifField : [exifField];
         const exifValue = fieldArray
-          .map((f) => rawData[f as keyof Record<string, unknown>])
+          .map((f) => rawData[f])
           .find((v) => v !== undefined);
         if (exifValue === undefined) {
           return null;
