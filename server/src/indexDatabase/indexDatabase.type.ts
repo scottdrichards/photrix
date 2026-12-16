@@ -38,6 +38,11 @@ export type FilterCondition = BaseFilterCondition & {
    */
   faceMatch?: FaceMatchFilter | null;
   /**
+   * Match files with between `min` and `max` detected faces (inclusive; either
+   * may be left out). A video counts every sampled frame's faces.
+   */
+  faceCount?: { min?: number; max?: number } | null;
+  /**
    * Match files with no face outside these people: every face in the photo
    * belongs to one of them. A face not assigned to any cluster yet counts as
    * someone else. Says nothing about whether each of them is present; pair it
