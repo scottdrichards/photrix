@@ -38,10 +38,11 @@ describe("getExifMetadataFromFile", () => {
     const heicPath = resolveExamplePath("sewing-threads.heic");
     const result = await getExifMetadataFromFile(heicPath);
 
-    expect(result).toBeDefined();
-    if (result.dateTaken) {
-      expect(result.dateTaken).toBeInstanceOf(Date);
-    }
+    expect(result.cameraMake).toBe("Fabrikam");
+    expect(result.cameraModel).toBe("Fabrikam Pulse A3");
+    expect(result.dateTaken).toEqual(new Date("2023-12-12T18:39:16.000Z"));
+    expect(result.locationLatitude).toBeCloseTo(47.6205, 3);
+    expect(result.locationLongitude).toBeCloseTo(-122.3493, 3);
   });
 
   it("sets livePhotoVideoFileName when a sibling MOV file exists", async () => {

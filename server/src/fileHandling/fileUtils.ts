@@ -126,6 +126,15 @@ const parseIsoBmffExif = async (fullPath: string): Promise<Record<string, unknow
   return merged;
 };
 
+const isHeif = (fullPath: string): boolean => {
+  const mimeType = mimeTypeForFilename(fullPath);
+  return mimeType === "image/heic" || mimeType === "image/heif";
+};
+
+const CAPTURE_TAGS = ["Make", "Model", "DateTimeOriginal", "CreateDate", "latitude"];
+const hasCaptureTags = (rawData: Record<string, unknown>): boolean =>
+  CAPTURE_TAGS.some((tag) => rawData[tag] !== undefined);
+
 const parseRawExifData = async (
   fullPath: string,
 ): Promise<{ rawData: Record<string, unknown>; quicktimeBrand: boolean }> => {
@@ -137,13 +146,18 @@ const parseRawExifData = async (
       });
     let rawData = await parse();
     if (isChunkOverrun(rawData)) rawData = await parse(RETRY_FIRST_CHUNK_BYTES);
-    return {
-      rawData:
-        rawData && typeof rawData === "object"
-          ? (rawData as Record<string, unknown>)
-          : {},
-      quicktimeBrand: false,
-    };
+    const parsed =
+      rawData && typeof rawData === "object" ? (rawData as Record<string, unknown>) : {};
+    if (isHeif(fullPath) && !hasCaptureTags(parsed)) {
+      // exifr returns nothing, without failing, for the Exif item of HEIFs
+      // that libheif writes (pillow-heif, desktop converters). Read the Exif
+      // item ourselves; anything exifr did find (its XMP) still wins.
+      const isoBmff = await attempt(parseIsoBmffExif(fullPath));
+      if (isoBmff.ok) {
+        return { rawData: { ...isoBmff.value, ...parsed }, quicktimeBrand: false };
+      }
+    }
+    return { rawData: parsed, quicktimeBrand: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.toLowerCase().includes("unknown file format")) {
