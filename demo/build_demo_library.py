@@ -434,13 +434,20 @@ def build_video(entry: dict, cache: Path | None, work: Path) -> tuple[Credit | N
         tags += ["-metadata", f"com.apple.quicktime.model={fields['model']}"]
     tags += ["-metadata", f"copyright={credit.author} ({credit.license})"]
     container = ["-movflags", "+faststart+use_metadata_tags"] if out.suffix in (".mp4", ".mov") else []
+    # "keep_top" crops to the top fraction of the frame, to leave out
+    # bystanders at the bottom of a shot.
+    video_filter = f"scale=-2:{entry['height']}"
+    if entry.get("keep_top"):
+        video_filter += f",crop=iw:trunc(ih*{float(entry['keep_top'])}/2)*2:0:0"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", str(entry["start"]), "-i", str(source),
            "-t", str(entry["duration"]), "-an", "-map_metadata", "-1",
-           "-vf", f"scale=-2:{entry['height']}", *VIDEO_CODECS[entry["codec"]], *tags,
+           "-vf", video_filter, *VIDEO_CODECS[entry["codec"]], *tags,
            *container, str(out)]
     subprocess.run(cmd, check=True)
     credit.changes.append(f"cut to {entry['duration']}s from {entry['start']}s, "
-                          f"{entry['height']}p {entry['codec'].upper()}, audio removed")
+                          f"{entry['height']}p {entry['codec'].upper()}, audio removed"
+                          + (f", cropped to the top {round(float(entry['keep_top']) * 100)}%"
+                             if entry.get("keep_top") else ""))
     return credit, None
 
 

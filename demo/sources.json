@@ -2,11 +2,10 @@
   "comment": "Each entry is one file in demo/library. The builder checks the license on Wikimedia Commons at build time and skips anything not in its allow-list. 'fallback' metadata is used only when the source has none; 'override' always wins. Both are recorded as synthetic in CREDITS.md.",
   "images": [
     { "title": "File:Old Faithful Geyser Yellowstone National Park.jpg", "out": "Trips/2016 Yellowstone/old-faithful.jpg", "tags": ["geyser", "yellowstone"], "rating": 5, "fallback": { "date": "2016-07-04T09:14:00", "gps": [44.4605, -110.8281], "make": "Canon", "model": "Canon EOS 6D" } },
-    { "title": "File:Yellowstone dusk dawn Old Faithful Aat23.jpg", "out": "Trips/2016 Yellowstone/old-faithful-dusk.heic", "tags": ["geyser", "yellowstone", "sunset"], "fallback": { "date": "2016-07-04T20:48:00", "gps": [44.4605, -110.8281], "make": "Apple", "model": "iPhone 7" } },
+    { "title": "File:Yellowstone dusk dawn Old Faithful Aat23.jpg", "out": "Trips/2016 Yellowstone/old-faithful-dusk.heic", "tags": ["geyser", "yellowstone", "black and white"], "fallback": { "date": "2016-07-04T20:48:00", "gps": [44.4605, -110.8281], "make": "Apple", "model": "iPhone 7" } },
     { "title": "File:The Milky Way above Grand Prismatic Spring (33668265111).jpg", "out": "Trips/2016 Yellowstone/milky-way-grand-prismatic.jpg", "tags": ["night sky", "yellowstone"], "rating": 5, "fallback": { "date": "2016-07-05T23:40:00", "gps": [44.5251, -110.8382] } },
     { "title": "File:A bull bison walks across Swan Lake Flat on a summer day - Flickr - YellowstoneNPS.jpg", "out": "Trips/2016 Yellowstone/IMG_20160706_110500.webp", "tags": ["bison", "wildlife"], "fallback": { "date": "2016-07-06T11:05:00", "gps": [44.88, -110.718] } },
     { "title": "File:Bison in Snow - Flickr - YellowstoneNPS.jpg", "out": "Wildlife/bison-in-snow.jpg", "tags": ["bison", "wildlife", "winter"], "fallback": { "date": "2019-01-12T10:30:00", "gps": [44.9116, -110.4161] } },
-    { "title": "File:Steamboat Geyser eruption (4 47 PM, 10 April 2020) 2 (49759828321).jpg", "out": "Trips/2020 Yellowstone spring/steamboat-geyser.jpg", "tags": ["geyser", "yellowstone"], "fallback": { "date": "2020-04-10T16:47:00", "gps": [44.7231, -110.7033] } },
     { "title": "File:Jackson's photograph of Old Faithful Geyser, 1883.jpg", "out": "History/1883 Old Faithful by W H Jackson.tif", "tags": ["geyser", "historic"], "fallback": { "date": "1883-08-01T12:00:00", "gps": [44.4605, -110.8281] } },
     { "title": "File:Grand Canyon National Park, Sunrise February 10, 2013 1389 - Flickr - Grand Canyon NPS.jpg", "out": "Trips/2013 Grand Canyon/sunrise.jpg", "tags": ["grand canyon", "sunrise"], "rating": 5, "fallback": { "date": "2013-02-10T07:20:00", "gps": [36.0618, -112.1077] } },
     { "title": "File:Grand Canyon National Park, Rainbow From Pima Point - Flickr - Grand Canyon NPS.jpg", "out": "Trips/2013 Grand Canyon/rainbow-pima-point.jpg", "tags": ["grand canyon", "rainbow"], "fallback": { "date": "2013-02-11T16:05:00", "gps": [36.075, -112.155] } },
@@ -18,7 +17,6 @@
     { "title": "File:Bald eagle FWS.jpg", "out": "Wildlife/bald-eagle.jpg", "tags": ["eagle", "bird", "wildlife"], "rating": 4, "fallback": { "date": "2008-03-20T08:15:00", "gps": [38.8977, -77.0365] } },
     { "title": "File:Bald Eagle flying over water.jpg", "out": "Wildlife/bald-eagle-flying.jpg", "tags": ["eagle", "bird", "wildlife"], "fallback": { "date": "2011-11-05T09:40:00", "gps": [39.1667, -76.6] } },
     { "title": "File:Nearly Sunset from Cadillac Mountain Acadia National Park (6187529620).jpg", "out": "Trips/2011 Acadia/cadillac-mountain.jpg", "tags": ["acadia", "sunset", "autumn"], "fallback": { "date": "2011-10-01T17:55:00", "gps": [44.3526, -68.2251] } },
-    { "title": "File:Thunder Hole, Acadia National Park, Maine - 68557185.jpg", "out": "Trips/2011 Acadia/thunder-hole.jpg", "tags": ["acadia", "ocean"], "fallback": { "date": "2011-10-02T08:20:00", "gps": [44.321, -68.1886] } },
     { "title": "File:Acadia National Park, Maine (51329006995).png", "out": "Trips/2011 Acadia/acadia-coast.png", "tags": ["acadia", "ocean"], "fallback": { "date": "2011-10-02T12:00:00", "gps": [44.3386, -68.2733] } }
   ],
   "people": [
@@ -41,8 +39,8 @@
   ],
   "videos": [
     { "title": "File:View of the Earth from the ISS (8K).webm", "out": "Videos/earth-from-iss-4k.mp4", "codec": "hevc", "height": 2160, "start": 20, "duration": 4, "tags": ["space"], "fallback": { "date": "2021-05-20T14:00:00" } },
-    { "title": "File:Aurora Borealis from Space (4K).webm", "out": "Videos/aurora-from-space.webm", "codec": "vp9", "height": 1080, "start": 5, "duration": 6, "tags": ["space", "aurora"], "fallback": { "date": "2017-02-01T03:00:00" } },
-    { "title": "File:Old Faithful Geyser eruption (2021-08-10).webm", "out": "Trips/2016 Yellowstone/old-faithful-eruption.mp4", "codec": "h264", "height": 1080, "start": 30, "duration": 6, "tags": ["geyser"], "fallback": { "date": "2016-07-04T09:20:00", "gps": [44.4605, -110.8281] } },
+    { "title": "File:Aurora Borealis from Space (4K).webm", "out": "Videos/aurora-from-space.webm", "codec": "vp9", "height": 1080, "start": 60, "duration": 6, "tags": ["space", "aurora"], "fallback": { "date": "2017-02-01T03:00:00" } },
+    { "title": "File:Old Faithful Geyser eruption (2021-08-10).webm", "out": "Trips/2016 Yellowstone/old-faithful-eruption.mp4", "codec": "h264", "height": 1080, "start": 30, "duration": 6, "keep_top": 0.5, "tags": ["geyser"], "fallback": { "date": "2016-07-04T09:20:00", "gps": [44.4605, -110.8281] } },
     { "title": "File:Morning Geyser (HD).webm", "out": "Trips/2016 Yellowstone/morning-geyser.mov", "codec": "h264", "height": 720, "start": 10, "duration": 5, "tags": ["geyser"], "fallback": { "date": "2016-07-05T07:30:00", "gps": [44.4797, -110.8536], "make": "Apple", "model": "iPhone 7" } },
     { "title": "File:Milky Way Night Sky.webm", "out": "Night Sky/milky-way-timelapse.mp4", "codec": "av1", "height": 720, "start": 0, "duration": 6, "tags": ["night sky", "timelapse"], "fallback": { "date": "2018-06-14T23:30:00", "gps": [37.7916, -105.5943] } }
   ]
