@@ -96,5 +96,6 @@ export const connect = async (api: PhotrixApi, env: Record<string, string> = {})
     };
     return { ...result, text: result.content.map((c) => c.text ?? "").join("\n") };
   };
-  return { call, close: () => client.close() };
+  const listTools = async () => (await client.listTools()).tools;
+  return { call, listTools, close: () => client.close() };
 };
