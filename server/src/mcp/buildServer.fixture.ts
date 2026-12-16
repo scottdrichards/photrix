@@ -7,7 +7,7 @@ import { overrideConfig } from "../config/config.fixture.ts";
 
 export type QueryOpts = Parameters<PhotrixApi["queryFiles"]>[0];
 
-export const person = (id: number, name: string | null, count = 10): PersonCluster => ({
+const person = (id: number, name: string | null, count = 10): PersonCluster => ({
   id: `person-${id}`,
   count,
   name,
