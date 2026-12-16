@@ -39,7 +39,7 @@ export const tables = {
       // suggestions dropdown runs SELECT DISTINCT .../GROUP BY over these
       // columns, and without an index that's a full `files` scan — every row
       // fetched drags its ~4-32 KB imageEmbedding/audioEmbedding BLOB pages
-      // along (same drag pattern as dateTaken_range/by_file_v4). Measured
+      // along (same drag pattern as dateTaken_range/by_file_v5). Measured
       // ~29s -> a few ms over 191k rows. A single-column index still lets
       // SQLite answer the DISTINCT/GROUP BY as an index-only scan even though
       // the `LIKE '%term%'` predicate itself can't seek the index (leading
@@ -316,12 +316,16 @@ export const tables = {
         // embedding-BLOB drag this index exists to avoid. They cost ~1 byte per
         // face while NULL and 8 once scored.
         //
-        // Renamed from `by_file_v3` (itself from `by_file_v2`) so prepareTables
-        // drops the old index and rebuilds this wider one — CREATE INDEX IF NOT
-        // EXISTS won't widen an index that already exists under the same name.
-        name: "by_file_v4",
+        // boxHeight is there for the people filter's Only mode, which lets a
+        // much smaller face than the picked people's pass as background.
+        //
+        // Renamed from `by_file_v4` (itself from `by_file_v3` and `by_file_v2`)
+        // so prepareTables drops the old index and rebuilds this wider one —
+        // CREATE INDEX IF NOT EXISTS won't widen an index that already exists
+        // under the same name.
+        name: "by_file_v5",
         expression:
-          "folder, fileName, clusterId, clusterSimilarity, id, smileScore, eyesOpenScore, focusScore, exposureScore",
+          "folder, fileName, clusterId, clusterSimilarity, id, smileScore, eyesOpenScore, focusScore, exposureScore, boxHeight",
       },
       {
         // Drives the attribute backfill's "next files with unscored faces"
@@ -343,7 +347,7 @@ export const tables = {
         // UNCLUSTERABLE_CLUSTER_ID, and detectFaces does the same for new ones,
         // so "clusterId IS NULL" already excludes them.
         //
-        // Renamed from `needing_cluster` (same reason as `by_file_v4` above):
+        // Renamed from `needing_cluster` (same reason as `by_file_v5` above):
         // CREATE INDEX IF NOT EXISTS won't rebuild an index that already exists
         // under the same name, so the old `LENGTH(embedding) > 0` predicate
         // would survive on disk and block the later DROP COLUMN embedding.

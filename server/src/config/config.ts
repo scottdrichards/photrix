@@ -266,8 +266,22 @@ const read = (env: Env, role: Role) => {
         ? { value: Number(raw) }
         : { error: "expected a number" },
   );
+  const onlyFacesBackgroundRatio = r.custom(
+    "PHOTRIX_ONLY_FACES_BACKGROUND_RATIO",
+    {
+      help: "The people filter's Only mode shows photos with just the picked people. Another face still allows the photo when it is shorter than this fraction of the smallest picked face (a stranger far behind them). A face as big as the picked ones always counts. 0 turns this off; 1 ignores every face smaller than all the picked ones.",
+      example: "0.33",
+    },
+    (raw) => {
+      const value = Number(raw);
+      return Number.isFinite(value) && value >= 0 && value <= 1
+        ? { value }
+        : { error: "expected a number from 0 to 1" };
+    },
+  );
   const search = {
     timeoutMs,
+    onlyFacesBackgroundRatio: onlyFacesBackgroundRatio ?? 0.33,
     clipMinSimilarity,
     clapMinSimilarity: clapMinSimilarity ?? 0.52,
     // The search waits on this answer, so it is deliberately short: a warm
