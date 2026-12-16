@@ -25,15 +25,17 @@ bun run mcp
 
 Configuration (env vars, e.g. in `server/.env`):
 
-| Variable                 | Default                 | Purpose                                                                              |
-| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------ |
-| `MCP_AUTOSTART`          | `true`                   | Whether the main app starts this in-process on boot. Set `false` to run it standalone only. |
-| `MCP_PORT`               | `3100`                   | Port the MCP server listens on.                                                      |
-| `PHOTRIX_BASE_URL`       | `http://localhost:3000`  | Base URL of the Photrix HTTP server to proxy.                                        |
-| `PHOTRIX_PUBLIC_URL`     | `PHOTRIX_BASE_URL`       | Origin used for the `view:` links in tool results. Set it to the address people open Photrix at; the default is usually a loopback address that only works on the server. |
-| `PHOTRIX_TOKEN`          | _(none)_                 | Photrix bearer used in legacy shared-secret mode (`MCP_AUTH_TOKEN` set) only.                 |
-| `MCP_AUTH_TOKEN`         | _(none)_                 | Legacy shared-secret gate (see Authentication below).                                |
-| `PHOTRIX_MCP_TIMEOUT_MS` | `30000`                  | Per-request timeout when calling Photrix.                                            |
+| Variable                 | Default                 | Purpose                                                                                                                                                                   |
+| ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_AUTOSTART`          | `true`                  | Whether the main app starts this in-process on boot. Set `false` to run it standalone only.                                                                               |
+| `MCP_PORT`               | `3100`                  | Port the MCP server listens on.                                                                                                                                           |
+| `PHOTRIX_BASE_URL`       | `http://localhost:3000` | Base URL of the Photrix HTTP server to proxy.                                                                                                                             |
+| `PHOTRIX_PUBLIC_URL`     | `PHOTRIX_BASE_URL`      | Origin used for the `view:` links in tool results. Set it to the address people open Photrix at; the default is usually a loopback address that only works on the server. |
+| `PHOTRIX_TOKEN`          | _(none)_                | Photrix bearer used in legacy shared-secret mode (`MCP_AUTH_TOKEN` set) only.                                                                                             |
+| `MCP_AUTH_TOKEN`         | _(none)_                | Legacy shared-secret gate (see Authentication below).                                                                                                                     |
+| `PHOTRIX_MCP_TIMEOUT_MS` | `30000`                 | Per-request timeout when calling Photrix.                                                                                                                                 |
+| `MCP_PUBLIC_URL`         | _(none)_                | The MCP endpoint's internet address, ending in `/mcp`. With `MCP_OAUTH_SECRET`, turns on OAuth sign-in (below).                                                           |
+| `MCP_OAUTH_SECRET`       | _(none)_                | Key OAuth tokens are encrypted with (32+ random characters, e.g. `openssl rand -base64 32`).                                                                              |
 
 ## Authentication
 
@@ -51,9 +53,47 @@ There are two modes, chosen by whether `MCP_AUTH_TOKEN` is set:
   connects and then fails every tool call. A key that passed is remembered for
   five minutes. If Photrix can't be reached, the request is served anyway and
   the tools report the error.
+
 - **Legacy shared secret (`MCP_AUTH_TOKEN` set):** callers must send
   `Authorization: Bearer <MCP_AUTH_TOKEN>` to reach `/mcp`, and the MCP server
   talks to Photrix using the single env `PHOTRIX_TOKEN`.
+
+### OAuth sign-in (Claude custom connectors)
+
+Claude's custom connectors can't send a fixed `Authorization` header, so they
+sign in with OAuth instead. Set `MCP_PUBLIC_URL` and `MCP_OAUTH_SECRET` to turn
+it on; per-user MCP keys keep working alongside it.
+
+- The MCP server becomes its own OAuth 2.1 authorization server, with the
+  metadata at `/.well-known/oauth-protected-resource/mcp` and
+  `/.well-known/oauth-authorization-server`, and its endpoints under `/oauth/`.
+  Route the whole host to `MCP_PORT`, e.g. in Caddy:
+
+  ```caddy
+  mcp.photos.example.com {
+      reverse_proxy <photrix-host>:3100
+  }
+  ```
+
+  A path under the main Photrix host doesn't work: the `/.well-known` paths
+  must reach the MCP server.
+
+- In Claude, add a custom connector with the URL `https://mcp.photos.example.com/mcp`
+  and no client id or secret. Claude registers itself and opens Photrix's sign-in
+  page, which shows where you'll be sent back to. Sign in with your Photrix
+  username and password (passkey-only accounts can't use this page).
+- Allowing it makes an MCP key named after the app, listed with your other MCP
+  keys. Revoke that key to disconnect the app: its tool calls stop at once.
+- Only Claude's callback (`https://claude.ai/api/mcp/auth_callback`,
+  `https://claude.com/...`) and loopback callbacks (`http://localhost:<port>/callback`)
+  can register, so nobody can register an app that sends a sign-in elsewhere.
+- PKCE (S256) is required. Access tokens last an hour; refresh tokens last 30
+  days from last use and rotate on every refresh. Nothing is stored: tokens are
+  encrypted with `MCP_OAUTH_SECRET`, so a restart keeps apps signed in and
+  changing the secret signs them all out.
+- The sign-in goes through Photrix's own login, with your real address (from
+  `X-Forwarded-For`, trusting `PHOTRIX_TRUSTED_PROXY_HOPS` proxies), so its
+  login limits apply. Each OAuth endpoint is also rate-limited per address.
 
 You can also obtain a raw Photrix bearer for `PHOTRIX_TOKEN` via:
 
@@ -91,14 +131,14 @@ is disabled and no `MCP_AUTH_TOKEN` is set.
 
 ## Tools
 
-| Tool                | What it does                                                                |
-| ------------------- | --------------------------------------------------------------------------- |
-| `search_photos`     | Natural-language / semantic search (CLIP image + CLAP audio + transcripts). |
-| `list_people`       | List face-clustered people (id, name, face count), optionally by name.      |
-| `get_person_photos` | Photos a person appears in, by id or name; date range, sort, paging.        |
-| `on_this_day`       | Photos taken on a month/day across all years; highest-rated first, paged.   |
+| Tool                | What it does                                                                   |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `search_photos`     | Natural-language / semantic search (CLIP image + CLAP audio + transcripts).    |
+| `list_people`       | List face-clustered people (id, name, face count), optionally by name.         |
+| `get_person_photos` | Photos a person appears in, by id or name; date range, sort, paging.           |
+| `on_this_day`       | Photos taken on a month/day across all years; highest-rated first, paged.      |
 | `query_photos`      | Structured filters: date range, min rating, tag, camera, folder; sort, paging. |
-| `get_photo_image`   | Fetch a photo as a JPEG (small 320px / medium 640px / large 1080px high).   |
+| `get_photo_image`   | Fetch a photo as a JPEG (small 320px / medium 640px / large 1080px high).      |
 
 A name passed to `get_person_photos` may be a first or partial name. When it
 matches more than one person the tool lists them instead of guessing.

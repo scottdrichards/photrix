@@ -11,7 +11,8 @@ import {
 } from "../../videoProcessing/hlsLayout.ts";
 import { HLS_SEGMENT_SECONDS } from "../../videoProcessing/buildHlsPlaylist.ts";
 import { availableUploadMbps, streamKey } from "../../videoProcessing/uploadBudget.ts";
-import { clientIpFromRequest, usesUplink } from "../../auth/ipLocation.ts";
+import { usesUplink } from "../../auth/ipLocation.ts";
+import { clientIpFromRequest } from "../../common/clientIp.ts";
 import { existsSync } from "fs";
 import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
 import { mimeTypeForFilename } from "../../fileHandling/mimeTypes.ts";

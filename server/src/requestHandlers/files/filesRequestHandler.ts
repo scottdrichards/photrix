@@ -1,4 +1,5 @@
-import { clientIpFromRequest, usesUplink } from "../../auth/ipLocation.ts";
+import { usesUplink } from "../../auth/ipLocation.ts";
+import { clientIpFromRequest } from "../../common/clientIp.ts";
 import { noteStream, streamKey } from "../../videoProcessing/uploadBudget.ts";
 import * as http from "http";
 import type { Stats } from "fs";

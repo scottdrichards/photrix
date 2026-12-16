@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import type http from "node:http";
 import { overrideConfig } from "../config/config.fixture.ts";
-import {
-  classifyIp,
-  clientIpFromRequest,
-  compareSessionsForList,
-  usesUplink,
-} from "./ipLocation.ts";
+import { clientIpFromRequest } from "../common/clientIp.ts";
+import { classifyIp, compareSessionsForList, usesUplink } from "./ipLocation.ts";
 
 describe("classifyIp", () => {
   it("labels private IPv4 ranges as local network", () => {

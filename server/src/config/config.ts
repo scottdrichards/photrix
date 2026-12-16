@@ -29,6 +29,7 @@ const LOG_LEVELS = [
   "silent",
 ] as const;
 const MIN_SHARE_TOKEN_SECRET_LENGTH = 32;
+const MIN_MCP_OAUTH_SECRET_LENGTH = 32;
 
 type Account = { username: string; password: string };
 
@@ -467,7 +468,34 @@ const read = (env: Env, role: Role) => {
     timeoutMs: r.ms("PHOTRIX_MCP_TIMEOUT_MS", 30_000, {
       help: "Per-request timeout (ms) when the MCP server calls Photrix.",
     }),
+    oauth: {
+      publicUrl: r.url("MCP_PUBLIC_URL", {
+        help: "The MCP endpoint's address on the internet, e.g. https://mcp.photos.example.com/mcp. With MCP_OAUTH_SECRET it turns on OAuth sign-in, which Claude's custom connectors use. Route that whole host to MCP_PORT: the OAuth pages live under /oauth and /.well-known on it.",
+        example: "https://mcp.photos.example.com/mcp",
+      }),
+      secret: r.secret("MCP_OAUTH_SECRET", {
+        help: `Required with MCP_PUBLIC_URL: the key OAuth tokens are encrypted with. A random string of at least ${MIN_MCP_OAUTH_SECRET_LENGTH} characters, e.g. \`openssl rand -base64 32\`. Changing it signs every connected app out.`,
+        minLength: MIN_MCP_OAUTH_SECRET_LENGTH,
+      }),
+    },
   };
+  if ((mcp.oauth.publicUrl === undefined) !== (mcp.oauth.secret === undefined)) {
+    r.problem("MCP_PUBLIC_URL and MCP_OAUTH_SECRET: set both to turn on OAuth, or neither");
+  }
+  if (mcp.oauth.publicUrl !== undefined && mcp.authToken !== undefined) {
+    r.problem(
+      "MCP_PUBLIC_URL: OAuth signs people in with their own accounts, so it can't be used with the shared-secret MCP_AUTH_TOKEN",
+    );
+  }
+  if (mcp.oauth.publicUrl !== undefined && !/^https:\/\//.test(mcp.oauth.publicUrl)) {
+    r.problem("MCP_PUBLIC_URL: must start with https://");
+  } else if (
+    mcp.oauth.publicUrl !== undefined &&
+    URL.canParse(mcp.oauth.publicUrl) &&
+    new URL(mcp.oauth.publicUrl).pathname !== "/mcp"
+  ) {
+    r.problem("MCP_PUBLIC_URL: must end in /mcp, the MCP server's own path");
+  }
 
   r.section("Tracing (OpenTelemetry)");
   const enabledTelemetry = r.flag("PHOTRIX_OTEL_ENABLED", false, ["true", "false"], {

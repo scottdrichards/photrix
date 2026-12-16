@@ -25,7 +25,7 @@ import {
   resolveShareFilter,
   ShareScopeError,
 } from "../shareScope/shareScope.ts";
-import { clientIpFromRequest } from "../auth/ipLocation.ts";
+import { clientIpFromRequest } from "../common/clientIp.ts";
 import { LoginThrottledError, throttleLogin } from "../auth/loginThrottle.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts";
