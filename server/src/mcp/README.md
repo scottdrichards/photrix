@@ -35,6 +35,8 @@ Configuration (env vars, e.g. in `server/.env`):
 | `PHOTRIX_TOKEN`          | _(none)_                | Photrix bearer used in legacy shared-secret mode (`MCP_AUTH_TOKEN` set) only.                                                                                             |
 | `MCP_AUTH_TOKEN`         | _(none)_                | Legacy shared-secret gate (see Authentication below).                                                                                                                     |
 | `PHOTRIX_MCP_TIMEOUT_MS` | `30000`                 | Per-request timeout when calling Photrix.                                                                                                                                 |
+| `MCP_PUBLIC_URL`         | _(none)_                | The MCP endpoint's internet address, ending in `/mcp`. With `MCP_OAUTH_SECRET`, turns on OAuth sign-in (below).                                                           |
+| `MCP_OAUTH_SECRET`       | _(none)_                | Key OAuth tokens are encrypted with (32+ random characters, e.g. `openssl rand -base64 32`).                                                                              |
 
 ## Authentication
 
@@ -56,6 +58,43 @@ There are two modes, chosen by whether `MCP_AUTH_TOKEN` is set:
 - **Legacy shared secret (`MCP_AUTH_TOKEN` set):** callers must send
   `Authorization: Bearer <MCP_AUTH_TOKEN>` to reach `/mcp`, and the MCP server
   talks to Photrix using the single env `PHOTRIX_TOKEN`.
+
+### OAuth sign-in (Claude custom connectors)
+
+Claude's custom connectors can't send a fixed `Authorization` header, so they
+sign in with OAuth instead. Set `MCP_PUBLIC_URL` and `MCP_OAUTH_SECRET` to turn
+it on; per-user MCP keys keep working alongside it.
+
+- The MCP server becomes its own OAuth 2.1 authorization server, with the
+  metadata at `/.well-known/oauth-protected-resource/mcp` and
+  `/.well-known/oauth-authorization-server`, and its endpoints under `/oauth/`.
+  Route the whole host to `MCP_PORT`, e.g. in Caddy:
+
+  ```caddy
+  mcp.photos.example.com {
+      reverse_proxy <photrix-host>:3100
+  }
+  ```
+
+  A path under the main Photrix host doesn't work: the `/.well-known` paths
+  must reach the MCP server.
+
+- In Claude, add a custom connector with the URL `https://mcp.photos.example.com/mcp`
+  and no client id or secret. Claude registers itself and opens Photrix's sign-in
+  page, which shows where you'll be sent back to. Sign in with your Photrix
+  username and password (passkey-only accounts can't use this page).
+- Allowing it makes an MCP key named after the app, listed with your other MCP
+  keys. Revoke that key to disconnect the app: its tool calls stop at once.
+- Only Claude's callback (`https://claude.ai/api/mcp/auth_callback`,
+  `https://claude.com/...`) and loopback callbacks (`http://localhost:<port>/callback`)
+  can register, so nobody can register an app that sends a sign-in elsewhere.
+- PKCE (S256) is required. Access tokens last an hour; refresh tokens last 30
+  days from last use and rotate on every refresh. Nothing is stored: tokens are
+  encrypted with `MCP_OAUTH_SECRET`, so a restart keeps apps signed in and
+  changing the secret signs them all out.
+- The sign-in goes through Photrix's own login, with your real address (from
+  `X-Forwarded-For`, trusting `PHOTRIX_TRUSTED_PROXY_HOPS` proxies), so its
+  login limits apply. Each OAuth endpoint is also rate-limited per address.
 
 You can also obtain a raw Photrix bearer for `PHOTRIX_TOKEN` via:
 

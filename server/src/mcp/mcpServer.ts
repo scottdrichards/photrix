@@ -3,6 +3,12 @@ import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { buildPhotrixMcpServer } from "./buildServer.ts";
 import { createPhotrixApi, photrixBaseUrl } from "./photrixApi.ts";
+import {
+  bearerChallenge,
+  handleOAuthRequest,
+  mcpKeyFromBearer,
+  oauthSettings,
+} from "./oauth/oauthServer.ts";
 import { readJsonBody } from "../common/readBody.ts";
 import { config } from "../config/config.ts";
 
@@ -27,7 +33,9 @@ import { config } from "../config/config.ts";
 const VERIFIED_KEY_TTL_MS = 5 * 60_000;
 const verifiedKeys = new Map<string, number>();
 const keyId = (bearer: string | undefined) =>
-  createHash("sha256").update(bearer ?? "").digest("hex");
+  createHash("sha256")
+    .update(bearer ?? "")
+    .digest("hex");
 
 // Length-safe constant-time comparison of the presented header to the gate token
 // (both are hashed first so the buffers are always the same length).
@@ -61,9 +69,19 @@ const handleRequest = async (
 
     if (req.method === "GET" && pathname === "/health") {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ status: "ok", photrix: photrixBaseUrl() }));
+      // On the open internet (OAuth on), don't tell visitors the internal address.
+      res.end(
+        JSON.stringify(
+          oauthSettings()
+            ? { status: "ok" }
+            : { status: "ok", photrix: photrixBaseUrl() },
+        ),
+      );
       return;
     }
+
+    // OAuth sign-in and its metadata, when MCP_PUBLIC_URL is set.
+    if (await handleOAuthRequest(req, res, pathname)) return;
 
     if (pathname !== "/mcp") {
       res.writeHead(404, { "content-type": "application/json" });
@@ -92,15 +110,34 @@ const handleRequest = async (
     // legacy shared-secret mode the bearer *is* the gate token, so we fall back
     // to the env PHOTRIX_TOKEN for the Photrix connection instead.
     const authHeader = req.headers["authorization"];
-    const callerBearer =
+    const presented =
       typeof authHeader === "string" && authHeader.startsWith("Bearer ")
         ? authHeader.slice(7)
         : undefined;
+    // With OAuth on, a 401 tells the app where to sign in.
+    const oauth = gateToken ? null : oauthSettings();
+    const challenge = (invalidToken = false) =>
+      oauth ? bearerChallenge(oauth, invalidToken) : 'Bearer realm="photrix"';
+    // An OAuth access token carries the MCP key it was issued for; anything
+    // else is taken as a raw MCP key.
+    const fromToken = presented && !gateToken ? mcpKeyFromBearer(presented) : null;
+    if (fromToken === "invalid") {
+      jsonRpcError(res, 401, "Unauthorized: this access token is invalid or expired.", {
+        "www-authenticate": challenge(true),
+      });
+      return;
+    }
+    const callerBearer = fromToken?.key ?? presented;
     // Per-user mode never falls back to the service token: no bearer, no access.
     if (!gateToken && !callerBearer) {
-      jsonRpcError(res, 401, "Unauthorized: send your Photrix MCP key as a Bearer token.", {
-        "www-authenticate": 'Bearer realm="photrix"',
-      });
+      jsonRpcError(
+        res,
+        401,
+        "Unauthorized: send your Photrix MCP key as a Bearer token.",
+        {
+          "www-authenticate": challenge(),
+        },
+      );
       return;
     }
     const photrixToken = gateToken ? undefined : callerBearer;
@@ -116,7 +153,7 @@ const handleRequest = async (
         if (verdict === "unauthorized") {
           verifiedKeys.delete(id);
           jsonRpcError(res, 401, "Unauthorized: Photrix rejected this MCP key.", {
-            "www-authenticate": 'Bearer realm="photrix"',
+            "www-authenticate": challenge(true),
           });
           return;
         }
