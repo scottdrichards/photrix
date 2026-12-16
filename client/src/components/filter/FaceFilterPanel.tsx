@@ -229,7 +229,7 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
               className={`${css.modeButton} ${clusterMatchMode === "only" ? css.modeButtonSelected : ""}`}
               onClick={() => setClusterMode("only")}
               aria-pressed={clusterMatchMode === "only"}
-              title="Only the selected people, and nobody else in the photo"
+              title="Only the selected people, and nobody else in the photo. Small or blurry faces in the background don't count."
             >
               Only
             </button>

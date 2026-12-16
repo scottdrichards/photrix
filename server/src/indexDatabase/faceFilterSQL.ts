@@ -1,5 +1,7 @@
+import { config } from "../config/config.ts";
 import {
   faceAttributeConditions,
+  IN_FOCUS_MINIMUM,
   isFaceAttributeKey,
   type FaceAttributeKey,
 } from "../faceDetection/faceAttributes.ts";
@@ -34,7 +36,7 @@ const toClusterIds = (constraint: unknown): number[] =>
  *    face is smiling — not that the photo contains that person and, separately,
  *    somebody who happens to be smiling.
  * 2. Every column referenced (folder, fileName, clusterId, and the four score
- *    columns) is carried by the `by_file_v4` index, so each EXISTS stays an
+ *    columns) is carried by the `by_file_v5` index, so each EXISTS stays an
  *    index-only probe. Referencing any other face column would make SQLite fetch
  *    the face row and drag its ~4 KB embedding BLOB page along — the difference
  *    between sub-second and tens of seconds across the library.
@@ -101,7 +103,7 @@ const isCount = (value: unknown): value is number =>
  * How many face rows a file has, within `{ min, max }` (either may be left out).
  * Counts detections, so a video counts each sampled frame's faces: callers that
  * mean "people in the picture" should also restrict to images. The count reads
- * only `by_file_v4`'s leading columns, so it stays an index-only probe.
+ * only `by_file_v5`'s leading columns, so it stays an index-only probe.
  */
 const faceCountToSQL = (constraint: unknown): SQLPart | null => {
   if (!constraint || typeof constraint !== "object" || Array.isArray(constraint)) {
@@ -125,6 +127,47 @@ const faceCountToSQL = (constraint: unknown): SQLPart | null => {
     params.push(max);
   }
   return { where: clauses.join(" AND "), params };
+};
+
+/**
+ * "Nobody but these people": no face in the photo belongs to anyone else,
+ * except faces that are plainly background.
+ *
+ * Somebody else is a face of another person or a face with no cluster yet (it
+ * may be anyone). Such a face is background, and doesn't count, when it is
+ * smaller than every picked face and either
+ * - shorter than PHOTRIX_ONLY_FACES_BACKGROUND_RATIO times the smallest picked
+ *   face (a stranger far behind the group), or
+ * - blurry, while every picked face is sharp (the camera focused on the group).
+ * A face as big as a picked one always counts, however blurry: that is somebody
+ * in the foreground. Unscored focus counts as neither blurry nor sharp, so it
+ * never lets a face through.
+ *
+ * Every faces column read here is in the `by_file_v5` index.
+ */
+const onlyTheseFacesToSQL = (clusterIds: number[]): SQLPart => {
+  const ids = clusterIds.map(() => "?").join(", ");
+  const pickedFaces = `FROM faces AS picked JOIN faceClusters AS pickedCluster ON pickedCluster.id = picked.clusterId WHERE picked.folder = files.folder AND picked.fileName = files.fileName AND COALESCE(pickedCluster.personId, picked.clusterId) IN (${ids})`;
+  const smallestPicked = `(SELECT MIN(picked.boxHeight) ${pickedFaces})`;
+
+  const backgroundRules: string[] = [];
+  const backgroundParams: number[] = [];
+  const ratio = config().search.onlyFacesBackgroundRatio;
+  if (ratio > 0) {
+    backgroundRules.push(`other.boxHeight < ? * ${smallestPicked}`);
+    backgroundParams.push(ratio, ...clusterIds);
+  }
+  backgroundRules.push(
+    `(other.focusScore < ? AND other.boxHeight < ${smallestPicked} AND NOT EXISTS (SELECT 1 ${pickedFaces} AND (picked.focusScore IS NULL OR picked.focusScore < ?)))`,
+  );
+  backgroundParams.push(IN_FOCUS_MINIMUM, ...clusterIds, ...clusterIds, IN_FOCUS_MINIMUM);
+
+  // COALESCE: a rule that can't be judged (a NULL box or score) is not met,
+  // so the face counts.
+  return {
+    where: `NOT EXISTS (SELECT 1 FROM faces AS other LEFT JOIN faceClusters AS otherCluster ON otherCluster.id = other.clusterId WHERE other.folder = files.folder AND other.fileName = files.fileName AND (other.clusterId IS NULL OR COALESCE(otherCluster.personId, other.clusterId) NOT IN (${ids})) AND NOT COALESCE(${backgroundRules.join(" OR ")}, 0))`,
+    params: [...clusterIds, ...backgroundParams],
+  };
 };
 
 /** SQL for one of `faceFields`; null when the constraint is invalid. */
@@ -168,15 +211,7 @@ export const faceFieldToSQL = (field: string, constraint: unknown): SQLPart | nu
   if (field === "faceClusterOnly") {
     const clusterIds = toClusterIds(constraint);
     if (clusterIds.length === 0) return null;
-    // No face in the photo belongs to anyone outside these people. A face with
-    // no cluster yet (LEFT JOIN, NULL clusterId) is somebody else too: it may
-    // be anyone, so "just Scott and Sarah" must not let it through. Reads only
-    // folder, fileName and clusterId from faces, which the by_file index
-    // covers, plus the faceClusters primary key.
-    return {
-      where: `NOT EXISTS (SELECT 1 FROM faces LEFT JOIN faceClusters ON faceClusters.id = faces.clusterId WHERE faces.folder = files.folder AND faces.fileName = files.fileName AND (faces.clusterId IS NULL OR COALESCE(faceClusters.personId, faces.clusterId) NOT IN (${clusterIds.map(() => "?").join(", ")})))`,
-      params: clusterIds,
-    };
+    return onlyTheseFacesToSQL(clusterIds);
   }
 
   if (field === "personTag") {

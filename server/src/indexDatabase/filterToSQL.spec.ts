@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import Database from "better-sqlite3";
+import { loadConfig } from "../config/config.ts";
+import { overrideConfig, resetConfig } from "../config/config.fixture.ts";
 import { FilterCompileError, filterToSQL } from "./filterToSQL.ts";
 import { tables } from "./tables.ts";
 
@@ -246,14 +248,14 @@ describe("filterToSQL", () => {
       expect(filterToSQL({ faceMatch: null })).toEqual({ where: "", params: [] });
     });
 
-    it("only reads face columns carried by the by_file_v4 index", () => {
+    it("only reads face columns carried by the by_file_v5 index", () => {
       // Regression guard for the perf fix this index exists for: a face column
       // outside the index turns the EXISTS probe into a row fetch, which drags
       // the ~4 KB embedding BLOB page per row (measured ~28s vs sub-second over
       // the library).
       const indexed = new Set(
         tables.faces.compositeIndexes
-          .find((index) => index.name === "by_file_v4")!
+          .find((index) => index.name === "by_file_v5")!
           .expression.split(",")
           .map((column) => column.trim()),
       );
@@ -422,14 +424,17 @@ describe("filterToSQL", () => {
         .map((c) => `${c.name} ${c.type}${c.isPrimaryKey ? " PRIMARY KEY" : ""}`)
         .join(", ");
 
-    const addPhoto = (fileName: string, clusterIds: (number | null)[]) => {
+    type Face = { clusterId: number | null; height?: number | null; focus?: number | null };
+
+    // A bare cluster id is a sharp face the same size as the others.
+    const addPhoto = (fileName: string, faces: (number | null | Face)[]) => {
       db.prepare("INSERT INTO files (folder, fileName) VALUES (?, ?)").run("/album/", fileName);
-      for (const clusterId of clusterIds) {
-        db.prepare("INSERT INTO faces (folder, fileName, clusterId) VALUES (?, ?, ?)").run(
-          "/album/",
-          fileName,
-          clusterId,
-        );
+      for (const face of faces) {
+        const { clusterId, height = 0.3, focus = 0.8 } =
+          face !== null && typeof face === "object" ? face : { clusterId: face };
+        db.prepare(
+          "INSERT INTO faces (folder, fileName, clusterId, boxHeight, focusScore) VALUES (?, ?, ?, ?, ?)",
+        ).run("/album/", fileName, clusterId, height, focus);
       }
     };
 
@@ -484,20 +489,71 @@ describe("filterToSQL", () => {
       expect(matches([1])).toEqual(["a-alone.jpg", "b-alone-twice.jpg"]);
     });
 
+    it("ignores a face much smaller than the picked people's, whoever it is", () => {
+      addPhoto("a-tiny-stranger.jpg", [1, 2, { clusterId: 3, height: 0.05 }]);
+      addPhoto("b-tiny-unassigned.jpg", [1, 2, { clusterId: null, height: 0.05 }]);
+      addPhoto("c-half-size-stranger.jpg", [1, 2, { clusterId: 3, height: 0.15 }]);
+      addPhoto("d-bigger-stranger.jpg", [1, 2, { clusterId: 3, height: 0.6 }]);
+      addPhoto("e-unknown-size-stranger.jpg", [1, 2, { clusterId: 3, height: null }]);
+
+      expect(matches([1, 2])).toEqual(["a-tiny-stranger.jpg", "b-tiny-unassigned.jpg"]);
+    });
+
+    it("measures against the smallest picked face", () => {
+      // A third of the 0.12 face is 0.04, so a 0.05 stranger still counts.
+      addPhoto("a.jpg", [1, { clusterId: 2, height: 0.12 }, { clusterId: 3, height: 0.05 }]);
+
+      expect(matches([1, 2])).toEqual([]);
+    });
+
+    it("ignores a blurry smaller face while every picked face is sharp", () => {
+      const blurryStranger = { clusterId: 3, height: 0.2, focus: 0.2 };
+      addPhoto("a-picked-sharp.jpg", [1, 2, blurryStranger]);
+      addPhoto("b-one-picked-blurry.jpg", [1, { clusterId: 2, focus: 0.3 }, blurryStranger]);
+      addPhoto("c-picked-focus-unknown.jpg", [1, { clusterId: 2, focus: null }, blurryStranger]);
+      addPhoto("d-blurry-but-bigger.jpg", [1, 2, { clusterId: 3, height: 0.4, focus: 0.2 }]);
+      addPhoto("e-same-size-blurry.jpg", [1, 2, { clusterId: 3, height: 0.3, focus: 0.2 }]);
+      addPhoto("f-stranger-focus-unknown.jpg", [1, 2, { clusterId: 3, height: 0.2, focus: null }]);
+      addPhoto("g-stranger-sharp.jpg", [1, 2, { clusterId: 3, height: 0.2 }]);
+
+      expect(matches([1, 2])).toEqual(["a-picked-sharp.jpg"]);
+    });
+
+    it("turns the size rule off when the setting is 0", () => {
+      addPhoto("a-tiny-sharp-stranger.jpg", [1, { clusterId: 3, height: 0.05 }]);
+      addPhoto("b-tiny-blurry-stranger.jpg", [1, { clusterId: 3, height: 0.05, focus: 0.1 }]);
+      try {
+        overrideConfig({ PHOTRIX_ONLY_FACES_BACKGROUND_RATIO: "0" });
+        expect(matches([1])).toEqual(["b-tiny-blurry-stranger.jpg"]);
+        overrideConfig({ PHOTRIX_ONLY_FACES_BACKGROUND_RATIO: "0.5" });
+        expect(matches([1])).toEqual(["a-tiny-sharp-stranger.jpg", "b-tiny-blurry-stranger.jpg"]);
+      } finally {
+        resetConfig();
+      }
+    });
+
+    it("refuses a size setting outside 0 to 1", () => {
+      expect(() => loadConfig({ PHOTRIX_ONLY_FACES_BACKGROUND_RATIO: "1.5" })).toThrow(
+        "PHOTRIX_ONLY_FACES_BACKGROUND_RATIO",
+      );
+    });
+
     it("is a no-op when no people are selected", () => {
       expect(filterToSQL({ faceClusterOnly: [] })).toEqual({ where: "", params: [] });
       expect(filterToSQL({ faceClusterOnly: null })).toEqual({ where: "", params: [] });
     });
 
-    it("only reads face columns carried by the by_file_v4 index", () => {
+    it("only reads face columns carried by the by_file_v5 index", () => {
       const indexed = new Set(
         tables.faces.compositeIndexes
-          .find((index) => index.name === "by_file_v4")!
+          .find((index) => index.name === "by_file_v5")!
           .expression.split(",")
           .map((column) => column.trim()),
       );
       const { where } = filterToSQL({ faceClusterOnly: [1, 2] });
-      const referenced = [...where.matchAll(/faces\.(\w+)/g)].map((match) => match[1]);
+      const referenced = [...where.matchAll(/\b(?:faces|other|picked)\.(\w+)/g)].map(
+        (match) => match[1],
+      );
       expect(referenced.length).toBeGreaterThan(0);
       for (const column of referenced) {
         expect(indexed).toContain(column);

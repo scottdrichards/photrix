@@ -313,7 +313,9 @@ export type ClientFilterState = Partial<{
    * How the selected people combine: every selected person must match (`all`,
    * default), any selected person may match (`any`), or every selected person
    * must match and nobody else may be in the photo (`only`). Under `only` a
-   * face not yet given to any person counts as somebody else.
+   * face not yet given to any person counts as somebody else, but a face that
+   * is plainly background doesn't count: much smaller than the picked faces, or
+   * smaller and blurry while they are sharp.
    */
   faceClusterMatchMode: FaceClusterMatchMode;
   /**

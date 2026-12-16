@@ -45,7 +45,8 @@ export type FilterCondition = BaseFilterCondition & {
   /**
    * Match files with no face outside these people: every face in the photo
    * belongs to one of them. A face not assigned to any cluster yet counts as
-   * someone else. Says nothing about whether each of them is present; pair it
+   * someone else. Background faces are let through: see onlyTheseFacesToSQL
+   * in faceFilterSQL.ts. Says nothing about whether each of them is present; pair it
    * with `faceCluster`/`faceMatch` for "exactly these people".
    */
   faceClusterOnly?: number[] | null;
