@@ -51,6 +51,12 @@ const login = async (page: Page) => {
     await user.fill("admin");
     await page.getByPlaceholder("Password").fill(PASSWORD);
     await page.getByPlaceholder("Password").press("Enter");
+    const skip = page.getByRole("button", { name: "Skip" });
+    await expect(skip.or(page.getByTestId("thumbnail-grid"))).toBeVisible({ timeout: 60_000 });
+    if (await skip.isVisible()) {
+      await shot(page, "03b-passkey-prompt-desktop");
+      await skip.click();
+    }
     await expect(page.getByTestId("thumbnail-grid")).toBeVisible({ timeout: 60_000 });
   }
 };

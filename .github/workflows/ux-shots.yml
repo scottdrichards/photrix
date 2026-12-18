@@ -37,6 +37,7 @@ jobs:
           auth="$(git config --get http.https://github.com/.extraheader || true)"
           mkdir /tmp/out && cd /tmp/out
           cp -r "$GITHUB_WORKSPACE/e2e/ux-shots-out/." . || true
+          mkdir -p failure && find "$GITHUB_WORKSPACE/e2e/test-results" \( -name "*.png" -o -name "*.md" \) -exec cp {} failure/ \; || true
           rm -f state.json
           git init -q -b out
           git config user.name "ux-shots" && git config user.email "ux-shots@users.noreply.github.com"
