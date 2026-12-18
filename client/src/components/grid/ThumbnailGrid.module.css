@@ -6,6 +6,21 @@
   margin-block-end: var(--space-s);
 }
 
+.errorState {
+  align-items: center;
+  color: var(--fg2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-m);
+  padding-block: var(--space-xxl);
+  text-align: center;
+}
+
+.errorState h3 {
+  font-weight: var(--fw-semi);
+  margin: 0;
+}
+
 /* Feedback #112: "why did this match" debug toggle, next to the result
    count. Same subdued/active styling as SearchBar's per-modality toggles. */
 .matchReasonsToggle {
@@ -149,18 +164,3 @@
 }
 
 /* Every search source failed (feedback #143): say so, with Retry. */
-
-.errorState {
-  align-items: center;
-  color: var(--fg2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-m);
-  padding-block: var(--space-xxl);
-  text-align: center;
-}
-
-.errorState h3 {
-  font-weight: var(--fw-semi);
-  margin: 0;
-}
