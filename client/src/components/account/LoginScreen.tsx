@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isPasskeyAvailable, login, loginWithPasskey, registerPasskey } from "../../auth";
 import { Wordmark } from "../Wordmark";
+import { rememberPasskeyPromptSkipped, shouldOfferPasskey } from "./passkeyPrompt";
 import css from "./LoginScreen.module.css";
 
 type Props = {
@@ -30,7 +31,7 @@ export const LoginScreen = ({ onAuthenticated }: Props) => {
     try {
       const ok = await login(username, password);
       if (ok) {
-        if (passkeyAvailable) {
+        if (await shouldOfferPasskey(username)) {
           setPhase({ type: "register-passkey" });
         } else {
           onAuthenticated();
@@ -76,6 +77,9 @@ export const LoginScreen = ({ onAuthenticated }: Props) => {
         <div className={css.card}>
           <h2 className={css.title}><Wordmark /></h2>
           <p className={css.subtitle}>Save a passkey for faster sign-in next time?</p>
+          <p className={css.hint}>
+            If you skip, this device won’t ask again. You can add one later from your account.
+          </p>
           <div className={css.form}>
             <button
               className={css.button}
@@ -86,7 +90,10 @@ export const LoginScreen = ({ onAuthenticated }: Props) => {
             </button>
             <button
               className={css.buttonSecondary}
-              onClick={onAuthenticated}
+              onClick={() => {
+                rememberPasskeyPromptSkipped(username);
+                onAuthenticated();
+              }}
               disabled={loading}
             >
               Skip
