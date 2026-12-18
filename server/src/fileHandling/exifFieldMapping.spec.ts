@@ -122,13 +122,15 @@ describe("XML escapes in XMP text", () => {
   });
 
   it("decodes a caption read from a real file", async () => {
-    const file = await jpegWithXmp(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
-<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Verkamp&#x27;s &amp; Kolb</rdf:li></rdf:Alt></dc:description>
-</rdf:Description>
-</rdf:RDF>
-</x:xmpmeta>`);
+    // One line on purpose: with the newlines this made a 636-byte file, and
+    // exifr 7.1.3 on Node 20 throws reading a few exact tiny file sizes
+    // (636, 705, 774 bytes here), which is a test-fixture accident, not this.
+    const file = await jpegWithXmp(
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">` +
+        `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">` +
+        `<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Verkamp&#x27;s &amp; Kolb</rdf:li></rdf:Alt></dc:description>` +
+        `</rdf:Description></rdf:RDF></x:xmpmeta>`,
+    );
     const metadata = await getExifMetadataFromFile(file);
     expect(metadata.description).toBe("Verkamp's & Kolb");
   });
