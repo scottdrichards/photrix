@@ -149,3 +149,19 @@
 }
 
 /* Every search source failed (feedback #143): say so, with Retry. */
+
+/* No results: the message, and a way back when a filter caused it. */
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-m);
+  padding-block: var(--space-xxl);
+  text-align: center;
+  color: var(--fg2);
+}
+
+.emptyState h3 {
+  margin: 0;
+  font-weight: var(--fw-semi);
+}

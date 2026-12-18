@@ -287,8 +287,30 @@ describe("ThumbnailGrid", () => {
     renderGrid();
 
     expect(
-      await screen.findByText("No photos yet. Upload some to get started."),
+      await screen.findByText(
+        "No photos yet. Photos in your library folder show up here once they're indexed.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("says a filter emptied the grid, and clears it", async () => {
+    window.history.pushState({}, "", "/?rating=min5&media=video");
+    fetchPhotosMock.mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 200 });
+
+    renderGrid();
+
+    expect(await screen.findByText("No photos match these filters.")).toBeInTheDocument();
+    expect(fetchPhotosMock.mock.calls[0][0]).toMatchObject({ mediaTypeFilter: "video" });
+    expect(fetchPhotosMock.mock.calls[0][0].ratingFilter).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    await waitFor(() => {
+      expect(fetchPhotosMock.mock.calls.length).toBeGreaterThan(1);
+      const last = fetchPhotosMock.mock.calls.at(-1)?.[0];
+      expect(last?.ratingFilter).toBeUndefined();
+      expect(last?.mediaTypeFilter ?? "all").toBe("all");
+    });
   });
 
   const stackedItem = {
