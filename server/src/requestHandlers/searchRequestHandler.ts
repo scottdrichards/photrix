@@ -27,8 +27,13 @@ import {
   type SearchPartOutcome,
   type SearchSourceOutcome,
 } from "./searchSourceStatus.ts";
+import { judgeMatchStrength } from "./searchMatchStrength.ts";
+import type { ScoredSearchHits } from "../indexDatabase/analysisSearch.ts";
 
 const log = getLogger("searchRequestHandler");
+
+/** How many results a search with no good match shows, unless asked for all. */
+const CLOSEST_RESULTS = 8;
 
 // Each embedding source ranks the *whole* library and returns its top-N, so a
 // source always contributes results even when nothing genuinely matches the
@@ -394,11 +399,28 @@ export const searchRequestHandler = async (
     text: groupOutcome("text"),
   };
 
+  // Nothing but CLIP's least-unlike photos? Then say so and show only the
+  // closest few, rather than the whole library ranked as if it matched. The
+  // client can ask for everything anyway with `all=1`.
+  const clipValue =
+    useImage && clipResult.status === "fulfilled"
+      ? (clipResult.value as ScoredSearchHits<SearchResult>)
+      : undefined;
+  const strength = judgeMatchStrength({
+    otherHits:
+      clapHits.length + metadataHits.length + captionHits.length + transcriptHits.length + pathHits.length,
+    clipBest: clipHits[0]?.similarity,
+    clipStats: clipValue?.scoreStats,
+    margin: config().search.weakMatchMargin,
+  });
+  diagnostics.matchStrength = strength;
+  const closestOnly = strength.weak && url.searchParams.get("all") !== "1";
+
   // Feedback #113: the count of every floor-passing candidate before the
   // display page gets sliced off it — see CANDIDATE_LIMIT above for why this
   // is a meaningfully larger, truer number than `items.length` without
   // costing much more than the scan the search was doing anyway.
-  const total = fused.size;
+  const total = closestOnly ? Math.min(fused.size, CLOSEST_RESULTS) : fused.size;
   // Feedback #202: every source returns at most CANDIDATE_LIMIT rows, so a
   // source that came back full was cut off and `total` is a floor, not a
   // count. Say so, so the UI can show "500+" instead of a number that looks
@@ -414,11 +436,12 @@ export const searchRequestHandler = async (
   ].map((r) =>
     r.status === "fulfilled" && Array.isArray(r.value) ? r.value.length : 0,
   );
-  const totalIsLowerBound = rawCounts.some((n) => n >= CANDIDATE_LIMIT);
+  const totalIsLowerBound = !closestOnly && rawCounts.some((n) => n >= CANDIDATE_LIMIT);
   // Sort the full set, then page it. Slicing first would only order each page
   // within itself, so infinite scroll restarted the date order every page.
   const ranked = [...fused.values()].sort((a, b) => b.similarity - a.similarity);
-  const page = sortSearchResults(ranked, sort).slice(offset, offset + limit);
+  const shown = closestOnly ? ranked.slice(0, CLOSEST_RESULTS) : ranked;
+  const page = sortSearchResults(shown, sort).slice(offset, offset + limit);
   const items = page.map(({ sources, matchedBy, ...rest }) => ({
     ...rest,
     sources: SEARCH_SOURCES.filter((source) => sources.has(source)),
@@ -458,6 +481,7 @@ export const searchRequestHandler = async (
     items,
     total,
     totalIsLowerBound,
+    ...(strength.weak ? { noGoodMatch: true, closestOnly } : {}),
     query: q,
     sourceStatus,
     ...(debug ? { _diagnostics: diagnostics } : {}),

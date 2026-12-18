@@ -569,6 +569,52 @@ describe("ThumbnailGrid", () => {
     expect(screen.queryByText(/result/i)).not.toBeInTheDocument();
   });
 
+  it("says when a search found nothing that really matches, and can show every result", async () => {
+    window.history.pushState({}, "", "/?q=zzqxv");
+    fetchSemanticSearchMock
+      .mockResolvedValueOnce({
+        items: [makePhoto("a/1.jpg"), makePhoto("a/2.jpg")],
+        total: 2,
+        query: "zzqxv",
+        noGoodMatch: true,
+        closestOnly: true,
+      })
+      .mockResolvedValueOnce({
+        items: [makePhoto("a/1.jpg"), makePhoto("a/2.jpg"), makePhoto("a/3.jpg")],
+        total: 3,
+        query: "zzqxv",
+        noGoodMatch: true,
+        closestOnly: false,
+      });
+
+    renderGrid();
+
+    const notice = await screen.findByTestId("no-good-match");
+    expect(notice).toHaveTextContent("No good matches for “zzqxv”. These are the 2 closest results.");
+    expect(fetchSemanticSearchMock.mock.calls[0][0]).toMatchObject({ allMatches: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all results" }));
+
+    await waitFor(() => expect(screen.getByText("a/3.jpg")).toBeInTheDocument());
+    expect(fetchSemanticSearchMock.mock.calls[1][0]).toMatchObject({ allMatches: true, offset: 0 });
+    expect(screen.getByTestId("no-good-match")).toHaveTextContent("Showing every result anyway.");
+    expect(screen.queryByRole("button", { name: "Show all results" })).not.toBeInTheDocument();
+  });
+
+  it("shows no notice for an ordinary search", async () => {
+    window.history.pushState({}, "", "/?q=beach");
+    fetchSemanticSearchMock.mockResolvedValueOnce({
+      items: [makePhoto("a/1.jpg")],
+      total: 1,
+      query: "beach",
+    });
+
+    renderGrid();
+
+    expect(await screen.findByText("a/1.jpg")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-good-match")).not.toBeInTheDocument();
+  });
+
   // Feedback #141: search used to hard-cap at one page with no way to see
   // more -- scrolling to the sentinel must now request the next page, the
   // same way the plain library grid already does.

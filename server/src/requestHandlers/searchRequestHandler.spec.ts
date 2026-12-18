@@ -886,6 +886,87 @@ describe("searchRequestHandler resilience", () => {
   });
 });
 
+describe("searchRequestHandler when nothing matches well", () => {
+  // Twenty photos that all score about the same: none stands out from the
+  // library (mean 0.27, spread 0.01), so none is a real match.
+  const flatHits = Array.from({ length: 20 }, (_, i) => ({
+    folder: "/photos/",
+    fileName: `photo${i}.jpg`,
+    mimeType: "image/jpeg",
+    similarity: 0.285 - i * 0.0005,
+  }));
+  const flat = Object.assign([...flatHits], {
+    scoreStats: { count: 20, mean: 0.27, std: 0.01 },
+  });
+
+  const databaseWith = (overrides: Record<string, unknown> = {}) =>
+    ({
+      analysis: {
+        semanticSearch: jest.fn(async () => flat),
+        audioSemanticSearch: jest.fn(async () => []),
+        audioTranscriptSearch: jest.fn(async () => []),
+        metadataSearch: jest.fn(async () => []),
+        captionSearch: jest.fn(async () => []),
+        pathSearch: jest.fn(async () => []),
+        ...overrides,
+      },
+    }) as unknown as IndexDatabase;
+
+  it("says so and returns only the closest few", async () => {
+    const handler = await loadHandler({});
+    const { res, getJson } = createJsonResponse();
+    await handler(makeReq("zzqxv purple elephant"), res, { database: databaseWith() });
+
+    const body = getJson();
+    expect(body.noGoodMatch).toBe(true);
+    expect(body.closestOnly).toBe(true);
+    expect(body.items).toHaveLength(8);
+    expect(body.total).toBe(8);
+    expect(body.items[0].fileName).toBe("photo0.jpg");
+  });
+
+  it("returns everything when asked, still flagged", async () => {
+    const handler = await loadHandler({});
+    const { res, getJson } = createJsonResponse();
+    const req = makeReq("zzqxv purple elephant");
+    req.url += "&all=1";
+    await handler(req, res, { database: databaseWith() });
+
+    const body = getJson();
+    expect(body.noGoodMatch).toBe(true);
+    expect(body.closestOnly).toBe(false);
+    expect(body.total).toBe(20);
+  });
+
+  it("is a normal search when a caption matched too", async () => {
+    const handler = await loadHandler({});
+    const { res, getJson } = createJsonResponse();
+    await handler(makeReq("elephant"), res, {
+      database: databaseWith({
+        captionSearch: jest.fn(async () => [{ ...flatHits[5], similarity: 1 }]),
+      }),
+    });
+
+    const body = getJson();
+    expect(body.noGoodMatch).toBeUndefined();
+    expect(body.total).toBe(20);
+  });
+
+  it("is a normal search when one photo stands out", async () => {
+    const handler = await loadHandler({});
+    const standout = Object.assign(
+      [{ ...flatHits[0], similarity: 0.33 }, ...flatHits.slice(1)],
+      { scoreStats: { count: 20, mean: 0.27, std: 0.01 } },
+    );
+    const { res, getJson } = createJsonResponse();
+    await handler(makeReq("elephant"), res, {
+      database: databaseWith({ semanticSearch: jest.fn(async () => standout) }),
+    });
+
+    expect(getJson().noGoodMatch).toBeUndefined();
+  });
+});
+
 describe("searchRequestHandler source status", () => {
   const database = () =>
     ({
