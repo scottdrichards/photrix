@@ -9,6 +9,11 @@
   background: linear-gradient(180deg, rgba(18, 20, 24, 0.97), rgba(10, 11, 14, 0.98));
   border-left: 1px solid rgba(255, 255, 255, 0.15);
   overflow: hidden;
+  /* The viewer's top-right buttons are fixed over this panel's top edge, so
+     leave their row clear (as .infoSidebar does) or they cover the title,
+     Reset all and close. */
+  box-sizing: border-box;
+  padding-top: calc(var(--space-m) + 40px);
 }
 
 /* ─── Header ────────────────────────────────────────────────────────────── */
@@ -427,5 +432,7 @@
     height: 44%;
     border-left: none;
     border-top: 1px solid rgba(255, 255, 255, 0.15);
+    /* Stacked under the photo here, away from the top-right buttons. */
+    padding-top: 0;
   }
 }
