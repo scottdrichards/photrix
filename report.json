@@ -1,0 +1,784 @@
+{
+  "steps": [
+    {
+      "name": "01-login-desktop",
+      "ok": true,
+      "ms": 2631
+    },
+    {
+      "name": "02-login-error-desktop",
+      "ok": true,
+      "ms": 2129
+    },
+    {
+      "name": "03-login-phone",
+      "ok": true,
+      "ms": 2525
+    },
+    {
+      "name": "04-first-load-desktop",
+      "ok": true,
+      "ms": 709
+    },
+    {
+      "name": "10-grid-desktop-light",
+      "ok": true,
+      "ms": 804
+    },
+    {
+      "name": "11-grid-desktop-light-full",
+      "ok": true,
+      "ms": 1240
+    },
+    {
+      "name": "12-tile-hover-desktop",
+      "ok": true,
+      "ms": 1983
+    },
+    {
+      "name": "13-grid-scrolled-desktop",
+      "ok": true,
+      "ms": 1861
+    },
+    {
+      "name": "14-keyboard-focus-desktop",
+      "ok": true,
+      "ms": 840
+    },
+    {
+      "name": "15-sort-desktop",
+      "ok": true,
+      "ms": 832
+    },
+    {
+      "name": "20-filterbar-desktop",
+      "ok": true,
+      "ms": 761
+    },
+    {
+      "name": "21-filter-folders-desktop",
+      "ok": true,
+      "ms": 5675
+    },
+    {
+      "name": "22-filter-mediatype-desktop",
+      "ok": true,
+      "ms": 5690
+    },
+    {
+      "name": "23-filter-faces-desktop",
+      "ok": true,
+      "ms": 5712
+    },
+    {
+      "name": "24-filter-people-desktop",
+      "ok": true,
+      "ms": 5685
+    },
+    {
+      "name": "25-filter-camera-desktop",
+      "ok": true,
+      "ms": 5734
+    },
+    {
+      "name": "26-filter-rating-desktop",
+      "ok": true,
+      "ms": 5758
+    },
+    {
+      "name": "27-filter-date-desktop",
+      "ok": true,
+      "ms": 5734
+    },
+    {
+      "name": "28-filter-map-desktop",
+      "ok": true,
+      "ms": 9738
+    },
+    {
+      "name": "29-filter-date-applied-desktop",
+      "ok": true,
+      "ms": 7332
+    },
+    {
+      "name": "30-search-canyon-desktop",
+      "ok": true,
+      "ms": 10260
+    },
+    {
+      "name": "31-search-person-desktop",
+      "ok": true,
+      "ms": 10334
+    },
+    {
+      "name": "32-search-semantic-desktop",
+      "ok": true,
+      "ms": 10319
+    },
+    {
+      "name": "33-search-none-desktop",
+      "ok": true,
+      "ms": 10235
+    },
+    {
+      "name": "34-search-typing-desktop",
+      "ok": true,
+      "ms": 5976
+    },
+    {
+      "name": "40-viewer-photo-desktop",
+      "ok": true,
+      "ms": 3442
+    },
+    {
+      "name": "41-viewer-info-desktop",
+      "ok": true,
+      "ms": 2325
+    },
+    {
+      "name": "41b-viewer-info-scrolled-desktop",
+      "ok": true,
+      "ms": 838
+    },
+    {
+      "name": "42-viewer-next-desktop",
+      "ok": true,
+      "ms": 2316
+    },
+    {
+      "name": "43-viewer-faces-desktop",
+      "ok": true,
+      "ms": 8404
+    },
+    {
+      "name": "44-viewer-edit-desktop",
+      "ok": true,
+      "ms": 2805
+    },
+    {
+      "name": "45-viewer-video-desktop",
+      "ok": true,
+      "ms": 11753
+    },
+    {
+      "name": "46-viewer-video-settings-desktop",
+      "ok": true,
+      "ms": 710
+    },
+    {
+      "name": "47-viewer-4k-video-desktop",
+      "ok": true,
+      "ms": 12874
+    },
+    {
+      "name": "50-selection-desktop",
+      "ok": true,
+      "ms": 5687
+    },
+    {
+      "name": "51-selection-share-desktop",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Share selected' })\u001b[22m\n"
+    },
+    {
+      "name": "60-account-desktop",
+      "ok": true,
+      "ms": 5738
+    },
+    {
+      "name": "60b-account-desktop-full",
+      "ok": true,
+      "ms": 1140
+    },
+    {
+      "name": "61-status-desktop",
+      "ok": true,
+      "ms": 6254
+    },
+    {
+      "name": "62-comments-desktop",
+      "ok": true,
+      "ms": 4226
+    },
+    {
+      "name": "63-share-view-desktop",
+      "ok": true,
+      "ms": 6665
+    },
+    {
+      "name": "70-people-desktop",
+      "ok": true,
+      "ms": 7066
+    },
+    {
+      "name": "70b-people-desktop-full",
+      "ok": true,
+      "ms": 550
+    },
+    {
+      "name": "71-person-desktop",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main img, [class*=PeopleView] img').first()\u001b[22m\n"
+    },
+    {
+      "name": "71b-person-desktop-full",
+      "ok": true,
+      "ms": 550
+    },
+    {
+      "name": "72-people-3d-desktop",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /3D face embedding|Face map/ })\u001b[22m\n"
+    },
+    {
+      "name": "80-grid-desktop-dark",
+      "ok": true,
+      "ms": 737
+    },
+    {
+      "name": "81-filter-faces-dark",
+      "ok": true,
+      "ms": 2307
+    },
+    {
+      "name": "82-people-dark",
+      "ok": true,
+      "ms": 7144
+    },
+    {
+      "name": "83-viewer-dark",
+      "ok": true,
+      "ms": 6886
+    },
+    {
+      "name": "90-grid-phone",
+      "ok": true,
+      "ms": 750
+    },
+    {
+      "name": "91-grid-phone-scrolled",
+      "ok": true,
+      "ms": 1774
+    },
+    {
+      "name": "92-filterbar-phone",
+      "ok": true,
+      "ms": 4214
+    },
+    {
+      "name": "93-filter-faces-phone",
+      "ok": true,
+      "ms": 5794
+    },
+    {
+      "name": "94-filter-date-phone",
+      "ok": true,
+      "ms": 5763
+    },
+    {
+      "name": "95-filter-map-phone",
+      "ok": true,
+      "ms": 9797
+    },
+    {
+      "name": "95b-filter-folders-phone",
+      "ok": true,
+      "ms": 5819
+    },
+    {
+      "name": "96-search-phone",
+      "ok": true,
+      "ms": 10275
+    },
+    {
+      "name": "97-viewer-phone",
+      "ok": true,
+      "ms": 6601
+    },
+    {
+      "name": "97b-viewer-phone-more",
+      "ok": true,
+      "ms": 652
+    },
+    {
+      "name": "97c-viewer-phone-info",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('menuitem', { name: /file info/i })\u001b[22m\n"
+    },
+    {
+      "name": "98-video-phone",
+      "ok": true,
+      "ms": 11643
+    },
+    {
+      "name": "99-selection-phone",
+      "ok": true,
+      "ms": 6139
+    },
+    {
+      "name": "A0-people-phone",
+      "ok": true,
+      "ms": 7101
+    },
+    {
+      "name": "A1-person-phone",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main img, [class*=PeopleView] img').first()\u001b[22m\n"
+    },
+    {
+      "name": "A1b-person-phone-full",
+      "ok": true,
+      "ms": 584
+    },
+    {
+      "name": "A2-account-phone",
+      "ok": true,
+      "ms": 5732
+    },
+    {
+      "name": "A3-status-phone",
+      "ok": true,
+      "ms": 6211
+    },
+    {
+      "name": "B0-grid-landscape",
+      "ok": true,
+      "ms": 656
+    },
+    {
+      "name": "B1-viewer-landscape",
+      "ok": true,
+      "ms": 3290
+    },
+    {
+      "name": "B2-grid-tablet",
+      "ok": true,
+      "ms": 690
+    },
+    {
+      "name": "B3-filterbar-tablet",
+      "ok": true,
+      "ms": 666
+    }
+  ],
+  "console": [
+    {
+      "label": "login",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "login",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "login",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "login",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/auth/login"
+    },
+    {
+      "label": "login",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "login-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "login-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "login-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "login-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FTrips%2F2013+Grand+Canyon%2Fsunrise.jpg"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FTrips%2F2011+Acadia%2Fcadillac-mountain.jpg"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FHistory%2FWright+Brothers%2F1909+Orville+and+Wilbur.jpg"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "desktop-light",
+      "type": "warning",
+      "text": "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently"
+    },
+    {
+      "label": "desktop-light",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=352.6848013452477&hevcSupported=false"
+    },
+    {
+      "label": "desktop-light",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FTrips%2F2013+Grand+Canyon%2Fkolb-studio-sunset.jpg"
+    },
+    {
+      "label": "desktop-dark",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=209.3749656807566&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Faurora-from-space.webm&bandwidthMbps=209.3749656807566&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=534.4764574706907&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=475.27524079320114&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=506.25274592615955&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=502.3118562874251&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=583.1496697950196&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=501.86108285963695&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=696.7282392025231&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FTrips%2F2013+Grand+Canyon%2Frainbow-pima-point.jpg"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=477.16769055732533&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=436.56559979177644&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=491.2801171303074&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=474.6029985855729&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=556.6428666226006&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    },
+    {
+      "label": "landscape",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "landscape",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "landscape",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "landscape",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "landscape",
+      "type": "http",
+      "text": "502 http://localhost:5273/api/photos/caption?path=%2FTrips%2F2016+Yellowstone%2Fold-faithful.jpg"
+    },
+    {
+      "label": "landscape",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    },
+    {
+      "label": "tablet",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "tablet",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "tablet",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "tablet",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    }
+  ],
+  "gridReadyMs": 2149,
+  "peopleTimedOut": true,
+  "peopleReadyMs": 694320,
+  "desktopLoad": {
+    "domContentLoaded": 1290,
+    "load": 1524,
+    "requests": 224,
+    "transferKB": 36440,
+    "scriptKB": 15852,
+    "dom": 404
+  },
+  "clipboard": "",
+  "phoneFirstTileMs4xCpu": 6448
+}
