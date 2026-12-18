@@ -175,7 +175,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
         setError(
           semanticQuery
             ? "Search models are still loading. Try again in a few seconds."
-            : "Failed to fetch photos",
+            : "Couldn't load your photos. Check your connection and try again.",
         );
       })
       .finally(() => {
@@ -294,7 +294,14 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           SortControl's clicks outright, so it now gets its own dock,
           pinned to the bottom-right — see SortDockPortal. */}
       {!SELECTION_SHARE && <SortDockPortal>{data && <SortControl />}</SortDockPortal>}
-      {error ? <h3>{error}</h3> : null}
+      {error ? (
+        <div className={css.errorState} role="alert">
+          <h3>{error}</h3>
+          <button type="button" className="btn" onClick={handleRetrySearch}>
+            Try again
+          </button>
+        </div>
+      ) : null}
       {data ? (
         <div className={css.statusRow} aria-live="polite">
           {resultCountLabel && <span>{resultCountLabel}</span>}

@@ -496,7 +496,27 @@ describe("ThumbnailGrid", () => {
 
     renderGrid();
 
-    expect(await screen.findByText("Failed to fetch photos")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Couldn't load your photos. Check your connection and try again."),
+    ).toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("loads again when Try again is pressed after a failure", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    fetchPhotosMock
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 200 });
+
+    renderGrid();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetchPhotosMock).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument(),
+    );
     consoleErrorSpy.mockRestore();
   });
 
