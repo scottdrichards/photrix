@@ -2012,6 +2012,24 @@ describe("IndexDatabase", () => {
       });
     });
 
+    it("says how the query scored across every photo, beyond the returned few", async () => {
+      await withTempDb(async (db) => {
+        await addImageWithEmbedding(db, "a.jpg", [1, 0, 0, 0]);
+        await addImageWithEmbedding(db, "b.jpg", [0, 1, 0, 0]);
+        await addImageWithEmbedding(db, "c.jpg", [0, 0, 1, 0]);
+
+        const results = await db.analysis.semanticSearch(
+          Float32Array.from([1, 0, 0, 0]),
+          {},
+          1,
+        );
+
+        expect(results).toHaveLength(1);
+        expect(results.scoreStats?.count).toBe(3);
+        expect(results.scoreStats?.mean).toBeCloseTo(1 / 3, 2);
+      });
+    });
+
     it("ignores images without an embedding", async () => {
       await withTempDb(async (db) => {
         await addImageWithEmbedding(db, "embedded.jpg", [1, 0, 0, 0]);

@@ -256,6 +256,9 @@ const read = (env: Env, role: Role) => {
   const clipMinSimilarity = r.real("PHOTRIX_SEARCH_CLIP_MIN_SIMILARITY", 0.18, {
     help: "Lowest CLIP image-text similarity a result may have.",
   });
+  const weakMatchMargin = r.real("PHOTRIX_SEARCH_WEAK_MATCH_MARGIN", 1, {
+    help: "How far (in standard deviations) a search's best CLIP image match must stand out beyond what chance alone would give in a library this size before it counts as a real match. When nothing else matched either, the search says there are no good matches and shows only the closest few. Higher says that more often.",
+  });
   const clapMinSimilarity = r.custom(
     "PHOTRIX_SEARCH_CLAP_MIN_SIMILARITY",
     {
@@ -284,6 +287,7 @@ const read = (env: Env, role: Role) => {
     timeoutMs,
     onlyFacesBackgroundRatio: onlyFacesBackgroundRatio ?? 0.33,
     clipMinSimilarity,
+    weakMatchMargin,
     clapMinSimilarity: clapMinSimilarity ?? 0.52,
     // The search waits on this answer, so it is deliberately short: a warm
     // llama3.2:3b on a GPU answers in well under a second, and anything much

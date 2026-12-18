@@ -277,6 +277,10 @@ export interface FetchPhotosResult {
   total: number;
   /** True when `total` is a floor (a capped search), so show "500+". */
   totalIsLowerBound?: boolean;
+  /** A search that found nothing that really matches, only the least unlike. */
+  noGoodMatch?: boolean;
+  /** With `noGoodMatch`: only the closest few were returned, not every result. */
+  closestOnly?: boolean;
   page: number;
   pageSize: number;
 }
@@ -340,6 +344,11 @@ export type FetchSemanticSearchOptions = {
   signal?: AbortSignal;
   /** Restrict the search to these sources; omit to use all of them. */
   searchSources?: SearchSource[];
+  /**
+   * Every result even when nothing matched well. Without it, such a search
+   * returns only the closest few (see `noGoodMatch`).
+   */
+  allMatches?: boolean;
 } & Omit<FetchPhotosOptions, "page" | "pageSize" | "metadata">;
 
 export type VideoNegotiationResult =
