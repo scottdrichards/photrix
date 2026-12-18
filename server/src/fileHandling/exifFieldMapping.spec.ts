@@ -100,3 +100,38 @@ describe("rowToFileRecord lists", () => {
     expect(record.tags).toEqual(["portrait", "1871"]);
   });
 });
+
+describe("XML escapes in XMP text", () => {
+  it("decodes them in captions, names and keywords", () => {
+    const metadata = mapRawExifToMetadata({
+      description: {
+        value: "View from Verkamp&#x27;s Visitor Center",
+        lang: "x-default",
+      },
+      PersonInImage: ["Salt &amp; Pepper", "O&#39;Brien"],
+      subject: "fish &amp; chips",
+    });
+    expect(metadata.description).toBe("View from Verkamp's Visitor Center");
+    expect(metadata.personInImage).toEqual(["Salt & Pepper", "O'Brien"]);
+    expect(metadata.tags).toEqual(["fish & chips"]);
+  });
+
+  it("leaves text that only looks like an escape alone", () => {
+    const metadata = mapRawExifToMetadata({ description: "R&D; fees &nbsp; &#0; stay" });
+    expect(metadata.description).toBe("R&D; fees &nbsp; &#0; stay");
+  });
+
+  it("decodes a caption read from a real file", async () => {
+    // One line on purpose: with the newlines this made a 636-byte file, and
+    // exifr 7.1.3 on Node 20 throws reading a few exact tiny file sizes
+    // (636, 705, 774 bytes here), which is a test-fixture accident, not this.
+    const file = await jpegWithXmp(
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">` +
+        `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">` +
+        `<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Verkamp&#x27;s &amp; Kolb</rdf:li></rdf:Alt></dc:description>` +
+        `</rdf:Description></rdf:RDF></x:xmpmeta>`,
+    );
+    const metadata = await getExifMetadataFromFile(file);
+    expect(metadata.description).toBe("Verkamp's & Kolb");
+  });
+});

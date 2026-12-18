@@ -261,6 +261,30 @@ const toExifDate = (value: unknown): Date | undefined => {
   return undefined;
 };
 
+// exifr reads XMP text as written, so a caption saved as "Verkamp&#x27;s" or
+// "Salt &amp; Pepper" kept its XML escapes. Undo the five named entities and
+// numeric character references; anything else is left as it is.
+const NAMED_XML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+const decodeXmlEntities = (text: string): string =>
+  text.includes("&")
+    ? text.replace(
+        /&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi,
+        (match, hex?: string, dec?: string, name?: string) => {
+          if (name) return NAMED_XML_ENTITIES[name.toLowerCase()] ?? match;
+          const codePoint = hex ? Number.parseInt(hex, 16) : Number(dec);
+          return codePoint > 0 && codePoint <= 0x10ffff
+            ? String.fromCodePoint(codePoint)
+            : match;
+        },
+      )
+    : text;
+
 // Human-authored captions arrive in several shapes: a plain string (EXIF
 // ImageDescription / IPTC Caption-Abstract), or an XMP language-alternative that
 // exifr surfaces as `{ value, lang }` or a bare string. Coerce to a trimmed
@@ -271,7 +295,7 @@ const toDescriptionString = (value: unknown): string | undefined => {
       ? (value as { value?: unknown }).value
       : value;
   if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
+  const trimmed = decodeXmlEntities(raw).trim();
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
@@ -314,14 +338,14 @@ const toFNumber = (_value: unknown, rawData: Record<string, unknown>) => {
 };
 
 const toText = (value: unknown) =>
-  typeof value === "string" && value.trim() ? value.trim() : undefined;
+  typeof value === "string" && value.trim() ? decodeXmlEntities(value).trim() : undefined;
 
 // exifr returns a one-item XMP bag (one keyword, one named person) as a plain
 // string and only longer bags as arrays, so both forms become a string list.
 export const toStringList = (value: unknown): string[] | undefined => {
   const items = (Array.isArray(value) ? value : [value])
     .filter((item) => typeof item === "string" || typeof item === "number")
-    .map((item) => String(item).trim())
+    .map((item) => decodeXmlEntities(String(item)).trim())
     .filter((item) => item.length > 0);
   return items.length > 0 ? items : undefined;
 };
@@ -424,9 +448,7 @@ export const mapRawExifToMetadata = (rawData: Record<string, unknown>) =>
         const { exifField, conversionFn } =
           typeof source === "string" ? { exifField: source } : source;
         const fieldArray = Array.isArray(exifField) ? exifField : [exifField];
-        const exifValue = fieldArray
-          .map((f) => rawData[f])
-          .find((v) => v !== undefined);
+        const exifValue = fieldArray.map((f) => rawData[f]).find((v) => v !== undefined);
         if (exifValue === undefined) {
           return null;
         }
