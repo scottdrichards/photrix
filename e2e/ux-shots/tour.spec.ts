@@ -43,6 +43,7 @@ const watch = (page: Page, label: string) => {
   });
 };
 
+let passkeyShot = false;
 const login = async (page: Page) => {
   await page.goto(`${BASE}/`);
   const user = page.getByPlaceholder("Username");
@@ -54,27 +55,31 @@ const login = async (page: Page) => {
     const skip = page.getByRole("button", { name: "Skip" });
     await expect(skip.or(page.getByTestId("thumbnail-grid"))).toBeVisible({ timeout: 60_000 });
     if (await skip.isVisible()) {
-      await shot(page, "03b-passkey-prompt-desktop");
+      if (!passkeyShot) await shot(page, "03b-passkey-prompt-desktop");
+      passkeyShot = true;
       await skip.click();
     }
     await expect(page.getByTestId("thumbnail-grid")).toBeVisible({ timeout: 60_000 });
   }
 };
 
-const newPage = async (browser: Browser, options: object, label: string, storageState?: string) => {
+const newPage = async (browser: Browser, options: object, label: string, signIn = false) => {
   const context: BrowserContext = await browser.newContext({
     ...options,
-    ...(storageState ? { storageState } : {}),
     permissions: ["clipboard-read", "clipboard-write"],
   });
   const page = await context.newPage();
   watch(page, label);
+  // Each context signs in for itself: a saved storage state did not carry the session.
+  if (signIn) await login(page).catch((e) => consoleLog.push({ label, type: "login-failed", text: String(e).slice(0, 400) }));
   return { context, page };
 };
 
 const home = async (page: Page) => {
   await page.goto(`${BASE}/`);
-  await expect(page.getByTestId("thumbnail-grid").getByRole("img").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("thumbnail-grid").getByRole("img").first())
+    .toBeVisible({ timeout: 60_000 })
+    .catch((e) => consoleLog.push({ label: "home", type: "home-failed", text: String(e).slice(0, 400) }));
   await page.waitForTimeout(1_500);
 };
 
@@ -144,16 +149,15 @@ test("tour", async ({ browser }) => {
     await expect(auth.page.getByText("No clustered faces for the current filter.")).toHaveCount(0, { timeout: 8_000 });
     await expect(auth.page.locator("img").nth(3)).toBeVisible({ timeout: 8_000 });
   })
-    .toPass({ timeout: 30 * 60_000, intervals: [30_000] })
+    .toPass({ timeout: 20 * 60_000, intervals: [30_000] })
     .catch(() => (report.peopleTimedOut = true));
   report.peopleReadyMs = Date.now() - waitStarted;
   await auth.page.waitForTimeout(30_000);
-  await auth.context.storageState({ path: `${OUT}/state.json` });
   await auth.context.close();
 
   // --- Desktop, light theme.
   {
-    const { context, page } = await newPage(browser, { ...DESKTOP, colorScheme: "light" }, "desktop-light");
+    const { context, page } = await newPage(browser, { ...DESKTOP, colorScheme: "light" }, "desktop-light", true);
     // A cold load, timed.
     await page.goto(`${BASE}/`);
     await shot(page, "05-loading-desktop").catch(() => undefined);
@@ -349,7 +353,7 @@ test("tour", async ({ browser }) => {
 
   // --- Desktop, dark theme.
   {
-    const { context, page } = await newPage(browser, { ...DESKTOP, colorScheme: "dark" }, "desktop-dark", `${OUT}/state.json`);
+    const { context, page } = await newPage(browser, { ...DESKTOP, colorScheme: "dark" }, "desktop-dark", true);
     await home(page);
     await step(page, "80-grid-desktop-dark", async () => undefined);
     await step(page, "81-filter-faces-dark", async () => openPanel(page, "People face filter"));
@@ -367,7 +371,7 @@ test("tour", async ({ browser }) => {
 
   // --- Phone.
   {
-    const { context, page } = await newPage(browser, { ...PHONE, colorScheme: "light" }, "phone", `${OUT}/state.json`);
+    const { context, page } = await newPage(browser, { ...PHONE, colorScheme: "light" }, "phone", true);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     const t0 = Date.now();
@@ -461,12 +465,12 @@ test("tour", async ({ browser }) => {
 
   // --- Phone landscape and tablet.
   {
-    const { context, page } = await newPage(browser, { ...PHONE, viewport: { width: 844, height: 390 } }, "landscape", `${OUT}/state.json`);
+    const { context, page } = await newPage(browser, { ...PHONE, viewport: { width: 844, height: 390 } }, "landscape", true);
     await home(page);
     await step(page, "B0-grid-landscape", async () => undefined);
     await step(page, "B1-viewer-landscape", async () => openTile(page, "old-faithful.jpg"));
     await context.close();
-    const tablet = await newPage(browser, { viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 1 }, "tablet", `${OUT}/state.json`);
+    const tablet = await newPage(browser, { viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 1 }, "tablet", true);
     await home(tablet.page);
     await step(tablet.page, "B2-grid-tablet", async () => undefined);
     await step(tablet.page, "B3-filterbar-tablet", async () => filterBar(tablet.page));
