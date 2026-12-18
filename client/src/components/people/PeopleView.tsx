@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { plural } from "../../plural";
 import type { PeopleSelection } from "../../filterUrlState";
 import type { PersonCluster, PersonCentroid, PersonClusterWithFaces, PeopleClustersResult } from "../../api";
 import { fetchClusterDetail, fetchPeopleClusters, mergeClusters, renameCluster, separateCluster, setPersonTags } from "../../api";
@@ -211,9 +212,9 @@ const PeopleViewComponent = ({
   const selectedFaceGroupLabel = useMemo(() => {
     if (!groupId || !personDetail) return "";
     const centroid = personDetail.centroids.find((entry) => entry.id === groupId);
-    if (centroid) return `${centroid.count} faces`;
+    if (centroid) return plural(centroid.count, "face");
     const suggestion = personDetail.mergeSuggestions.find((entry) => entry.id === groupId);
-    if (suggestion) return suggestion.name ?? `${suggestion.count} faces`;
+    if (suggestion) return suggestion.name ?? plural(suggestion.count, "face");
     return "";
   }, [groupId, personDetail]);
 
@@ -570,9 +571,9 @@ const PeopleViewComponent = ({
           )}
           {data ? (
             <small>
-              {data.totalClusters} clusters • {data.totalFaces} faces
+              {plural(data.totalClusters, "person", "people")} • {plural(data.totalFaces, "face")}
               {data.pendingFaces > 0
-                ? ` • clustering ${data.pendingFaces.toLocaleString()} more…`
+                ? ` • grouping ${plural(data.pendingFaces, "more face", "more faces")}…`
                 : ""}
             </small>
           ) : null}
@@ -581,10 +582,9 @@ const PeopleViewComponent = ({
             className={css.vizButton}
             onClick={() => viz.show()}
             disabled={viz.loading || !data || data.clusters.length < 2}
-            title="Explore face embedding space in 3D"
-            aria-label="Show 3D face embedding visualization"
+            title="See everyone laid out by how alike their faces look, in 3D"
           >
-            {viz.loading ? "…" : "✦"}
+            {viz.loading ? "…" : "✦ Face map"}
           </button>
         </div>
       </div>
@@ -598,7 +598,13 @@ const PeopleViewComponent = ({
       ) : null}
 
       {data && data.clusters.length === 0 ? (
-        <h3>No clustered faces for the current filter.</h3>
+        <div className={css.emptyState}>
+          <h3>
+            {data.pendingFaces > 0
+              ? "Still grouping faces. People show up here as they're found."
+              : "No people found in these photos."}
+          </h3>
+        </div>
       ) : null}
 
       {!READ_ONLY && selected.size === 0 && (

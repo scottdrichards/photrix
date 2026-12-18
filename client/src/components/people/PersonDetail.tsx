@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { plural } from "../../plural";
 import type { ClusterFace, PersonCluster, PersonCentroid, PersonClusterWithFaces } from "../../api";
 import { excludeFaceFromCluster } from "../../api";
 import { Spinner } from "../../Spinner";
@@ -174,7 +175,7 @@ export const PersonDetail = ({
           />
           <div className={css.personIdentityText}>
             <InlineNameEditor name={cluster.name} onSave={onRename} />
-            <span className={css.personDetailCount}>{cluster.count} faces</span>
+            <span className={css.personDetailCount}>{plural(cluster.count, "face")}</span>
             <PersonTagEditor tags={cluster.tags} onSave={onSetTags} />
           </div>
         </div>
@@ -224,7 +225,7 @@ export const PersonDetail = ({
                     </div>
                     <div className={css.relatedPersonBody}>
                       <div className={css.relatedPersonTitleRow}>
-                        <span>{centroid.count} faces</span>
+                        <span>{plural(centroid.count, "face")}</span>
                       </div>
                       <div className={css.relatedPersonActions}>
                         <button
@@ -275,7 +276,7 @@ export const PersonDetail = ({
                       <div className={css.relatedPersonHeaderRow}>
                         <div className={css.relatedPersonTitleRow}>
                           {suggestion.name ? <strong>{suggestion.name}</strong> : null}
-                          <span>{suggestion.count} faces</span>
+                          <span>{plural(suggestion.count, "face")}</span>
                           {suggestion.yearRangeLabel ? <span>{suggestion.yearRangeLabel}</span> : null}
                         </div>
                         <button

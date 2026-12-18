@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { plural } from "../../plural";
 import {
   FACE_ATTRIBUTE_KEYS,
   type FaceAttributeKey,
@@ -107,7 +108,7 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
 
   const hasAnyFilter = selected.length > 0 || activeAttributes.length > 0;
 
-  const getClusterLabel = (cluster: PersonCluster) => cluster.name ?? `${cluster.count} faces`;
+  const getClusterLabel = (cluster: PersonCluster) => cluster.name ?? plural(cluster.count, "face");
 
   // In OR mode the picker must stay broad: the current face selection should
   // not prune away other candidate people the user might want to add. In Only
@@ -256,7 +257,7 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
       {error ? <small>{error}</small> : null}
 
       {!loading && !error && clusters.length === 0 ? (
-        <small>No clustered faces for the current filter.</small>
+        <small>No people found in these photos.</small>
       ) : null}
 
       {clusters.length > 0 ? (

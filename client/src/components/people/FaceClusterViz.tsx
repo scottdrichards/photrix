@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { plural } from "../../plural";
 import type { FaceClusterPCAPoint } from "../../api";
 import { buildFaceCropUrl } from "../../api";
 import css from "./FaceClusterViz.module.css";
@@ -231,7 +232,7 @@ export const FaceClusterViz = ({
 
       // Label below
       if (isHovered || focused) {
-        const label = point.name ?? `${point.count} faces`;
+        const label = point.name ?? plural(point.count, "face");
         ctx.font = "bold 13px sans-serif";
         ctx.textAlign = "center";
         ctx.fillStyle = "#fff";
@@ -397,7 +398,7 @@ export const FaceClusterViz = ({
                   boxShadow: p.focused ? "0 0 0 2px #fff" : undefined,
                 }}
               />
-              <span>{p.name ?? `${p.count} faces`}</span>
+              <span>{p.name ?? plural(p.count, "face")}</span>
             </button>
           ))}
           {points.length > 12 && (
