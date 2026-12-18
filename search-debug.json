@@ -1,0 +1,468 @@
+{
+  "zzqxv purple elephant": {
+    "status": 200,
+    "total": 1,
+    "items": 1,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 66,
+        "embedMs": 62,
+        "scanMs": 3,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 1,
+        "topSimilarity": 0.1802424937249173,
+        "keptFloorSimilarity": 0.1802424937249173,
+        "droppedTopSimilarity": 0.173968289589784
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "zzqxv": {
+    "status": 200,
+    "total": 3,
+    "items": 3,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 65,
+        "embedMs": 62,
+        "scanMs": 3,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 3,
+        "topSimilarity": 0.20478232243973457,
+        "keptFloorSimilarity": 0.18845075203453313
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "spreadsheet invoice": {
+    "status": 200,
+    "total": 3,
+    "items": 3,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 63,
+        "embedMs": 61,
+        "scanMs": 2,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 3,
+        "topSimilarity": 0.1840847013907417,
+        "keptFloorSimilarity": 0.18361404012446342
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "bird flying": {
+    "status": 200,
+    "total": 2,
+    "items": 2,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 65,
+        "embedMs": 63,
+        "scanMs": 1,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 2,
+        "topSimilarity": 0.2517052948370707,
+        "keptFloorSimilarity": 0.20361610418778422,
+        "droppedTopSimilarity": 0.17930688057777286
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "aurora": {
+    "status": 200,
+    "total": 3,
+    "items": 3,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 69,
+        "embedMs": 68,
+        "scanMs": 1,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 2,
+        "topSimilarity": 0.24065286393972535,
+        "keptFloorSimilarity": 0.20109811450347803,
+        "droppedTopSimilarity": 0.17984900155925906
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 1
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "night sky": {
+    "status": 200,
+    "total": 5,
+    "items": 5,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 65,
+        "embedMs": 63,
+        "scanMs": 2,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 1,
+        "topSimilarity": 0.2839744488126749,
+        "keptFloorSimilarity": 0.2839744488126749,
+        "droppedTopSimilarity": 0.16089685264813278
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 2
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 1
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 4
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "earth from space": {
+    "status": 200,
+    "total": 1,
+    "items": 1,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 58,
+        "embedMs": 57,
+        "scanMs": 1,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 1,
+        "topSimilarity": 0.21928402049053033,
+        "keptFloorSimilarity": 0.21928402049053033,
+        "droppedTopSimilarity": 0.17628278090969324
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "mountains": {
+    "status": 200,
+    "total": 3,
+    "items": 3,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 67,
+        "embedMs": 66,
+        "scanMs": 1,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 3,
+        "topSimilarity": 0.20126368971153888,
+        "keptFloorSimilarity": 0.19788893838145208
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 0,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "sunset": {
+    "status": 200,
+    "total": 4,
+    "items": 4,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 73,
+        "embedMs": 71,
+        "scanMs": 2,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 2,
+        "topSimilarity": 0.20293821883570554,
+        "keptFloorSimilarity": 0.1852818496836814,
+        "droppedTopSimilarity": 0.15503934020253457
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 2
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 4,
+        "returned": 2
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 4,
+        "returned": 1
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  },
+  "elephant": {
+    "status": 200,
+    "total": 3,
+    "items": 3,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 57,
+        "embedMs": 55,
+        "scanMs": 2,
+        "floor": 0.18,
+        "returned": 3,
+        "kept": 3,
+        "topSimilarity": 0.20138352073049487,
+        "keptFloorSimilarity": 0.19590294744539044
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "matchStrength": {
+        "weak": false
+      }
+    }
+  }
+}
