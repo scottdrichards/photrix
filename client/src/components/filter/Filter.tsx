@@ -19,8 +19,9 @@ import { lazyPart } from "../../lazyPart";
 import { useFilter } from "./FilterContext";
 import { SuggestionFilterField } from "./SuggestionFilterField";
 import { FaceFilterPanel } from "./FaceFilterPanel";
+import { activeFilters, countActiveFilters } from "./activeFilters";
 import { FilterPanelSlot } from "./FilterPanelSlot";
-import { FolderFilterPanel, useCurrentFolder, useFolderList } from "./FolderFilterPanel";
+import { FolderFilterPanel, useFolderList } from "./FolderFilterPanel";
 import { RatingFilterPanel } from "./RatingFilterPanel";
 import { useFilterScope } from "./useFilterScope";
 import { useFloatingPanel } from "./useFloatingPanel";
@@ -64,7 +65,6 @@ export const Filter = () => {
     panelWidth,
   );
   const folderList = useFolderList();
-  const currentPath = useCurrentFolder();
   const { peopleInImageFilter, cameraModelFilter, lensFilter } = scope;
 
   // Same outside-click-closes behavior as an individual filter panel, for
@@ -84,33 +84,12 @@ export const Filter = () => {
   const photoMediaVisible = mediaType === "all" || mediaType === "photo";
   const videoMediaVisible = mediaType === "all" || mediaType === "video";
 
-  const isFolderFilterActive = Boolean(currentPath) || filter.includeSubfolders === false;
-  const isMediaTypeFilterActive = mediaType !== "all";
-  // Covers both halves of the face filter: specific people picked, and/or a
-  // "photo ready" / per-attribute requirement with no person selected. Either
-  // one alone is a real, active filter and must light up the icon — checking
-  // faceClusterFilter alone missed the attribute-only case entirely.
-  const isFaceClusterFilterActive =
-    (filter.faceClusterFilter ?? []).length > 0 ||
-    (filter.faceAttributeFilter?.attributes.length ?? 0) > 0;
-  const isPeopleFilterActive = peopleInImageFilter.length > 0;
-  const isGearFilterActive = cameraModelFilter.length > 0 || lensFilter.length > 0;
-  const isRatingFilterActive = filter.ratingFilter !== undefined;
-  const isDateFilterActive = filter.dateRange !== undefined;
-  const isMapFilterActive = filter.locationBounds !== undefined;
+  const active = activeFilters(filter);
   const isExpandToFolderActive = Boolean(filter.expandToFolder);
+
   // Feedback #190: with the row collapsed behind the Filters toggle, nothing
   // said a filter was on. One per lit icon, so the bubble and the row agree.
-  const activeFilterCount = [
-    isFolderFilterActive,
-    isMediaTypeFilterActive,
-    isFaceClusterFilterActive,
-    isPeopleFilterActive,
-    isGearFilterActive,
-    isRatingFilterActive,
-    isDateFilterActive,
-    isMapFilterActive,
-  ].filter(Boolean).length;
+  const activeFilterCount = countActiveFilters(filter);
 
   // Feedback #181: a checkbox sub-panel instead of a cycle button, so going
   // straight to videos is one click rather than a heavy photos-only query
@@ -161,10 +140,10 @@ export const Filter = () => {
           title="Folders"
           label="Folders filter"
           icon={<Folder24Regular fontSize={20} />}
-          isActive={isFolderFilterActive}
+          isActive={active.folder}
           {...slot("folders")}
         >
-          <FolderFilterPanel {...folderList} isFilterActive={isFolderFilterActive} />
+          <FolderFilterPanel {...folderList} isFilterActive={active.folder} />
         </FilterPanelSlot>
 
         <FilterPanelSlot
@@ -184,13 +163,13 @@ export const Filter = () => {
               </span>
             </span>
           }
-          isActive={isMediaTypeFilterActive}
+          isActive={active.mediaType}
           {...slot("mediaType")}
         >
           <div className={css.panelSection}>
             <div className={css.panelHeaderRow}>
               <h3>Media type</h3>
-              {isMediaTypeFilterActive ? (
+              {active.mediaType ? (
                 <button
                   type="button"
                   className="btn btn-sm btn-subtle"
@@ -223,7 +202,7 @@ export const Filter = () => {
           title="People face"
           label="People face filter"
           icon={<ScanPerson24Regular fontSize={20} />}
-          isActive={isFaceClusterFilterActive}
+          isActive={active.faceCluster}
           {...slot("faceCluster")}
         >
           <FaceFilterPanel isActive />
@@ -233,7 +212,7 @@ export const Filter = () => {
           title="People in image"
           label="People in image filter"
           icon={<Person24Regular fontSize={20} />}
-          isActive={isPeopleFilterActive}
+          isActive={active.people}
           {...slot("people")}
         >
           <SuggestionFilterField
@@ -252,7 +231,7 @@ export const Filter = () => {
           title="Camera and lens"
           label="Camera and lens filter"
           icon={<Camera24Regular fontSize={20} />}
-          isActive={isGearFilterActive}
+          isActive={active.gear}
           {...slot("gear")}
         >
           <SuggestionFilterField
@@ -281,7 +260,7 @@ export const Filter = () => {
           title="Rating"
           label="Rating filter"
           icon={<Star24Regular fontSize={20} />}
-          isActive={isRatingFilterActive}
+          isActive={active.rating}
           {...slot("rating")}
         >
           <RatingFilterPanel />
@@ -291,7 +270,7 @@ export const Filter = () => {
           title="Date"
           label="Date filter"
           icon={<Calendar24Regular fontSize={20} />}
-          isActive={isDateFilterActive}
+          isActive={active.date}
           {...slot("date")}
         >
           <DateHistogram label="Date taken" />
@@ -301,7 +280,7 @@ export const Filter = () => {
           title="Map"
           label="Map filter"
           icon={<Location24Regular fontSize={20} />}
-          isActive={isMapFilterActive}
+          isActive={active.map}
           surfaceClassName={css.mapPanelSurface}
           {...slot("map")}
         >

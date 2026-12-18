@@ -7,7 +7,7 @@ import { useFilter } from "./FilterContext";
 import { useFilterScope } from "./useFilterScope";
 
 /** The current folder, with no trailing slash, or undefined at the top. */
-export const useCurrentFolder = () => useFilter().filter.path?.replace(/\/$/, "");
+const useCurrentFolder = () => useFilter().filter.path?.replace(/\/$/, "");
 
 /**
  * The subfolders of the current folder, counted under every other active

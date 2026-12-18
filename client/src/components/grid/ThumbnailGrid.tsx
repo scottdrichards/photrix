@@ -9,6 +9,7 @@ import {
 } from "../../api";
 import { Spinner } from "../../Spinner";
 import { useFilter } from "../filter/FilterContext";
+import { CLEARED_FILTERS, countActiveFilters } from "../filter/activeFilters";
 import { useSelectionContext } from "../selection/SelectionContext";
 import { ThumbnailTile } from "./ThumbnailTile";
 import { PhotoStackModal } from "./PhotoStackModal";
@@ -58,7 +59,7 @@ type ThumbnailGridProps = {
 };
 
 const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: ThumbnailGridProps) => {
-  const { filter } = useFilter();
+  const { filter, setFilter } = useFilter();
   const { setItems, selectByPath } = useSelectionContext();
   // A link to one photo opens straight into it, once.
   const autoOpenedRef = useRef(false);
@@ -264,9 +265,16 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
     );
   }, [semanticActive, searchingFirstPage, searchOutcome, enabledSources]);
   useEffect(() => () => publishSearchActivity(IDLE_SEARCH_ACTIVITY), []);
+  // An empty grid with a filter on says so and offers the way back, rather
+  // than reading as an empty library.
+  const filtersOn = countActiveFilters(filter) > 0;
   const emptyMessage = filter.semanticQuery
-    ? "No results found for your search."
-    : "No photos yet. Upload some to get started.";
+    ? filtersOn
+      ? "No results for your search with these filters."
+      : "No results found for your search."
+    : filtersOn
+      ? "No photos match these filters."
+      : "No photos yet. Photos in your library folder show up here once they're indexed.";
   // Feedback #113/#141: a semantic search's `total` (see searchRequestHandler)
   // can exceed the items rendered so far -- scrolling to the sentinel below
   // now loads the next page (#141; it used to be capped with no way to see
@@ -421,7 +429,14 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           search doesn't have. Say what happened; the status icon in the search
           bar has the per-source detail and lights up once a model is ready. */}
       {!loading && data && data.items.length === 0 && !searchFailedSomewhere && (
-        <h3>{emptyMessage}</h3>
+        <div className={css.emptyState}>
+          <h3>{emptyMessage}</h3>
+          {filtersOn && (
+            <button type="button" className="btn" onClick={() => setFilter(CLEARED_FILTERS)}>
+              Clear filters
+            </button>
+          )}
+        </div>
       )}
       {!loading && data && data.items.length === 0 && searchFailedSomewhere && searchOutcome && (
         <SearchModelLoading outcome={searchOutcome} onRetry={handleRetrySearch} />
