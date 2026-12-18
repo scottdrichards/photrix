@@ -34,9 +34,6 @@ jobs:
       - name: Public-repo guard (no private addresses in added lines)
         if: github.event_name == 'pull_request'
         run: node scripts/check-public-repo.mjs "origin/${{ github.base_ref }}"
-      # Fails on any high or critical advisory in a production dependency.
-      - name: Dependency audit (production, high and critical)
-        run: bun audit --prod --audit-level=high
       - run: bun run typecheck
       - run: bun run lint
       - name: Server unit tests
@@ -47,6 +44,15 @@ jobs:
         run: bun run test
       - run: bun run build:server
       - run: bun run build:client
+      # Fails on any high or critical advisory in a production dependency.
+      # It runs last because an advisory can be published at any time and then
+      # fails every PR at once; running it last means typecheck, lint, tests
+      # and builds still report on the PR's own changes. Bun 1.3.14 counted
+      # dev-only packages here (vitest's private Vite on 2026-12-16), so
+      # .bun-version must stay at 1.4.4 or later.
+      - name: Dependency audit (production, high and critical)
+        if: ${{ !cancelled() }}
+        run: bun audit --prod --audit-level=high
 
   e2e:
     runs-on: ubuntu-24.04
