@@ -1,0 +1,45 @@
+# Throwaway: lives only on ux-tour branches. Takes the screen tour and pushes
+# the screenshots to a ux-screenshots/run-N branch. Never merge.
+name: UX screenshots
+on:
+  push:
+    branches: ["ux-tour*"]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Install the ML Python packages (CPU)
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1 torchvision==0.24.1
+          python -m pip install insightface==1.0.1 onnxruntime==1.27.0 opencv-python-headless numpy==2.4.6 "open_clip_torch>=2.20.0" av==18.1.0 rawpy==0.27.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: (grep -l packages.microsoft.com /etc/apt/sources.list.d/* || true) | xargs -r sudo rm -f
+      - working-directory: e2e
+        run: bunx playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - working-directory: e2e
+        run: bunx playwright test --config playwright.ux.config.ts
+        env:
+          CI: "true"
+      - name: Push the screenshots to their own branch
+        if: always()
+        run: |
+          set -e
+          remote="$(git remote get-url origin)"
+          auth="$(git config --get http.https://github.com/.extraheader || true)"
+          mkdir /tmp/out && cd /tmp/out
+          cp -r "$GITHUB_WORKSPACE/e2e/ux-shots-out/." . || true
+          rm -f state.json
+          git init -q -b out
+          git config user.name "ux-shots" && git config user.email "ux-shots@users.noreply.github.com"
+          git add -A
+          git commit -qm "Screenshots for run ${{ github.run_number }}" --allow-empty
+          git -c http.https://github.com/.extraheader="$auth" push "$remote" "HEAD:refs/heads/ux-screenshots/run-${{ github.run_number }}"
