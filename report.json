@@ -1,0 +1,111 @@
+{
+  "steps": [
+    {
+      "name": "C0-filtered-empty-desktop",
+      "ok": true,
+      "ms": 9971
+    },
+    {
+      "name": "C1-search-filtered-empty-desktop",
+      "ok": true,
+      "ms": 8844
+    },
+    {
+      "name": "C2-grid-load-failed-desktop",
+      "ok": true,
+      "ms": 11243
+    },
+    {
+      "name": "C3-filtered-empty-phone",
+      "ok": true,
+      "ms": 9077
+    },
+    {
+      "name": "C4-grid-load-failed-phone",
+      "ok": true,
+      "ms": 13653
+    }
+  ],
+  "console": [
+    {
+      "label": "states",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "states",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "states",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "states",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states",
+      "type": "http",
+      "text": "500 http://localhost:5273/api/files/?metadata=mimeType%2Cregions%2CdimensionWidth%2CdimensionHeight%2CdateTaken%2Cdescription%2CaiDescription%2CsizeInBytes%2Ccreated%2Cmodified%2CcameraMake%2CcameraModel%2CexposureTime%2Caperture%2Ciso%2CfocalLength%2Clens%2Cflash%2CwhiteBalance%2CsubjectDistance%2Crating%2Ctags%2CeditAdj%2CphotoQualityScore%2CmomentClusterId%2CmomentClusterRepresentative%2CmomentClusterSize%2CmomentClusterPreviewPaths%2ClocationLatitude%2ClocationLongitude%2Corientation%2Cduration%2Cframerate%2CvideoCodec%2ClivePhotoVideoFileName%2CembeddedVideoLength&page=1&pageSize=200&includeSubfolders=true"
+    },
+    {
+      "label": "states",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+    },
+    {
+      "label": "states-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "states-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "states-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states-phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "states-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "states-phone",
+      "type": "http",
+      "text": "500 http://localhost:5273/api/files/?metadata=mimeType%2Cregions%2CdimensionWidth%2CdimensionHeight%2CdateTaken%2Cdescription%2CaiDescription%2CsizeInBytes%2Ccreated%2Cmodified%2CcameraMake%2CcameraModel%2CexposureTime%2Caperture%2Ciso%2CfocalLength%2Clens%2Cflash%2CwhiteBalance%2CsubjectDistance%2Crating%2Ctags%2CeditAdj%2CphotoQualityScore%2CmomentClusterId%2CmomentClusterRepresentative%2CmomentClusterSize%2CmomentClusterPreviewPaths%2ClocationLatitude%2ClocationLongitude%2Corientation%2Cduration%2Cframerate%2CvideoCodec%2ClivePhotoVideoFileName%2CembeddedVideoLength&page=1&pageSize=200&includeSubfolders=true"
+    },
+    {
+      "label": "states-phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+    }
+  ]
+}
