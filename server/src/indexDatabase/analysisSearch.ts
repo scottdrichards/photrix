@@ -6,6 +6,18 @@ import { rowToFileRecord } from "./rowFileRecordConversionFunctions.ts";
 import { escapeLikeLiteral } from "./utils/sqlUtils.ts";
 import { VectorIndex } from "./vectorIndex/vectorIndex.ts";
 import type { EmbeddingKind } from "./vectorIndex/vectorIndexProtocol.ts";
+import type { ScoreStats } from "./vectorIndex/vectorSet.ts";
+
+/**
+ * Embedding hits, best first, carrying how the query scored across the whole
+ * library of that kind: the baseline that says whether the top hit stands out.
+ * Absent when nothing was compared.
+ */
+export type ScoredSearchHits<T> = T[] & { scoreStats?: ScoreStats };
+
+// Not enumerable, so the hits still compare and serialize as a plain list.
+const withStats = <T>(hits: T[], scoreStats: ScoreStats): ScoredSearchHits<T> =>
+  Object.defineProperty(hits, "scoreStats", { value: scoreStats, enumerable: false });
 import { clamp01 } from "../common/clamp01.ts";
 import { encodeEmbedding } from "./embeddingCodec.ts";
 
@@ -292,14 +304,17 @@ export class AnalysisSearch {
     queryVector: Float32Array,
     filter: FilterElement,
     limit: number,
-  ): Promise<Array<FileRecord & { similarity: number; matchTimeMs?: number }>> {
+  ): Promise<ScoredSearchHits<FileRecord & { similarity: number; matchTimeMs?: number }>> {
     const [photos, videos] = await Promise.all([
       this.vectorSearch("image", queryVector, "mimeType LIKE 'image/%'", filter, limit),
       this.videoFrameSearch(queryVector, filter, limit),
     ]);
-    return [...photos, ...videos]
+    const merged = [...photos, ...videos]
       .sort((a, b) => b.similarity - a.similarity)
       .slice(0, limit);
+    // Photos give the baseline: video frames score in the same CLIP space, and
+    // a library is mostly photos.
+    return photos.scoreStats ? withStats(merged, photos.scoreStats) : merged;
   }
 
   /**
@@ -362,30 +377,32 @@ export class AnalysisSearch {
     mediaCondition: string,
     filter: FilterElement,
     limit: number,
-  ): Promise<Array<FileRecord & { similarity: number }>> {
+  ): Promise<ScoredSearchHits<FileRecord & { similarity: number }>> {
     const query = encodeEmbedding(queryVector);
     if (!query) return [];
     const { where, params } = filterToSQL(filter);
     const condition = where ? `${mediaCondition} AND (${where})` : mediaCondition;
 
     const candidateLimit = Math.max(limit * 4, 2_000);
-    const candidates = await this.vectorIndex.search(kind, query, candidateLimit);
+    // The first pass compares the query with every file of this kind, so its
+    // stats are the library-wide baseline whichever path returns below.
+    const { hits: candidates, stats } = await this.vectorIndex.search(kind, query, candidateLimit);
     const passing = await this.fetchRankedFiles(candidates, condition, params);
     if (passing.length >= limit || candidates.length < candidateLimit) {
-      return passing.slice(0, limit);
+      return withStats(passing.slice(0, limit), stats);
     }
 
     const allowed = await this.db.all<{ folder: string; fileName: string }>(
       `SELECT folder, fileName FROM files WHERE ${condition}`,
       ...params,
     );
-    const ranked = await this.vectorIndex.search(
+    const { hits: ranked } = await this.vectorIndex.search(
       kind,
       query,
       limit,
       allowed.map(({ folder, fileName }) => [folder, fileName]),
     );
-    return this.fetchRankedFiles(ranked, condition, params);
+    return withStats(await this.fetchRankedFiles(ranked, condition, params), stats);
   }
 
   /** The rows for `ranked` that satisfy `condition`, in the same order. */

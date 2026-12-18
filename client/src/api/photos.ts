@@ -299,6 +299,7 @@ export const fetchSemanticSearch = async ({
   cameraModelFilter,
   lensFilter,
   sortBy,
+  allMatches = false,
 }: FetchSemanticSearchOptions): Promise<
   FetchPhotosResult & { query: string; sourceStatus?: SearchSourceStatus }
 > => {
@@ -311,6 +312,7 @@ export const fetchSemanticSearch = async ({
   // Only send `sources` when a subset is selected; absent means "all sources".
   if (searchSources) params.set("sources", searchSources.join(","));
   if (sortBy) params.set("sort", serializeSort(sortBy));
+  if (allMatches) params.set("all", "1");
 
   const filterParam = filtersToParam(buildFilters({
     ratingFilter,
@@ -335,6 +337,8 @@ export const fetchSemanticSearch = async ({
     })[];
     total: number;
     totalIsLowerBound?: boolean;
+    noGoodMatch?: boolean;
+    closestOnly?: boolean;
     query: string;
     sourceStatus?: SearchSourceStatus;
   };
@@ -365,6 +369,9 @@ export const fetchSemanticSearch = async ({
     })),
     total: payload.total,
     totalIsLowerBound: payload.totalIsLowerBound === true,
+    ...(payload.noGoodMatch
+      ? { noGoodMatch: true, closestOnly: payload.closestOnly === true }
+      : {}),
     page: 1,
     pageSize: limit,
     query: payload.query,

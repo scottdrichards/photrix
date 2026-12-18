@@ -1,7 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ScoredFile } from "./vectorSet.ts";
+import type { ScoredFile, ScoreStats } from "./vectorSet.ts";
 import type { ScoredFrameFile } from "./frameVectorSet.ts";
 import type { EmbeddingKind, IndexedKind, VectorIndexRequest } from "./vectorIndexProtocol.ts";
 
@@ -97,7 +97,7 @@ export class VectorIndex {
     query: Uint8Array,
     limit: number,
     allowed?: Array<[folder: string, fileName: string]>,
-  ): Promise<ScoredFile[]> {
+  ): Promise<{ hits: ScoredFile[]; stats: ScoreStats }> {
     return this.request({ op: "search", kind, query, limit, allowed });
   }
 
