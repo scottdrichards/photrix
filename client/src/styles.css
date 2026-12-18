@@ -22,7 +22,8 @@
   /* Foreground */
   --fg1: #242424;
   --fg2: #616161;
-  --fg3: #9e9e9e;
+  /* #707070 keeps secondary text at 4.5:1 on white (WCAG AA); #9e9e9e was 2.7:1. */
+  --fg3: #707070;
   --fg-inv: #fff;
   --text1: var(--fg1);
   --text2: #555;
@@ -184,6 +185,10 @@ button {
 .btn:hover {
   background: var(--bg1-hover);
 }
+.btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
@@ -191,7 +196,7 @@ button {
 }
 .btn-primary {
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   border-color: var(--brand);
 }
 .btn-primary:hover {
