@@ -1,0 +1,161 @@
+{
+  "steps": [
+    {
+      "name": "D0-passkey-first-login",
+      "ok": true,
+      "ms": 6311
+    },
+    {
+      "name": "D1-passkey-second-login",
+      "ok": true,
+      "ms": 5633
+    },
+    {
+      "name": "D2-grid-desktop",
+      "ok": true,
+      "ms": 5221
+    },
+    {
+      "name": "D3-search-nonsense-desktop",
+      "ok": true,
+      "ms": 95857
+    },
+    {
+      "name": "D4-search-real-desktop",
+      "ok": true,
+      "ms": 6526
+    },
+    {
+      "name": "D5-grid-phone",
+      "ok": true,
+      "ms": 4902
+    },
+    {
+      "name": "D6-filters-open-phone",
+      "ok": true,
+      "ms": 1843
+    },
+    {
+      "name": "D7-search-nonsense-phone",
+      "ok": true,
+      "ms": 6424
+    },
+    {
+      "name": "D8-search-filters-open-phone",
+      "ok": true,
+      "ms": 1886
+    }
+  ],
+  "console": [
+    {
+      "label": "passkey",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "passkey",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "passkey",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "passkey",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "passkey",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "passkey",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "passkey",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "passkey",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "passkey",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "passkey",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "desktop",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "desktop",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/diagnostics/events"
+    },
+    {
+      "label": "desktop",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "401 http://localhost:5273/api/status"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "phone",
+      "type": "http",
+      "text": "422 http://localhost:5273/api/video/negotiate?path=%2FVideos%2Fearth-from-iss-4k.mp4&bandwidthMbps=332.6832441007221&hevcSupported=false&preview=true"
+    },
+    {
+      "label": "phone",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    }
+  ]
+}
