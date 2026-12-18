@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { plural } from "../../plural";
 import type { PersonCluster } from "../../api";
 import { isSharedView } from "../../hooks/useShareFilter";
 import css from "./PeopleView.module.css";
@@ -63,7 +64,7 @@ export const ClusterCard = ({
           <FaceImage face={cluster.representative} className={css.clusterFaceImage} />
           {isSelected && <div className={css.selectedOverlay}>✓</div>}
         </div>
-        <span className={css.clusterCount}>{cluster.count} faces</span>
+        <span className={css.clusterCount}>{plural(cluster.count, "face")}</span>
       </button>
       <InlineNameEditor name={cluster.name} onSave={onRename} />
     </div>

@@ -710,3 +710,14 @@
   background: var(--bg2);
   color: var(--fg1);
 }
+
+.emptyState {
+  color: var(--fg2);
+  padding-block: var(--space-xxl);
+  text-align: center;
+}
+
+.emptyState h3 {
+  font-weight: var(--fw-semi);
+  margin: 0;
+}

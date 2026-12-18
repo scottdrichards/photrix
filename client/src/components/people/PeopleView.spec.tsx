@@ -416,9 +416,9 @@ describe("PeopleView", () => {
 
     // Cluster list is shown initially
     await waitFor(() => {
-      expect(screen.getByText("2 clusters • 3 faces")).toBeInTheDocument();
+      expect(screen.getByText("2 people • 3 faces")).toBeInTheDocument();
       expect(screen.getByText("2 faces")).toBeInTheDocument();
-      expect(screen.getByText("1 faces")).toBeInTheDocument();
+      expect(screen.getByText("1 face")).toBeInTheDocument();
     });
 
     // Click person-1 cluster to navigate into detail view
