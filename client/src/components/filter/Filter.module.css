@@ -38,7 +38,7 @@
   box-sizing: border-box;
   border-radius: var(--radius-full);
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   /* A ring in the page colour, so the bubble still reads on the toggle's own
      brand fill when the row is open. */
   box-shadow: 0 0 0 1.5px var(--bg1);
