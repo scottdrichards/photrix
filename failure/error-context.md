@@ -1,0 +1,210 @@
+# Instructions
+
+- Following Playwright test failed.
+- Explain why, be concise, respect Playwright best practices.
+- Provide a snippet of code with the fix, if possible.
+
+# Test info
+
+- Name: tour.spec.ts >> tour
+- Location: ux-shots/tour.spec.ts:107:1
+
+# Error details
+
+```
+Test timeout of 3600000ms exceeded.
+```
+
+# Page snapshot
+
+```yaml
+- generic [ref=f3e3]:
+  - banner [ref=f3e5]:
+    - generic [ref=f3e6]:
+      - heading [level=2] [ref=f3e7]:
+        - link "Photrix" [ref=f3e8] [cursor=pointer]:
+          - /url: /
+          - generic [ref=f3e9]:
+            - generic [ref=f3e10]: Photrix
+            - generic [ref=f3e14]:
+              - text: hotrix
+              - generic: hotrix
+      - generic [ref=f3e15]: A better way to view 38 photos.
+    - generic [ref=f3e16]:
+      - button "Share your whole library" [ref=f3e17] [cursor=pointer]:
+        - status [ref=f3e20]: Share
+      - button "Comments" [ref=f3e21] [cursor=pointer]
+      - button "Account" [ref=f3e25] [cursor=pointer]
+      - button "Status" [ref=f3e29] [cursor=pointer]
+    - generic [ref=f3e33]:
+      - search [ref=f3e35]:
+        - 'button "Search status: Search uses every kind of matching" [ref=f3e37] [cursor=pointer]'
+        - generic [ref=f3e40]:
+          - searchbox "Search your photos" [ref=f3e41]
+          - generic: e.g. “flowers in bloom”
+      - generic [ref=f3e44]:
+        - button "Folders filter" [ref=f3e46] [cursor=pointer]
+        - button "Media type filter" [ref=f3e50] [cursor=pointer]
+        - button "People face filter" [ref=f3e59] [cursor=pointer]
+        - button "People in image filter" [ref=f3e63] [cursor=pointer]
+        - button "Camera and lens filter" [ref=f3e67] [cursor=pointer]
+        - button "Rating filter" [ref=f3e71] [cursor=pointer]
+        - button "Date filter" [ref=f3e75] [cursor=pointer]
+        - button "Map filter" [ref=f3e79] [cursor=pointer]
+        - button "Expand to folder" [ref=f3e83] [cursor=pointer]
+  - tablist "Current view" [ref=f3e87]:
+    - generic [ref=f3e88]:
+      - tab "Thumbnails" [selected] [ref=f3e90] [cursor=pointer]
+      - tab "People" [ref=f3e91] [cursor=pointer]
+  - group "Sort results" [ref=f3e92]:
+    - generic [ref=f3e93]: Sort
+    - generic [ref=f3e94]:
+      - button "Date" [pressed] [ref=f3e95] [cursor=pointer]
+      - button "Rating" [ref=f3e101] [cursor=pointer]
+      - button "Quality" [ref=f3e105] [cursor=pointer]
+  - generic [ref=f3e109]:
+    - button "1883 Old Faithful by W H Jackson.tif" [ref=f3e110] [cursor=pointer]:
+      - img "1883 Old Faithful by W H Jackson.tif" [ref=f3e112]
+    - button "joshua-tree-milky-way.jpg" [ref=f3e113] [cursor=pointer]:
+      - img "joshua-tree-milky-way.jpg" [ref=f3e115]
+    - button "acadia-coast.png" [ref=f3e116] [cursor=pointer]:
+      - img "acadia-coast.png" [ref=f3e118]
+    - button "earth-from-iss-4k.mp4" [ref=f3e119] [cursor=pointer]:
+      - generic:
+        - generic "Duration 0:04": 0:04
+      - img "earth-from-iss-4k.mp4" [ref=f3e124]
+    - button "bald-eagle-flying.jpg" [ref=f3e125] [cursor=pointer]:
+      - img "bald-eagle-flying.jpg" [ref=f3e127]
+    - button "bison-in-snow.jpg" [ref=f3e128] [cursor=pointer]:
+      - img "bison-in-snow.jpg" [ref=f3e130]
+    - button "milky-way-timelapse.mp4" [ref=f3e131] [cursor=pointer]:
+      - generic:
+        - generic "Duration 0:04": 0:04
+      - img "milky-way-timelapse.mp4" [ref=f3e136]
+    - button "great-sand-dunes.heic" [ref=f3e137] [cursor=pointer]:
+      - img "great-sand-dunes.heic" [ref=f3e139]
+    - button "aurora-from-space.webm" [ref=f3e140] [cursor=pointer]:
+      - generic:
+        - generic "Duration 0:06": 0:06
+      - img "aurora-from-space.webm" [ref=f3e145]
+    - button "milky-way-grand-prismatic.jpg" [ref=f3e146] [cursor=pointer]:
+      - generic:
+        - generic "Rated 5 of 5": "5"
+      - img "milky-way-grand-prismatic.jpg" [ref=f3e148]
+    - button "IMG_20160706_110500.webp" [ref=f3e149] [cursor=pointer]:
+      - img "IMG_20160706_110500.webp" [ref=f3e151]
+    - button "morning-geyser.mov" [ref=f3e152] [cursor=pointer]:
+      - generic:
+        - generic "Duration 0:05": 0:05
+      - img "morning-geyser.mov" [ref=f3e157]
+    - button "old-faithful-dusk.heic" [ref=f3e158] [cursor=pointer]:
+      - generic [ref=f3e159]:
+        - img "old-faithful-dusk.heic" [ref=f3e160]
+        - img "old-faithful-dusk.heic" [ref=f3e161]
+    - button "old-faithful-eruption.mp4" [ref=f3e162] [cursor=pointer]:
+      - generic:
+        - generic "Duration 0:06": 0:06
+      - img "old-faithful-eruption.mp4" [ref=f3e167]
+    - button "20150918_231000.webp" [ref=f3e168] [cursor=pointer]:
+      - generic [ref=f3e169]:
+        - img "20150918_231000.webp" [ref=f3e170]
+        - img "20150918_231000.webp" [ref=f3e171]
+    - button "sunrise.jpg" [ref=f3e172] [cursor=pointer]:
+      - generic:
+        - generic "Rated 5 of 5": "5"
+      - generic [ref=f3e173]:
+        - img "sunrise.jpg" [ref=f3e174]
+        - img "sunrise.jpg" [ref=f3e175]
+    - button "cadillac-mountain.jpg" [ref=f3e176] [cursor=pointer]:
+      - generic [ref=f3e177]:
+        - img "cadillac-mountain.jpg" [ref=f3e178]
+        - img "cadillac-mountain.jpg" [ref=f3e179]
+    - button "kolb-studio-sunset.jpg" [ref=f3e180] [cursor=pointer]:
+      - generic [ref=f3e181]:
+        - img "kolb-studio-sunset.jpg" [ref=f3e182]
+        - img "kolb-studio-sunset.jpg" [ref=f3e183]
+    - button "vishnu-temple.avif" [ref=f3e184] [cursor=pointer]:
+      - generic [ref=f3e185]:
+        - img "vishnu-temple.avif" [ref=f3e186]
+        - img "vishnu-temple.avif" [ref=f3e187]
+    - button "bald-eagle.jpg" [ref=f3e188] [cursor=pointer]:
+      - generic:
+        - generic "Rated 4 of 5": "4"
+      - generic [ref=f3e189]:
+        - img "bald-eagle.jpg" [ref=f3e190]
+        - img "bald-eagle.jpg" [ref=f3e191]
+    - button "rainbow-pima-point.jpg" [ref=f3e192] [cursor=pointer]:
+      - generic [ref=f3e193]:
+        - img "rainbow-pima-point.jpg" [ref=f3e194]
+        - img "rainbow-pima-point.jpg" [ref=f3e195]
+    - button "old-faithful.jpg" [ref=f3e196] [cursor=pointer]:
+      - generic:
+        - generic "Rated 5 of 5": "5"
+      - generic [ref=f3e197]:
+        - img "old-faithful.jpg" [ref=f3e198]
+        - img "old-faithful.jpg" [ref=f3e199]
+    - button "1910 together.jpg" [ref=f3e200] [cursor=pointer]:
+      - generic [ref=f3e201]:
+        - img "1910 together.jpg" [ref=f3e202]
+        - img "1910 together.jpg" [ref=f3e203]
+    - button "1909 Governors Island flight.jpg" [ref=f3e204] [cursor=pointer]:
+      - generic [ref=f3e205]:
+        - img "1909 Governors Island flight.jpg" [ref=f3e206]
+        - img "1909 Governors Island flight.jpg" [ref=f3e207]
+    - button "1909 Orville and Wilbur.jpg" [ref=f3e208] [cursor=pointer]:
+      - generic [ref=f3e209]:
+        - img "1909 Orville and Wilbur.jpg" [ref=f3e210]
+        - img "1909 Orville and Wilbur.jpg" [ref=f3e211]
+    - button "1909 Stormfield.jpg" [ref=f3e212] [cursor=pointer]:
+      - generic [ref=f3e213]:
+        - img "1909 Stormfield.jpg" [ref=f3e214]
+        - img "1909 Stormfield.jpg" [ref=f3e215]
+    - button "1907 Bradley portrait.jpg" [ref=f3e216] [cursor=pointer]:
+      - generic [ref=f3e217]:
+        - img "1907 Bradley portrait.jpg" [ref=f3e218]
+        - img "1907 Bradley portrait.jpg" [ref=f3e219]
+    - button "1905 Orville.jpg" [ref=f3e220] [cursor=pointer]:
+      - generic [ref=f3e221]:
+        - img "1905 Orville.jpg" [ref=f3e222]
+        - img "1905 Orville.jpg" [ref=f3e223]
+    - button "1905 Wilbur.jpg" [ref=f3e224] [cursor=pointer]:
+      - generic [ref=f3e225]:
+        - img "1905 Wilbur.jpg" [ref=f3e226]
+        - img "1905 Wilbur.jpg" [ref=f3e227]
+    - button "1904 Flyer II.jpg" [ref=f3e228] [cursor=pointer]:
+      - generic [ref=f3e229]:
+        - img "1904 Flyer II.jpg" [ref=f3e230]
+        - img "1904 Flyer II.jpg" [ref=f3e231]
+    - button "1903-12-17 first flight.jpg" [ref=f3e232] [cursor=pointer]:
+      - generic [ref=f3e233]:
+        - img "1903-12-17 first flight.jpg" [ref=f3e234]
+        - img "1903-12-17 first flight.jpg" [ref=f3e235]
+    - button "1896 portrait.jpg" [ref=f3e236] [cursor=pointer]:
+      - generic [ref=f3e237]:
+        - img "1896 portrait.jpg" [ref=f3e238]
+        - img "1896 portrait.jpg" [ref=f3e239]
+    - button "1895 Sarony portrait.jpg" [ref=f3e240] [cursor=pointer]:
+      - generic [ref=f3e241]:
+        - img "1895 Sarony portrait.jpg" [ref=f3e242]
+        - img "1895 Sarony portrait.jpg" [ref=f3e243]
+    - button "1895 Sarony portrait.jpg" [ref=f3e244] [cursor=pointer]:
+      - generic [ref=f3e245]:
+        - img "1895 Sarony portrait.jpg" [ref=f3e246]
+        - img "1895 Sarony portrait.jpg" [ref=f3e247]
+    - button "1894 Twain in Tesla's lab.jpg" [ref=f3e248] [cursor=pointer]:
+      - generic [ref=f3e249]:
+        - img "1894 Twain in Tesla's lab.jpg" [ref=f3e250]
+        - img "1894 Twain in Tesla's lab.jpg" [ref=f3e251]
+    - button "1890 portrait.jpg" [ref=f3e252] [cursor=pointer]:
+      - generic [ref=f3e253]:
+        - img "1890 portrait.jpg" [ref=f3e254]
+        - img "1890 portrait.jpg" [ref=f3e255]
+    - button "1871 portrait.jpg" [ref=f3e256] [cursor=pointer]:
+      - generic [ref=f3e257]:
+        - img "1871 portrait.jpg" [ref=f3e258]
+        - img "1871 portrait.jpg" [ref=f3e259]
+    - button "1867 Constantinople.jpg" [ref=f3e260] [cursor=pointer]:
+      - generic [ref=f3e261]:
+        - img "1867 Constantinople.jpg" [ref=f3e262]
+        - img "1867 Constantinople.jpg" [ref=f3e263]
+```
