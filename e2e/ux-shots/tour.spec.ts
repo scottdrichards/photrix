@@ -15,6 +15,8 @@ const consoleLog = report.console as unknown[];
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
+const saveReport = () => writeFile(`${OUT}/report.json`, JSON.stringify(report, null, 2)).catch(() => undefined);
+
 const shot = async (page: Page, name: string, fullPage = false) => {
   await mkdir(OUT, { recursive: true });
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage });
@@ -27,8 +29,10 @@ const step = async (page: Page, name: string, fn: () => Promise<void>, fullPage 
     await page.waitForTimeout(500);
     await shot(page, name, fullPage);
     steps.push({ name, ok: true, ms: Date.now() - started });
+    await saveReport();
   } catch (error) {
     steps.push({ name, ok: false, error: String(error).slice(0, 600) });
+    await saveReport();
     await shot(page, `${name}--FAILED`).catch(() => undefined);
   }
 };
@@ -94,7 +98,9 @@ const closeViewer = async (page: Page) => {
 };
 
 const filterBar = async (page: Page) => {
+  // The toggle only shows on narrow screens; on desktop the bar is always open.
   const toggle = page.getByRole("button", { name: /^Filters/ });
+  if (!(await toggle.isVisible())) return;
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
 };
 
@@ -105,7 +111,7 @@ const openPanel = async (page: Page, label: string) => {
 };
 
 test("tour", async ({ browser }) => {
-  test.setTimeout(60 * 60_000);
+  test.setTimeout(80 * 60_000);
   await mkdir(OUT, { recursive: true });
 
   // --- Sign-in screens, before anything is indexed.
@@ -149,7 +155,7 @@ test("tour", async ({ browser }) => {
     await expect(auth.page.getByText("No clustered faces for the current filter.")).toHaveCount(0, { timeout: 8_000 });
     await expect(auth.page.locator("img").nth(3)).toBeVisible({ timeout: 8_000 });
   })
-    .toPass({ timeout: 20 * 60_000, intervals: [30_000] })
+    .toPass({ timeout: 12 * 60_000, intervals: [30_000] })
     .catch(() => (report.peopleTimedOut = true));
   report.peopleReadyMs = Date.now() - waitStarted;
   await auth.page.waitForTimeout(30_000);
@@ -345,7 +351,7 @@ test("tour", async ({ browser }) => {
     await step(page, "72-people-3d-desktop", async () => {
       await page.goBack();
       await page.waitForTimeout(1_500);
-      await page.getByRole("button", { name: "Show 3D face embedding visualization" }).click();
+      await page.getByRole("button", { name: /3D face embedding|Face map/ }).click();
       await page.waitForTimeout(4_000);
     });
     await context.close();

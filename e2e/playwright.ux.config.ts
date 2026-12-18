@@ -13,7 +13,9 @@ export default defineConfig({
   globalSetup: undefined,
   fullyParallel: false,
   workers: 1,
-  timeout: 3_600_000,
+  timeout: 5_400_000,
+  expect: { timeout: 15_000 },
+  use: { ...base.use, actionTimeout: 15_000, navigationTimeout: 60_000 },
   reporter: [["list"]],
   projects: [{ name: "chromium" }],
   webServer: [
