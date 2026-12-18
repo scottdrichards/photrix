@@ -56,6 +56,23 @@ export const MODERN_CAMERA_FORMATS_BACKFILL_VERSION = 9;
 // See requeueLibheifHeif.
 export const LIBHEIF_HEIF_BACKFILL_VERSION = 10;
 
+// PRAGMA user_version marking that files whose stored text still held XML
+// escapes ("Verkamp&#x27;s", "Salt &amp; Pepper") were re-queued for EXIF once
+// the reader learned to decode them (#286). See requeueEscapedText.
+export const ESCAPED_TEXT_BACKFILL_VERSION = 11;
+
+// The text columns the EXIF reader now decodes, and the escapes it undoes:
+// the five named XML entities and numeric character references.
+const DECODED_TEXT_COLUMNS = ["description", "personInImage", "tags", "software", "lens"];
+const XML_ESCAPE_PATTERNS = [
+  "%&amp;%",
+  "%&lt;%",
+  "%&gt;%",
+  "%&quot;%",
+  "%&apos;%",
+  "%&#%",
+];
+
 /**
  * One-time re-queues of already-processed files for EXIF re-scan, each gated by
  * PRAGMA user_version. They only clear `exifProcessedAt`; nothing is re-read
@@ -283,5 +300,34 @@ export class ExifBackfills {
     await this.db.exec(`PRAGMA user_version = ${LIBHEIF_HEIF_BACKFILL_VERSION}`);
     this.invalidateStatusCounts();
     log.info({ requeued: result?.changes ?? 0 }, "Re-queued HEIF files for EXIF re-scan");
+  }
+
+  /**
+   * One-time re-queue of files whose captions, names, keywords, software or
+   * lens text was stored with XML escapes still in it, from before the EXIF
+   * reader decoded them. The re-read stores the decoded text. Files with in-app
+   * metadata edits are left alone, since a re-read would overwrite the edits.
+   */
+  async requeueEscapedText(): Promise<void> {
+    const versionRow = await this.db.get<{ user_version: number }>("PRAGMA user_version");
+    if ((versionRow?.user_version ?? 0) >= ESCAPED_TEXT_BACKFILL_VERSION) return;
+
+    const matches = DECODED_TEXT_COLUMNS.flatMap((column) =>
+      XML_ESCAPE_PATTERNS.map(() => `${column} LIKE ?`),
+    );
+    const result = await this.db.run(
+      `UPDATE files SET exifProcessedAt = NULL
+       WHERE exifProcessedAt IS NOT NULL
+         AND userMetadataDirtyAt IS NULL
+         AND (${matches.join(" OR ")})`,
+      ...DECODED_TEXT_COLUMNS.flatMap(() => XML_ESCAPE_PATTERNS),
+    );
+
+    await this.db.exec(`PRAGMA user_version = ${ESCAPED_TEXT_BACKFILL_VERSION}`);
+    this.invalidateStatusCounts();
+    log.info(
+      { requeued: result?.changes ?? 0 },
+      "Re-queued files with escaped captions, names or keywords for EXIF re-scan",
+    );
   }
 }
