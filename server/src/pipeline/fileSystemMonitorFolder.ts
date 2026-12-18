@@ -53,6 +53,9 @@ export const fileSystemMonitorFolder = (
   const pendingDeletes = new Map<string, PendingEntry>();
   const pendingCreates = new Map<string, PendingEntry>();
   const pendingResyncs = new Map<string, ReturnType<typeof setTimeout>>();
+  // Unindexed paths last seen at 0 bytes, waiting for one more look.
+  const pendingEmptyChecks = new Map<string, ReturnType<typeof setTimeout>>();
+  let stopped = false;
 
   const toRelative = (filename: string) =>
     stripLeadingSlash(
@@ -117,6 +120,23 @@ export const fileSystemMonitorFolder = (
     );
   };
 
+  const scheduleEmptyCheck = (relativePath: string) => {
+    if (pendingEmptyChecks.has(relativePath)) return;
+    pendingEmptyChecks.set(
+      relativePath,
+      setTimeout(() => {
+        pendingEmptyChecks.delete(relativePath);
+        void (async () => {
+          const stats = await attempt(lstat(path.join(rootPath, relativePath)));
+          if (stopped) return;
+          if (stats.ok && stats.value.isFile() && Number(stats.value.size) > 0) {
+            await handleFileCreate(relativePath, stats.value);
+          }
+        })();
+      }, MOVE_WINDOW_MS),
+    );
+  };
+
   const handleFileCreate = async (
     relativePath: string,
     stats: Awaited<ReturnType<typeof lstat>>,
@@ -125,11 +145,21 @@ export const fileSystemMonitorFolder = (
       // An in-place rewrite briefly truncates the file to 0 bytes, so a size-0
       // event is not proof the file is gone. If it's already indexed, treat it
       // as a change and let the debounced resync settle on the final content
-      // (the info pass prunes files that really are empty). Only an unindexed
-      // 0-byte path is nothing to track.
-      if (await db.files.getFileRecord(relativePath)) scheduleResync(relativePath);
+      // (the info pass prunes files that really are empty).
+      if (await db.files.getFileRecord(relativePath)) {
+        scheduleResync(relativePath);
+        return;
+      }
+      // A brand-new file is created empty and written a moment later, and the
+      // create event often lands in between. The write's own event usually
+      // follows, but the watcher can fold it into the create and send nothing
+      // more, which left the file unindexed until the next full scan. Look
+      // once more after the move window; a file still empty then is dropped.
+      scheduleEmptyCheck(relativePath);
       return;
     }
+    clearTimeout(pendingEmptyChecks.get(relativePath));
+    pendingEmptyChecks.delete(relativePath);
 
     const sizeInBytes = Number(stats.size);
     const modifiedMs = toModifiedMs(Number(stats.mtimeMs));
@@ -252,6 +282,7 @@ export const fileSystemMonitorFolder = (
   });
 
   return () => {
+    stopped = true;
     watcher.close();
     for (const { timer } of pendingDeletes.values()) clearTimeout(timer);
     pendingDeletes.clear();
@@ -259,5 +290,7 @@ export const fileSystemMonitorFolder = (
     pendingCreates.clear();
     for (const timer of pendingResyncs.values()) clearTimeout(timer);
     pendingResyncs.clear();
+    for (const timer of pendingEmptyChecks.values()) clearTimeout(timer);
+    pendingEmptyChecks.clear();
   };
 };
