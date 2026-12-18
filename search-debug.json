@@ -1,0 +1,412 @@
+{
+  "zzqxv purple elephant": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 34,
+        "embedMs": 33,
+        "scanMs": 1,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      }
+    }
+  },
+  "zzqxv": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 32,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      }
+    }
+  },
+  "spreadsheet invoice": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 31,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      }
+    }
+  },
+  "bird flying": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 32,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      }
+    }
+  },
+  "aurora": {
+    "status": 200,
+    "total": 1,
+    "items": 1,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 31,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 4,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 5,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 5,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 5,
+        "returned": 1
+      }
+    }
+  },
+  "night sky": {
+    "status": 200,
+    "total": 5,
+    "items": 5,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 31,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 2
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 1
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 4
+      }
+    }
+  },
+  "earth from space": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 30,
+        "embedMs": 30,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      }
+    }
+  },
+  "mountains": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 42,
+        "embedMs": 42,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 1,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 2,
+        "returned": 0
+      }
+    }
+  },
+  "sunset": {
+    "status": 200,
+    "total": 2,
+    "items": 2,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 32,
+        "embedMs": 32,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 3,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 2
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 4,
+        "returned": 2
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 3,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 4,
+        "returned": 1
+      }
+    }
+  },
+  "elephant": {
+    "status": 200,
+    "total": 0,
+    "items": 0,
+    "diagnostics": {
+      "clip": {
+        "status": "fulfilled",
+        "ms": 31,
+        "embedMs": 31,
+        "scanMs": 0,
+        "floor": 0.18,
+        "returned": 0,
+        "kept": 0
+      },
+      "clap": {
+        "status": "rejected",
+        "ms": 0,
+        "reason": "CLAP worker disabled via PHOTRIX_DISABLE_AUDIO=1"
+      },
+      "metadata": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "caption": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "transcript": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      },
+      "path": {
+        "status": "fulfilled",
+        "ms": 1,
+        "returned": 0
+      }
+    }
+  }
+}
