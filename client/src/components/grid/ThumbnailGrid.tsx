@@ -17,7 +17,7 @@ import { useMomentStacks } from "./useMomentStacks";
 import { IDLE_SEARCH_ACTIVITY, publishSearchActivity } from "../search/searchActivity";
 import { SelectionActionBar } from "./SelectionActionBar";
 import { SortControl } from "./SortControl";
-import { SortDockPortal } from "./SortDockPortal";
+import { SortDockPortal } from "../../SortDockPortal";
 import { SearchModelLoading } from "../search/SearchModelLoading";
 import { TopRailPortal } from "../TopRailPortal";
 import { ViewToggle } from "../ViewToggle";

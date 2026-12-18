@@ -21,6 +21,7 @@ import { SuggestionFilterField } from "./SuggestionFilterField";
 import { FaceFilterPanel } from "./FaceFilterPanel";
 import { activeFilters, countActiveFilters } from "./activeFilters";
 import { FilterPanelSlot } from "./FilterPanelSlot";
+import { useSortSheetSlot } from "../../SortDockPortal";
 import { FolderFilterPanel, useFolderList } from "./FolderFilterPanel";
 import { RatingFilterPanel } from "./RatingFilterPanel";
 import { useFilterScope } from "./useFilterScope";
@@ -60,6 +61,7 @@ export const Filter = () => {
   // instead; on a wide window .filterCollapseToggle is hidden via CSS and
   // this is simply always true, so nothing changes for desktop.
   const [isBarOpen, setIsBarOpen] = useState(false);
+  const setSortSheetSlot = useSortSheetSlot();
   const { activePanel, panelStyle, toggle } = useFloatingPanel<FilterPanel>(
     filterBarRef,
     panelWidth,
@@ -296,6 +298,11 @@ export const Filter = () => {
           isActive={isExpandToFolderActive}
           onClick={() => setFilter({ expandToFolder: !isExpandToFolderActive })}
         />
+
+        {/* On phones the grid's sort control lives here rather than floating
+            over the photos (see SortDockPortal). Empty, and hidden, anywhere
+            the grid isn't showing one. */}
+        <div ref={setSortSheetSlot} className={css.sortSheetSlot} />
       </div>
     </div>
   );

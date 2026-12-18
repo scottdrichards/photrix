@@ -14,7 +14,7 @@ import { StatusModal } from "./components/status/StatusModal";
 import { SuggestionModal } from "./components/feedback/SuggestionModal";
 import { ThumbnailGrid } from "./components/grid/ThumbnailGrid";
 import { TopRailPortalProvider } from "./components/TopRailPortal";
-import { SortDockProvider } from "./components/grid/SortDockPortal";
+import { SortDockProvider } from "./SortDockPortal";
 import { FilterProvider, useFilter } from "./components/filter/FilterContext";
 import { SelectionProvider, useSelectionContext } from "./components/selection/SelectionContext";
 import { usePageTitle } from "./hooks/usePageTitle";
