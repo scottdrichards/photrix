@@ -19,6 +19,7 @@ import { mimeTypeForFilename } from "../../fileHandling/mimeTypes.ts";
 import { writeJson } from "../../common/writeJson.ts";
 import path from "path";
 import { resolveLibraryPath } from "../../common/resolveLibraryPath.ts";
+import { shareCoversFile } from "../shareCoversFile.ts";
 import { recordServerDiagnosticEvent } from "../../observability/diagnosticsStore.ts";
 import type { TaskOrchestrator } from "../../taskOrchestrator/taskOrchestrator.ts";
 import { getLogger } from "../../observability/logger.ts";
@@ -400,11 +401,7 @@ export const videoNegotiationRequestHandler = async (
   }
 
   if (shareFilter) {
-    const allowed = await database.fileQueries.fileMatchesFilter(
-      resolved.relativePath,
-      shareFilter,
-    );
-    if (!allowed) {
+    if (!(await shareCoversFile(database, resolved, shareFilter))) {
       return writeJson(res, 403, { error: "Access denied" });
     }
   }

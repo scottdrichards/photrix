@@ -6,7 +6,15 @@ export type LibraryPath = {
   absolutePath: string;
   /** The same file relative to the library, with `/` separators: the form the index stores. */
   relativePath: string;
+  /**
+   * The library-relative path of the file actually read, once symlinks are
+   * followed. The same as `relativePath` unless a link is involved.
+   */
+  realRelativePath: string;
 };
+
+const toRelativePath = (root: string, target: string): string =>
+  path.relative(root, target).split(path.sep).join("/");
 
 const isInside = (root: string, target: string): boolean => {
   const relative = path.relative(root, target);
@@ -28,8 +36,8 @@ const isInside = (root: string, target: string): boolean => {
  * `..`, like `..notes.jpg`, is an ordinary file. A path that doesn't exist
  * passes on the first check alone, so the caller can answer 404.
  *
- * Use `relativePath` for share checks and index lookups, so they see the
- * same file that is read.
+ * Use `relativePath` for index lookups. A share check needs both relative
+ * paths (`shareCoversFile`): a link can lead to a file the share leaves out.
  */
 export const resolveLibraryPath = async (
   storageRoot: string,
@@ -47,10 +55,14 @@ export const resolveLibraryPath = async (
     if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
     realTarget = "";
   }
-  if (realTarget && !isInside(await realpath(root), realTarget)) return null;
+  const relativePath = toRelativePath(root, absolutePath);
+  if (!realTarget) return { absolutePath, relativePath, realRelativePath: relativePath };
 
+  const realRoot = await realpath(root);
+  if (!isInside(realRoot, realTarget)) return null;
   return {
     absolutePath,
-    relativePath: path.relative(root, absolutePath).split(path.sep).join("/"),
+    relativePath,
+    realRelativePath: toRelativePath(realRoot, realTarget),
   };
 };
