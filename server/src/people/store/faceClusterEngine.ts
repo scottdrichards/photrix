@@ -99,6 +99,18 @@ const MANUALLY_EXCLUDED_CLUSTER_ID = -2;
  */
 const FACE_ANCHOR_MIN_CONFIRMED = 3;
 
+/** Clusters read per message when loading: about 2 MB of centroids. */
+const LOAD_PAGE_SIZE = 1000;
+
+type ClusterRow = {
+  id: number;
+  centroid: Buffer;
+  weight: number;
+  similarityRefreshedWeight: number | null;
+  radius: number | null;
+  anchorCentroid: Buffer | null;
+  anchorCount: number | null;
+};
 
 /** Clusters rescored per refresh pass. */
 const MAX_CLUSTERS_PER_REFRESH_PASS = 8;
@@ -162,25 +174,11 @@ export class FaceClusterEngine {
   }
 
   private async load(): Promise<void> {
-    const rows = await this.db.all<{
-      id: number;
-      centroid: Buffer;
-      weight: number;
-      threshold: number;
-      similarityRefreshedWeight: number | null;
-      radius: number | null;
-      anchorCentroid: Buffer | null;
-      anchorCount: number | null;
-    }>(
-      `SELECT id, centroid, weight, threshold, similarityRefreshedWeight,
-              radius, anchorCentroid, anchorCount
-       FROM faceClusters`,
+    const stale = await this.db.get(
+      "SELECT 1 FROM faceClusters WHERE threshold IS NOT ? LIMIT 1",
+      FACE_CLUSTER_SIMILARITY_THRESHOLD,
     );
-
-    const staleThreshold = rows.some(
-      (row) => row.threshold !== FACE_CLUSTER_SIMILARITY_THRESHOLD,
-    );
-    if (staleThreshold) {
+    if (stale) {
       log.warn(
         { threshold: FACE_CLUSTER_SIMILARITY_THRESHOLD },
         "Face cluster threshold changed — resetting persisted assignments for re-clustering",
@@ -195,24 +193,44 @@ export class FaceClusterEngine {
       return;
     }
 
-    for (const row of rows) {
-      const mean = toAlignedFloat32(row.centroid);
-      const cluster = {
-        id: row.id,
-        mean,
-        magnitude: magnitudeOf(mean),
-        weight: row.weight,
-        refreshedWeight: row.similarityRefreshedWeight ?? 0,
-        radius: row.radius,
-        anchor: row.anchorCentroid ? toAlignedFloat32(row.anchorCentroid) : null,
-        anchorCount: row.anchorCount ?? 0,
-      };
-      this.clusters.push(cluster);
-      this.clustersById.set(row.id, cluster);
-      this.nextClusterId = Math.max(this.nextClusterId, row.id + 1);
+    // A page at a time: a large library has over 100 MB of centroids, and
+    // receiving them in one message blocked every request for seconds.
+    let lastId = Number.MIN_SAFE_INTEGER;
+    while (true) {
+      const rows = await this.readClusterPage(lastId);
+      for (const row of rows) this.addLoadedCluster(row);
+      if (rows.length < LOAD_PAGE_SIZE) break;
+      lastId = rows[rows.length - 1].id;
     }
     this.clusters.sort((a, b) => b.weight - a.weight);
     log.info({ clusters: this.clusters.length }, "Face cluster centroids loaded");
+  }
+
+  private readClusterPage(afterId: number): Promise<ClusterRow[]> {
+    return this.db.all<ClusterRow>(
+      `SELECT id, centroid, weight, similarityRefreshedWeight,
+              radius, anchorCentroid, anchorCount
+       FROM faceClusters WHERE id > ? ORDER BY id LIMIT ?`,
+      afterId,
+      LOAD_PAGE_SIZE,
+    );
+  }
+
+  private addLoadedCluster(row: ClusterRow): void {
+    const mean = toAlignedFloat32(row.centroid);
+    const cluster = {
+      id: row.id,
+      mean,
+      magnitude: magnitudeOf(mean),
+      weight: row.weight,
+      refreshedWeight: row.similarityRefreshedWeight ?? 0,
+      radius: row.radius,
+      anchor: row.anchorCentroid ? toAlignedFloat32(row.anchorCentroid) : null,
+      anchorCount: row.anchorCount ?? 0,
+    };
+    this.clusters.push(cluster);
+    this.clustersById.set(row.id, cluster);
+    this.nextClusterId = Math.max(this.nextClusterId, row.id + 1);
   }
 
   /**

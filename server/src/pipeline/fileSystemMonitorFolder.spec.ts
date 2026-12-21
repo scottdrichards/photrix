@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { mkdtempSync, rmSync } from "node:fs";
-import { promises as fs, statSync } from "node:fs";
+import {
+  mkdtempSync,
+  promises as fs,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { attemptSync } from "../common/result.ts";
 import os from "node:os";
 import path from "node:path";
 import type { FileRecord } from "../indexDatabase/fileRecord.type.ts";
@@ -19,6 +26,13 @@ const waitFor = async (
     await new Promise((r) => setTimeout(r, intervalMs));
   }
 };
+
+/** Every inotify watch this process holds, its worker threads' included. */
+const inotifyWatches = (): number =>
+  readdirSync("/proc/self/fdinfo")
+    .map((fd) => attemptSync(() => readFileSync(`/proc/self/fdinfo/${fd}`, "utf8")))
+    .flatMap((info) => (info.ok ? info.value.split("\n") : []))
+    .filter((line) => line.startsWith("inotify")).length;
 
 type Call = { method: string; args: unknown[] };
 
@@ -75,6 +89,7 @@ const createFakeDb = (storagePath: string) => {
         record("markFileForResync", relativePath);
         return Promise.resolve(records.has(relativePath));
       },
+      getIndexedPaths: () => Promise.resolve([...records.keys()]),
     },
   } as unknown as IndexDatabase;
 
@@ -89,20 +104,25 @@ describe("fileSystemMonitorFolder", () => {
     for (const cleanup of cleanups.splice(0)) cleanup();
   });
 
-  const startMonitor = (options: Parameters<typeof fileSystemMonitorFolder>[1] = {}) => {
+  const startMonitor = async (
+    options: Parameters<typeof fileSystemMonitorFolder>[1] = {},
+    prepare: (root: string) => Promise<unknown> = () => Promise.resolve(),
+  ) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "photrix-monitor-"));
+    await prepare(root);
     const fake = createFakeDb(root);
-    const stop = fileSystemMonitorFolder(fake.db, options);
+    const { ready, stop } = fileSystemMonitorFolder(fake.db, options);
     cleanups.push(() => {
       stop();
       rmSync(root, { recursive: true, force: true });
     });
+    await ready;
     return { root, ...fake };
   };
 
   it("registers a newly created file and wakes the pipeline", async () => {
     let changes = 0;
-    const { root, callsTo } = startMonitor({ onChange: () => changes++ });
+    const { root, callsTo } = await startMonitor({ onChange: () => changes++ });
 
     await fs.writeFile(path.join(root, "new.txt"), "hello");
 
@@ -113,7 +133,7 @@ describe("fileSystemMonitorFolder", () => {
 
   it("re-syncs an indexed file when its content changes", async () => {
     let changes = 0;
-    const monitor = startMonitor({ onChange: () => changes++, changeSettleMs: 50 });
+    const monitor = await startMonitor({ onChange: () => changes++, changeSettleMs: 50 });
     const filePath = path.join(monitor.root, "photo.txt");
 
     // Create and index the file, then let the initial create event settle.
@@ -130,7 +150,7 @@ describe("fileSystemMonitorFolder", () => {
   });
 
   it("tracks a rename as a move rather than delete + add", async () => {
-    const monitor = startMonitor();
+    const monitor = await startMonitor();
     const oldPath = path.join(monitor.root, "before.txt");
 
     await fs.writeFile(oldPath, "content");
@@ -147,7 +167,7 @@ describe("fileSystemMonitorFolder", () => {
   });
 
   it("removes a file that is deleted from disk", async () => {
-    const monitor = startMonitor();
+    const monitor = await startMonitor();
     const filePath = path.join(monitor.root, "gone.txt");
 
     await fs.writeFile(filePath, "temp");
@@ -161,4 +181,83 @@ describe("fileSystemMonitorFolder", () => {
     await waitFor(() => monitor.callsTo("removeFile").length > 0, { timeoutMs: 5000 });
     expect(monitor.callsTo("removeFile")[0].args[0]).toBe("gone.txt");
   });
+
+  it("watches folders that appear after the start, however deep", async () => {
+    const { root, callsTo } = await startMonitor();
+    await fs.mkdir(path.join(root, "2026", "trip"), { recursive: true });
+    await new Promise((r) => setTimeout(r, 300));
+
+    await fs.writeFile(path.join(root, "2026", "trip", "late.txt"), "hello");
+
+    await waitFor(() => callsTo("addPaths").length > 0);
+    expect(callsTo("addPaths")[0].args[0]).toEqual([
+      path.join("2026", "trip", "late.txt"),
+    ]);
+  });
+
+  it("follows a renamed folder under its new name only", async () => {
+    const { root, callsTo, calls } = await startMonitor({}, (dir) =>
+      fs.mkdir(path.join(dir, "old", "inner"), { recursive: true }),
+    );
+    await fs.rename(path.join(root, "old"), path.join(root, "new"));
+    await waitFor(() => callsTo("removeFolder").length > 0);
+    expect(callsTo("removeFolder")[0].args[0]).toBe("old");
+    calls.length = 0;
+
+    await fs.writeFile(path.join(root, "new", "inner", "photo.txt"), "hello");
+
+    await waitFor(() => callsTo("addPaths").length > 0);
+    await new Promise((r) => setTimeout(r, 200));
+    const touched = calls.flatMap(({ args }) => args.flat());
+    expect(touched).toContain(path.join("new", "inner", "photo.txt"));
+    expect(touched).not.toContain(path.join("old", "inner", "photo.txt"));
+  });
+
+  it("watches a folder that was deleted and made again", async () => {
+    const { root, callsTo } = await startMonitor({}, (dir) =>
+      fs.mkdir(path.join(dir, "album")),
+    );
+    await fs.rm(path.join(root, "album"), { recursive: true });
+    await fs.mkdir(path.join(root, "album"));
+    await new Promise((r) => setTimeout(r, 300));
+
+    await fs.writeFile(path.join(root, "album", "photo.txt"), "hello");
+
+    await waitFor(() => callsTo("addPaths").length > 0);
+    expect(callsTo("addPaths")[0].args[0]).toEqual([path.join("album", "photo.txt")]);
+  });
+
+  it("starts without the media root, then scans and watches it once it is there", async () => {
+    let changes = 0;
+    const { root, callsTo } = await startMonitor(
+      { onChange: () => changes++, retryMs: 100 },
+      (dir) => fs.rm(dir, { recursive: true }),
+    );
+    // `ready` settled although nothing could be watched.
+    expect(changes).toBe(0);
+
+    // Filled before it appears at the watched path, as a mounted share is.
+    const share = `${root}-share`;
+    await fs.mkdir(share);
+    await fs.writeFile(path.join(share, "found.txt"), "hello");
+    await fs.rename(share, root);
+
+    await waitFor(() => callsTo("addPaths").length > 0, { timeoutMs: 15_000 });
+    expect(callsTo("addPaths")[0].args[0]).toEqual(["found.txt"]);
+    await waitFor(() => changes > 0);
+  });
+
+  (process.platform === "linux" ? it : it.skip)(
+    "puts its watches on folders, not on every file",
+    async () => {
+      const before = inotifyWatches();
+      await startMonitor({}, async (dir) => {
+        await fs.mkdir(path.join(dir, "album"));
+        for (let i = 0; i < 50; i++) {
+          await fs.writeFile(path.join(dir, "album", `${i}.txt`), "x");
+        }
+      });
+      expect(inotifyWatches() - before).toBe(2);
+    },
+  );
 });

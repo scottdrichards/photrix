@@ -353,7 +353,8 @@ describe("walkFiles", () => {
       writeFileSync(file, "content");
     });
 
-    const found = new Set(walkFiles(root));
+    const found = new Set<string>();
+    for await (const file of walkFiles(root)) found.add(file);
     expect(found).toEqual(new Set(files));
 
     await rm(root, { recursive: true, force: true });
