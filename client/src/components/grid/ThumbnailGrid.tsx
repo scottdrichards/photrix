@@ -19,6 +19,7 @@ import { SelectionActionBar } from "./SelectionActionBar";
 import { SortControl } from "./SortControl";
 import { SortDockPortal } from "../../SortDockPortal";
 import { SearchModelLoading } from "../search/SearchModelLoading";
+import { NoGoodMatchNotice } from "./NoGoodMatchNotice";
 import { TopRailPortal } from "../TopRailPortal";
 import { ViewToggle } from "../ViewToggle";
 import { photoViewTransitionName } from "../viewTransition";
@@ -68,8 +69,13 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
     items: PhotoItem[];
     total: number;
     totalIsLowerBound?: boolean;
+    noGoodMatch?: boolean;
+    closestOnly?: boolean;
     filterUsed: typeof filter;
   } | null>(null);
+  // A search with no good match comes back as its closest few; this asks for
+  // every result instead. Reset with each new search.
+  const [allMatches, setAllMatches] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // Per-source outcome of the current search (which modalities answered, which
@@ -109,6 +115,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   if (lastFilterRef.current !== filter) {
     lastFilterRef.current = filter;
     if (page !== 1) setPage(1);
+    if (allMatches) setAllMatches(false);
   }
 
   useEffect(() => {
@@ -127,6 +134,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           limit: SEARCH_PAGE_SIZE,
           offset: (page - 1) * SEARCH_PAGE_SIZE,
           signal: abortController.signal,
+          allMatches,
           ...filterOptions,
         })
       : fetchPhotos({
@@ -189,7 +197,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
     return () => {
       abortController.abort(abortOnDisposed);
     };
-  }, [filter, page, retryNonce]);
+  }, [filter, page, retryNonce, allMatches]);
 
   useEffect(() => {
     setItems(data?.items ?? []);
@@ -338,6 +346,17 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
             </button>
           )}
         </div>
+      ) : null}
+      {data?.noGoodMatch && filter.semanticQuery && data.items.length > 0 ? (
+        <NoGoodMatchNotice
+          query={filter.semanticQuery}
+          shown={data.items.length}
+          closestOnly={data.closestOnly === true}
+          onShowAll={() => {
+            setPage(1);
+            setAllMatches(true);
+          }}
+        />
       ) : null}
       <div
         data-testid="thumbnail-grid"
