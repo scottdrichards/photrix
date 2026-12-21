@@ -25,7 +25,7 @@ import {
   segmentUrlBase,
   variantUrlBase,
 } from "./hlsPlaylistRewrite.ts";
-import { parseSegmentIndex, segmentFileName } from "./hlsSegmentNames.ts";
+import { isVariantName, parseSegmentIndex, segmentFileName } from "./hlsSegmentNames.ts";
 import { waitForHlsFile } from "./hlsSegmentWatcher.ts";
 import {
   keepVariantAlive,
@@ -81,7 +81,7 @@ export type HlsResponse =
       /** The encoder's recent pace in x realtime, when this request waited on it. */
       encodeSpeed: number | null;
     }
-  | { kind: "unavailable"; status: 404 | 422; error: string; message?: string };
+  | { kind: "unavailable"; status: 400 | 404 | 422; error: string; message?: string };
 
 const SEGMENT_WAIT_MS = 60_000;
 const SEGMENT_RECHECK_MS = 4_000;
@@ -97,7 +97,7 @@ const waitForSegment = async (opts: {
   segmentPath: string;
   onClientGone: HlsRequest["onClientGone"];
   endWait: () => void;
-  recheck?: () => void;
+  recheck: () => void;
 }): Promise<boolean> => {
   const { hlsDir, segmentPath, onClientGone, endWait, recheck } = opts;
   let clientGone = false;
@@ -115,7 +115,7 @@ const waitForSegment = async (opts: {
         return true;
       }
       if (!existsSync(hlsDir) || clientGone) return false;
-      recheck?.();
+      recheck();
     }
     return false;
   } finally {
@@ -146,20 +146,20 @@ const encodeTarget = (session: Session, variantHeight: number): EncodeTarget => 
 const serveSegment = async (
   session: Session,
   variant: string,
-  segment: string,
+  segmentIndex: number,
 ): Promise<HlsResponse> => {
   const { request, hlsDir } = session;
+  const segment = segmentFileName(segmentIndex);
   const { subPath, taskOrchestrator } = request;
   const variantHeight = clampToSupportedHeight(parseInt(variant, 10), session.sourceSize);
   const target = encodeTarget(session, variantHeight);
   const segmentPath = getVariantSegmentPath(hlsDir, variantHeight, segment);
-  const segmentIndex = parseSegmentIndex(segment);
-  touchVariant(hlsDir, variantHeight, segmentIndex ?? undefined);
+  touchVariant(hlsDir, variantHeight, segmentIndex);
 
   // If the segment isn't on disk yet, make sure an encode is running.
   const waitStartedAt = Date.now();
   const alreadyWritten = existsSync(segmentPath);
-  if (!alreadyWritten && segmentIndex !== null) {
+  if (!alreadyWritten) {
     ensureVariantEncoding(target, segmentIndex);
   }
 
@@ -175,14 +175,11 @@ const serveSegment = async (
     hlsDir,
     segmentPath,
     onClientGone: request.onClientGone,
-    endWait: keepVariantAlive(hlsDir, variantHeight, segmentIndex ?? undefined),
+    endWait: keepVariantAlive(hlsDir, variantHeight, segmentIndex),
     // Re-check coverage while waiting: the encode this request was counting
     // on can end (it reached the file's end, failed, or was dropped to make room
     // for other viewers' encodes), and only a new request would otherwise notice.
-    recheck:
-      segmentIndex === null
-        ? undefined
-        : () => ensureVariantEncoding(target, segmentIndex),
+    recheck: () => ensureVariantEncoding(target, segmentIndex),
   });
   if (!available) {
     recordServerDiagnosticEvent({
@@ -200,17 +197,14 @@ const serveSegment = async (
   const waitMs = Date.now() - waitStartedAt;
   // Only a request that waited reads the encoder's pace: the encode was then
   // at its head, so the window is live encoding, not frozen pacing.
-  const encodeSpeed =
-    alreadyWritten || segmentIndex === null
-      ? null
-      : recentEncodeSpeed(hlsDir, variantHeight, segmentIndex, (index) => {
-          const written = attemptSync(() =>
-            statSync(
-              getVariantSegmentPath(hlsDir, variantHeight, segmentFileName(index)),
-            ),
-          );
-          return written.ok ? written.value.mtimeMs : null;
-        });
+  const encodeSpeed = alreadyWritten
+    ? null
+    : recentEncodeSpeed(hlsDir, variantHeight, segmentIndex, (index) => {
+        const written = attemptSync(() =>
+          statSync(getVariantSegmentPath(hlsDir, variantHeight, segmentFileName(index))),
+        );
+        return written.ok ? written.value.mtimeMs : null;
+      });
   recordServerDiagnosticEvent({
     level: "info",
     event: "video.hls.segment.ready",
@@ -315,6 +309,15 @@ const serveMasterPlaylist = async (session: Session): Promise<HlsResponse> => {
  */
 export const serveHls = async (request: HlsRequest): Promise<HlsResponse> => {
   const { sourcePath, variant, segment } = request;
+  // Before any other work, so a malformed request is answered at once.
+  if (variant !== null && !isVariantName(variant)) {
+    return { kind: "unavailable", status: 400, error: "Invalid variant" };
+  }
+  const segmentIndex = segment === null ? null : parseSegmentIndex(segment);
+  if (segment !== null && segmentIndex === null) {
+    return { kind: "unavailable", status: 400, error: "Invalid segment" };
+  }
+
   const indexed = await request.lookupVideo();
   // Decides whether the 4K rung is offered (feedback #165).
   const sourceSize = { width: indexed?.dimensionWidth, height: indexed?.dimensionHeight };
@@ -362,7 +365,8 @@ export const serveHls = async (request: HlsRequest): Promise<HlsResponse> => {
     sourceSize,
     durationSeconds,
   };
-  if (segment && variant) return serveSegment(session, variant, segment);
-  if (variant) return serveVariantPlaylist(session, variant);
+  if (variant !== null && segmentIndex !== null)
+    return serveSegment(session, variant, segmentIndex);
+  if (variant !== null) return serveVariantPlaylist(session, variant);
   return serveMasterPlaylist(session);
 };

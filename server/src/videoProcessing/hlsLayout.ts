@@ -1,5 +1,5 @@
 import { access, mkdir, stat, writeFile } from "fs/promises";
-import { join } from "path";
+import { basename, dirname, join, resolve } from "path";
 import { getMirroredHLSDirectory } from "../common/cacheUtils.ts";
 
 /*
@@ -116,13 +116,21 @@ export const getVariantPlaylistPath = (hlsDir: string, height: number): string =
   join(hlsDir, `${height}p`, "playlist.m3u8");
 
 /**
- * Returns the path to a variant's segment.
+ * Returns the path to a variant's segment, always a file directly inside the
+ * variant's directory. Throws on a name that would be anything else.
  */
 export const getVariantSegmentPath = (
   hlsDir: string,
   height: number,
   segmentName: string,
-): string => join(hlsDir, `${height}p`, segmentName);
+): string => {
+  const variantDir = resolve(hlsDir, `${height}p`);
+  const segmentPath = resolve(variantDir, segmentName);
+  if (dirname(segmentPath) !== variantDir || basename(segmentPath) !== segmentName) {
+    throw new Error("Invalid HLS segment name");
+  }
+  return segmentPath;
+};
 
 /**
  * True once master.m3u8 has been written (structure initialized, encoding may still be in progress).
