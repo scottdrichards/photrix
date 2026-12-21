@@ -7,7 +7,6 @@ export type StringSearch =
   | {
       includes?: string;
       glob?: string;
-      regex?: string;
       /** Index-friendly prefix match. */
       startsWith?: string;
       /** Index-friendly prefix negation match. */

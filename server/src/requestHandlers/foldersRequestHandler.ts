@@ -1,6 +1,6 @@
 import * as http from "http";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
-import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
+import { FilterCompileError } from "../indexDatabase/filterToSQL.ts";
 import { decodeRequestPath } from "../common/decodeRequestPath.ts";
 import {
   canonicalFolderPath,
@@ -9,6 +9,7 @@ import {
 } from "../shareScope/shareFolderScope.ts";
 import { combineFilters } from "../shareScope/shareScope.ts";
 import { getLogger } from "../observability/logger.ts";
+import { parseFilterParam } from "./parseFilterParam.ts";
 
 const log = getLogger("foldersRequestHandler");
 
@@ -50,13 +51,14 @@ export const foldersRequestHandler = async (
       return;
     }
 
-    const filterParam = url.searchParams.get("filter");
-    const requestFilter = filterParam ? (JSON.parse(filterParam) as FilterElement) : {};
+    const requestFilter = parseFilterParam(url.searchParams.get("filter")) ?? {};
     const filter = combineFilters([requestFilter, ...(shareFilter ? [shareFilter] : [])]);
     const folders = await (() => database.stats.getFolders(normalizedPath, filter))();
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ folders }));
   } catch (error) {
+    // The caller's mistake: createServer answers it with a 400.
+    if (error instanceof FilterCompileError) throw error;
     // The message stays in the log: it can name absolute paths or SQL.
     log.error({ err: error }, "Folder query failed");
     res.writeHead(500, { "Content-Type": "application/json" });

@@ -19,6 +19,7 @@ runs it in **worker threads** and talks to them over request/response messages.
 ### Custom SQL functions (`sqliteWorker.ts`)
 
 - `regexp` — JS `RegExp.test`; invalid patterns return 0 instead of throwing.
+  Only for patterns written in this codebase: a request must never supply one.
 - `cosine_similarity_i8(a, b)` — cosine over two int8 embedding blobs (layout in
   `indexDatabase/embeddingCodec.ts`), for queries that compare against a
   *subset* of vectors inside SQL (face-cluster growth, the `semantic` filter).

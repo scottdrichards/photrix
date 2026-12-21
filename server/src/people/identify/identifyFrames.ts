@@ -189,7 +189,10 @@ export const identifyFrames = async (
       }
       // One unreadable frame out of several is not a failed request — a
       // recording segment may not have flushed yet. Note it and keep going.
-      const message = error instanceof Error ? error.message : String(error);
+      deps.log.warn({ err: error, frame: index }, "face identify frame failed");
+      // Only input errors are written for the caller to read.
+      const message =
+        error instanceof FaceIdentifyInputError ? error.message : "Frame could not be analyzed";
       frameReports.push({ frame: index, faces: 0, error: message });
       continue;
     }

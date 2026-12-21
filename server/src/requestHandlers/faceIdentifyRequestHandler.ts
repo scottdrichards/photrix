@@ -133,9 +133,8 @@ export const faceIdentifyRequestHandler = async (
       writeJson(res, 400, { error: error.message });
       return;
     }
-    const message = error instanceof Error ? error.message : String(error);
-    log.error({ err: message }, "face identify failed");
-    if (!res.writableEnded) writeJson(res, 500, { error: message });
+    log.error({ err: error }, "face identify failed");
+    if (!res.writableEnded) writeJson(res, 500, { error: "Face identification failed" });
   } finally {
     release();
   }

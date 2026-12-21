@@ -21,7 +21,6 @@ import {
   SEGMENT_WAIT_HEADER,
 } from "@photrix/api-contract/hls-segment-headers";
 import {
-  messageOf,
   unsupported,
   type FileHandlingContext,
 } from "./fileHandlingContext.ts";
@@ -36,7 +35,23 @@ import {
 // The video representations of /api/files: each maps the request to a
 // videoProcessing call and its result to a response.
 
-const storyboardLog = getLogger("storyboard");
+const log = getLogger("videoRepresentations");
+
+/**
+ * Answers a failed representation. The error's own text stays in the log: it can
+ * name absolute paths or carry ffmpeg's output.
+ */
+const failed = (
+  { res, subPath }: FileHandlingContext,
+  status: 422 | 500,
+  message: string,
+  error: unknown,
+) => {
+  log.warn({ err: error, path: subPath }, message);
+  // Too late for an error body once the file has started streaming.
+  if (res.headersSent) res.destroy();
+  else writeJson(res, status, { error: message });
+};
 
 export const tryVideoThumbnail = async (ctx: FileHandlingContext) => {
   if (!ctx.isVideo) return false;
@@ -109,7 +124,7 @@ export const tryHLSStream = async (ctx: FileHandlingContext): Promise<boolean> =
         break;
     }
   } catch (error) {
-    writeJson(res, 500, { error: "HLS generation failed", message: messageOf(error) });
+    failed(ctx, 500, "HLS generation failed", error);
   }
   return true;
 };
@@ -128,10 +143,7 @@ export const tryVideoFrameCrop = async (ctx: FileHandlingContext) => {
     await streamCachedFile(res, cachedPath, { contentType: "image/jpeg" });
   } catch (error) {
     // Includes a `t` past the end, where ffmpeg succeeds but writes nothing.
-    writeJson(res, 422, {
-      error: "Could not crop video frame",
-      message: messageOf(error),
-    });
+    failed(ctx, 422, "Could not crop video frame", error);
   }
   return true;
 };
@@ -181,10 +193,7 @@ export const serveScrubFrame = async (ctx: FileHandlingContext) => {
     }
     await streamCachedFile(res, cachedPath, { contentType: "image/jpeg" });
   } catch (error) {
-    return writeJson(res, 500, {
-      error: "Failed to generate scrub frame",
-      message: messageOf(error),
-    });
+    failed(ctx, 500, "Failed to generate scrub frame", error);
   }
 };
 
@@ -201,14 +210,7 @@ export const serveStoryboard = async (ctx: FileHandlingContext) => {
   }
   const built = await attempt(generateVideoStoryboard(normalizedPath, duration));
   if (!built.ok) {
-    storyboardLog.warn(
-      { err: built.error, path: subPath },
-      "Storyboard generation failed",
-    );
-    return writeJson(res, 500, {
-      error: "Failed to generate storyboard",
-      message: built.error.message,
-    });
+    return failed(ctx, 500, "Failed to generate storyboard", built.error);
   }
   if (!built.value) {
     return writeJson(res, 404, { error: "Could not generate storyboard" });
@@ -235,9 +237,6 @@ export const serveShareMp4 = async (ctx: FileHandlingContext) => {
       acceptRanges: true,
     });
   } catch (error) {
-    return writeJson(res, 500, {
-      error: "Failed to prepare video for sharing",
-      message: messageOf(error),
-    });
+    failed(ctx, 500, "Failed to prepare video for sharing", error);
   }
 };

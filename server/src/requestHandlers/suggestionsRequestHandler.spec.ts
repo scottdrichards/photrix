@@ -165,23 +165,41 @@ describe("suggestionsRequestHandler", () => {
     });
   });
 
-  it("returns 400 for invalid JSON filter", async () => {
-    const { res, getBody } = createMockResponse();
+  it("refuses an invalid JSON filter", async () => {
+    const { res } = createMockResponse();
 
+    await expect(
+      suggestionsRequestHandler(
+        {
+          url: "/api/suggestions?field=tags&q=ca&filter=%7Bbad",
+          headers: { host: "localhost" },
+        } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
+        res,
+        { database: {} as IndexDatabase },
+      ),
+    ).rejects.toThrow("filter must be valid JSON");
+  });
+
+  it("answers a failed query with a 500 that keeps the error's text out", async () => {
+    const { res, getBody } = createMockResponse();
     await suggestionsRequestHandler(
       {
-        url: "/api/suggestions?field=tags&q=ca&filter=%7Bbad",
+        url: "/api/suggestions?field=tags&q=ca",
         headers: { host: "localhost" },
       } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
       res,
       {
-        database: {} as IndexDatabase,
+        database: {
+          suggestions: {
+            queryFieldSuggestions: async () => {
+              throw new Error("SQLITE_CORRUPT: /srv/library/index.db");
+            },
+          },
+        } as unknown as IndexDatabase,
       },
     );
 
-    expect((res.writeHead as jest.Mock).mock.calls[0]?.[0]).toBe(400);
-    const body = JSON.parse(getBody());
-    expect(body.error).toBe("Invalid suggestions query");
-    expect(typeof body.message).toBe("string");
+    expect((res.writeHead as jest.Mock).mock.calls[0]?.[0]).toBe(500);
+    expect(JSON.parse(getBody())).toEqual({ error: "Internal server error" });
   });
 });
