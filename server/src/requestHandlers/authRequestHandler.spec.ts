@@ -498,6 +498,12 @@ describe("auth request bodies", () => {
     expect(result).toEqual({ status: 400, error: "username and password required" });
   });
 
+  it.each([[null], [false], [0], [""]])("answers a login body of %j instead of hanging", async (body) => {
+    const { authLoginHandler } = await import("./authRequestHandler.ts");
+    const result = await errorOf(authLoginHandler, body);
+    expect(result.status).toBe(400);
+  });
+
   it.each([
     [{ sessionId: "s1" }],
     [{ sessionId: "s1", response: "x" }],
@@ -514,5 +520,32 @@ describe("auth request bodies", () => {
     const { passkeyAuthenticationVerifyHandler } = await import("./authRequestHandler.ts");
     const result = await errorOf(passkeyAuthenticationVerifyHandler, body);
     expect(result).toEqual({ status: 400, error: "sessionId and response required" });
+  });
+});
+
+describe("authLogoutHandler", () => {
+  it("ends a session", async () => {
+    const { issueToken, validateToken } = await import("../auth/authService.ts");
+    const { authLogoutHandler } = await import("./authRequestHandler.ts");
+    const session = issueToken("alice");
+    const { res, getStatus } = createJsonResponse();
+
+    await authLogoutHandler(makeReq("", { token: session }, "/api/auth/logout"), res);
+
+    expect(getStatus()).toBe(200);
+    expect(validateToken(session)).toBe(false);
+  });
+
+  it("does not let a holder revoke a share link for everyone", async () => {
+    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    const { issueShareToken, validateToken } = await import("../auth/authService.ts");
+    const { authLogoutHandler } = await import("./authRequestHandler.ts");
+    const shareToken = issueShareToken({ filter: { folder: { folder: "/trip" } } });
+    const { res, getStatus } = createJsonResponse();
+
+    await authLogoutHandler(makeReq("", { token: shareToken }, "/api/auth/logout"), res);
+
+    expect(getStatus()).toBe(200);
+    expect(validateToken(shareToken)).toBe(true);
   });
 });
