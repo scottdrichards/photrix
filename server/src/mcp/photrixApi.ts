@@ -30,8 +30,19 @@ const peopleCache = new Map<string, { at: number; value: Promise<FaceClusterResu
 // Photrix serves files at /api/files/<relativePath>. Folder paths start with a
 // leading "/", which the route does not want, and each segment must be
 // percent-encoded so spaces/unicode in file names survive the fetch.
-const encodeRelativePath = (relativePath: string): string =>
-  relativePath.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
+//
+// `.` and `..` segments are refused, not encoded: `fetch` resolves them (and
+// their `%2e` spellings) before sending, so a path such as `/a/../../api/x`
+// would reach a different API route carrying the caller's own token. An empty
+// path would reach the list route, so it is refused too. Anything else, dots
+// inside a name included (`..jpg`, `a.b.jpg`), goes through unchanged.
+export const encodeRelativePath = (relativePath: string): string => {
+  const segments = relativePath.replace(/^\/+/, "").split("/");
+  if (segments.every((s) => s === "") || segments.some((s) => s === "." || s === "..")) {
+    throw new Error("Not a library path");
+  }
+  return segments.map(encodeURIComponent).join("/");
+};
 
 // The API URL of a result's image. Like every Photrix API route it needs the
 // caller's token in an Authorization header, so a bare browser visit is
