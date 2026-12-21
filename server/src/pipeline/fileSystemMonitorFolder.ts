@@ -88,7 +88,7 @@ export const fileSystemMonitorFolder = (
   };
 
   const completeMove = async (oldPath: string, newPath: string) => {
-    log.info(`Move detected: ${oldPath} → ${newPath}`);
+    log.info({ oldPath, newPath }, "Move detected");
     const moved = await db.files.moveFile(oldPath, newPath);
     if (moved) {
       await tryMoveCacheDir(path.join(rootPath, oldPath), path.join(rootPath, newPath));
@@ -119,7 +119,7 @@ export const fileSystemMonitorFolder = (
     pendingResyncs.delete(relativePath);
     if (!(await db.files.markFileForResync(relativePath))) return;
     await clearMirroredCacheForFile(path.join(rootPath, relativePath));
-    log.info(`Change detected, re-syncing: ${relativePath}`);
+    log.info({ path: relativePath }, "Change detected, re-syncing");
     onChange?.();
   };
 
