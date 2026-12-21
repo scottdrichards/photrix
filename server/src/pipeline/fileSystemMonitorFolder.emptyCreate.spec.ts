@@ -10,14 +10,12 @@ import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 // (it happened on CI: the file was never registered). The real watcher makes
 // that timing rare, so these tests drive the monitor with a fake one that only
 // sends the events each test hands it.
-type Listener = (eventType: "rename" | "change", filename: string) => void;
+type Listener = (relativePath: string) => void;
 let listener: Listener | undefined;
-const realFs = await import("node:fs");
-jest.unstable_mockModule("node:fs", () => ({
-  ...realFs,
-  watch: (_root: string, _options: unknown, onEvent: Listener) => {
+jest.unstable_mockModule("./folderWatcher.ts", () => ({
+  startFolderWatcher: (_root: string, { onEvent }: { onEvent: Listener }) => {
     listener = onEvent;
-    return { on: () => undefined, close: () => undefined };
+    return { ready: Promise.resolve(), stop: () => undefined };
   },
 }));
 
@@ -50,7 +48,7 @@ describe("fileSystemMonitorFolder with a file first seen empty", () => {
         },
       },
     } as unknown as IndexDatabase;
-    const stop = fileSystemMonitorFolder(db);
+    const { stop } = fileSystemMonitorFolder(db);
     cleanups.push(() => {
       stop();
       rmSync(root, { recursive: true, force: true });
@@ -63,7 +61,7 @@ describe("fileSystemMonitorFolder with a file first seen empty", () => {
     const file = path.join(root, "new.jpg");
 
     await fs.writeFile(file, "");
-    listener?.("rename", "new.jpg");
+    listener?.("new.jpg");
     // Let the monitor see the empty file before the bytes land.
     await new Promise((r) => setTimeout(r, 50));
     await fs.writeFile(file, "image bytes");
@@ -76,7 +74,7 @@ describe("fileSystemMonitorFolder with a file first seen empty", () => {
     const { root, added } = startMonitor();
 
     await fs.writeFile(path.join(root, "empty.txt"), "");
-    listener?.("rename", "empty.txt");
+    listener?.("empty.txt");
 
     // Past the second look (500 ms) and the move window after it.
     await new Promise((r) => setTimeout(r, 1500));

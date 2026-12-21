@@ -1,6 +1,5 @@
 import exifr from "exifr";
-import { readdirSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { ExifMetadata } from "./exifMetadata.type.ts";
@@ -245,8 +244,8 @@ export const getExifMetadataFromFile = async (
 /**
  * Returns a generator of absolute paths of files
  */
-export function* walkFiles(dir: string): Generator<string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+export async function* walkFiles(dir: string): AsyncGenerator<string> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
     const absolutePath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       yield* walkFiles(absolutePath);

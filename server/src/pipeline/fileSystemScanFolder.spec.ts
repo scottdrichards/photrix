@@ -51,4 +51,31 @@ describe("fileSystemScanFolder", () => {
       await fs.rm(rootDir, { recursive: true, force: true });
     }
   });
+
+  it("reads nothing until it is told to start", async () => {
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "photrix-scan-root-"));
+    const added: string[] = [];
+    const db = {
+      storagePath: rootDir,
+      setMediaRootUnavailable: () => undefined,
+      files: {
+        addPaths: (paths: string[]) => Promise.resolve(void added.push(...paths)),
+        getIndexedPaths: () => Promise.resolve([]),
+      },
+    } as unknown as InstanceType<typeof IndexDatabase>;
+    let start: () => void = () => undefined;
+    const scan = fileSystemScanFolder(
+      db,
+      undefined,
+      new Promise((resolve) => (start = resolve)),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fs.writeFile(path.join(rootDir, "made-while-waiting.jpg"), "x");
+    start();
+    await scan.onComplete();
+
+    expect(added).toEqual(["made-while-waiting.jpg"]);
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
 });

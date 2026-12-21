@@ -26,6 +26,7 @@
         "src/**/*WorkerEntry.mjs",
         "src/common/sqliteWorker.ts",
         "src/indexDatabase/vectorIndex/vectorIndexWorker.ts",
+        "src/pipeline/folderWatcherWorker.ts",
         "scripts/**/*.mjs"
       ],
       "ignoreDependencies": [

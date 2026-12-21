@@ -268,11 +268,19 @@ const startServer = async () => {
     void database.maintenance.checkpointWal();
   });
 
+  // Keep the index live: a watcher tracks creates, deletes, moves, and in-place
+  // edits, re-queueing the processing pipeline so changes on disk are reflected
+  // without a restart. Started before the scan, which waits for it: whatever
+  // changes after the scan has looked is then reported by the watcher.
+  const fileSystemMonitor = fileSystemMonitorFolder(database, {
+    onChange: () => notifyFilesChanged(),
+  });
+
   const thumbnailBackfillConfig = readThumbnailBackfillLimits();
   const { notifyFilesChanged } = registerBackgroundTasks(taskOrchestrator, {
     fileSystemScan: {
       name: "File system scan",
-      start: () => fileSystemScanFolder(database),
+      start: () => fileSystemScanFolder(database, undefined, fileSystemMonitor.ready),
       type: "diskInfo",
       // Discovering files is foundational for everything else, so it keeps
       // running under load and only yields to in-flight user requests.
@@ -358,13 +366,6 @@ const startServer = async () => {
     },
   });
 
-  // Keep the index live: after the initial scan, a recursive watcher tracks
-  // creates, deletes, moves, and in-place edits, re-queueing the processing
-  // pipeline so changes on disk are reflected without a restart.
-  const stopFileSystemMonitor = fileSystemMonitorFolder(database, {
-    onChange: notifyFilesChanged,
-  });
-
   // Complements the watcher above: inotify never sees writes made directly to
   // the NAS over CIFS from another client, so a periodic scoped rescan (dir
   // mtimes only, not a full recursive file scan) catches what the watcher
@@ -385,7 +386,7 @@ const startServer = async () => {
     }, 10_000);
     forceExit.unref();
 
-    stopFileSystemMonitor();
+    fileSystemMonitor.stop();
     stopPeriodicRescan();
     stopOnThisDay();
     // Free the GPU on the way out so the next instance isn't starved by our

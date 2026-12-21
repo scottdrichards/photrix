@@ -1,13 +1,13 @@
-import { watch } from "node:fs";
 import { lstat, rename as fsRename } from "node:fs/promises";
 import path from "node:path";
 import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
 import { getMirroredCacheBaseDirectory } from "../common/cacheUtils.ts";
 import { clearMirroredCacheForFile } from "../fileHandling/clearMirroredCacheForFile.ts";
 import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
+import { startFolderWatcher } from "./folderWatcher.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
-import { attempt } from "../common/result.ts";
+import { attempt, isNotFound } from "../common/result.ts";
 
 const log = getLogger("fileSystemMonitor");
 
@@ -41,12 +41,23 @@ type FileSystemMonitorOptions = {
    * it, to coalesce a save's write burst. Defaults to {@link DEFAULT_CHANGE_SETTLE_MS}.
    */
   changeSettleMs?: number;
+  /** How long to wait before watching again after the media root couldn't be. */
+  retryMs?: number;
 };
 
+/**
+ * Keeps the index in step with changes on disk. `ready` settles once the tree is
+ * watched (or can't be for now); a scan started after that misses nothing, since
+ * every later change has an event.
+ */
 export const fileSystemMonitorFolder = (
   db: IndexDatabase,
-  { onChange, changeSettleMs = DEFAULT_CHANGE_SETTLE_MS }: FileSystemMonitorOptions = {},
-) => {
+  {
+    onChange,
+    changeSettleMs = DEFAULT_CHANGE_SETTLE_MS,
+    retryMs,
+  }: FileSystemMonitorOptions = {},
+): { ready: Promise<void>; stop: () => void } => {
   const rootPath = db.storagePath;
   // Both keyed by relative path; each side is scanned by fingerprint to pair a
   // delete with a create (in either arrival order) into a single move.
@@ -247,7 +258,7 @@ export const fileSystemMonitorFolder = (
     });
   };
 
-  const handleChange = async (_eventType: "rename" | "change", filename: string) => {
+  const handleChange = async (filename: string) => {
     const relativePath = toRelative(filename);
     if (!relativePath) return;
 
@@ -263,27 +274,34 @@ export const fileSystemMonitorFolder = (
         await fileSystemScanFolder(db, relativePath).onComplete();
         onChange?.();
       }
-    } catch {
-      await handleDelete(relativePath);
+    } catch (error) {
+      if (isNotFound(error as Error)) {
+        await handleDelete(relativePath);
+      } else {
+        // A share that stopped answering is not a deletion: dropping the entry
+        // would lose the file's faces and names.
+        log.warn(
+          { err: error },
+          "Could not read a changed path; leaving its index entry",
+        );
+      }
     }
   };
 
-  const watcher = watch(rootPath, { recursive: true }, (_et, fn) => {
-    if (fn) void handleChange(_et, fn);
+  const watcher = startFolderWatcher(rootPath, {
+    onEvent: (filename) => void handleChange(filename),
+    onRecovered: () =>
+      void attempt(fileSystemScanFolder(db).onComplete()).then((scan) => {
+        if (!scan.ok)
+          log.warn({ err: scan.error }, "Scan after a watcher failure failed");
+        onChange?.();
+      }),
+    retryMs,
   });
 
-  // A recursive watcher re-scans directories as it walks the tree; when one is
-  // deleted mid-scan (a folder moved or removed in the library) that scan throws
-  // ENOENT and Node raises it as an "error" event. An EventEmitter "error" with
-  // no listener is rethrown and takes the whole process down, so absorb it: the
-  // affected path's change is simply missed, and a rescan picks it up later.
-  watcher.on("error", (err) => {
-    log.warn(`Filesystem watcher error on ${rootPath}: ${String(err)}`);
-  });
-
-  return () => {
+  const stop = () => {
     stopped = true;
-    watcher.close();
+    watcher.stop();
     for (const { timer } of pendingDeletes.values()) clearTimeout(timer);
     pendingDeletes.clear();
     for (const { timer } of pendingCreates.values()) clearTimeout(timer);
@@ -293,4 +311,6 @@ export const fileSystemMonitorFolder = (
     for (const timer of pendingEmptyChecks.values()) clearTimeout(timer);
     pendingEmptyChecks.clear();
   };
+
+  return { ready: watcher.ready, stop };
 };

@@ -1,7 +1,6 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { walkFiles } from "../fileHandling/fileUtils.ts";
-import { batch } from "../common/batch.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { canonicalRelativePath } from "../indexDatabase/utils/pathUtils.ts";
 import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
@@ -11,9 +10,23 @@ import { getLogger } from "../observability/logger.ts";
 
 const log = getLogger("fileSystemScan");
 
+/** Groups the files under `dir` without ever blocking on the disk. */
+async function* fileBatches(dir: string, batchSize: number): AsyncGenerator<string[]> {
+  let files: string[] = [];
+  for await (const file of walkFiles(dir)) {
+    files.push(file);
+    if (files.length < batchSize) continue;
+    yield files;
+    files = [];
+  }
+  if (files.length) yield files;
+}
+
 export const fileSystemScanFolder = (
   database: IndexDatabase,
   subFolder?: string,
+  /** Settles when the scan may start reading the disk. */
+  startAfter?: Promise<void>,
 ): TaskRunner => {
   const base = path.join(database.storagePath, subFolder ?? "");
   const relativeBase = path.relative(database.storagePath, base);
@@ -29,6 +42,7 @@ export const fileSystemScanFolder = (
   const isRootScan = !relativeBase;
 
   const completion: Promise<void> = (async () => {
+    await startAfter;
     if (isRootScan) {
       const rootStats = await attempt(stat(base));
       if (!rootStats.ok && !isNotFound(rootStats.error)) {
@@ -50,7 +64,7 @@ export const fileSystemScanFolder = (
     // were moved or deleted while the watcher wasn't running.
     const seenPaths = new Set<string>();
 
-    for (const absolutePathsBatch of batch(walkFiles(base), batchSize)) {
+    for await (const absolutePathsBatch of fileBatches(base, batchSize)) {
       ctrl.checkCancelled();
       await ctrl.waitUntilResumed();
       ctrl.checkCancelled();

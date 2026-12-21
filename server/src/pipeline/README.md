@@ -8,7 +8,8 @@ They hold no state of their own between batches.
 | File | What it owns |
 | --- | --- |
 | `fileSystemScanFolder.ts` | walks the media root, adds new paths and prunes missing ones (refuses to prune when the root looks unmounted) |
-| `fileSystemMonitorFolder.ts` | the recursive watcher: creates, deletes, moves and in-place edits after the first scan |
+| `fileSystemMonitorFolder.ts` | turns disk events into index changes: creates, deletes, moves and in-place edits. The first scan waits for it to be ready |
+| `folderWatcher.ts`, `watchFolderTree.ts` | the events themselves: one watch per folder, set up in a worker thread so a slow share never blocks requests, and retried when the root is missing |
 | `fileSystemRescanRecent.ts` | the periodic rescan of recently changed folders, for writes the watcher never sees (another client on the share) |
 | `processFileInfo.ts` | file-level facts: size, created, modified |
 | `processExifMetadata.ts` | EXIF/XMP/probe output mapped onto `files` columns (the mapping is `fileHandling/fileUtils.ts`) |

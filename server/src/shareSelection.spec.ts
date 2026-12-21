@@ -111,9 +111,11 @@ describe("selection share links", () => {
     database = new IndexDatabase(mediaRoot, indexSqlite);
     await database.init();
     await database.startupMaintenance;
-    await database.files.addPaths(
-      [...walkFiles(mediaRoot)].map((filePath) => path.relative(mediaRoot, filePath)),
-    );
+    const mediaPaths: string[] = [];
+    for await (const filePath of walkFiles(mediaRoot)) {
+      mediaPaths.push(path.relative(mediaRoot, filePath));
+    }
+    await database.files.addPaths(mediaPaths);
     await initAuthService(sqlite);
     session = issueToken("admin");
 
