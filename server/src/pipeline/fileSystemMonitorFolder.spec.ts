@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import {
   mkdtempSync,
   promises as fs,
@@ -10,9 +10,29 @@ import {
 import { attemptSync } from "../common/result.ts";
 import os from "node:os";
 import path from "node:path";
+import { Writable } from "node:stream";
+import pino from "pino";
 import type { FileRecord } from "../indexDatabase/fileRecord.type.ts";
-import { fileSystemMonitorFolder } from "./fileSystemMonitorFolder.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
+import { createLogScrubber, scrubbingPinoOptions } from "../observability/logScrub.ts";
+import { pathToken } from "../observability/privacy.ts";
+
+// The real logger's scrubbing, writing to memory instead of stdout.
+const logLines: string[] = [];
+const memoryLogger = pino(
+  { level: "debug", ...scrubbingPinoOptions(createLogScrubber(() => [])) },
+  new Writable({
+    write(chunk, _encoding, done) {
+      logLines.push(String(chunk));
+      done();
+    },
+  }),
+);
+jest.unstable_mockModule("../observability/logger.ts", () => ({
+  logger: memoryLogger,
+  getLogger: (name: string) => memoryLogger.child({ module: name }),
+}));
+const { fileSystemMonitorFolder } = await import("./fileSystemMonitorFolder.ts");
 
 // Poll a predicate until it holds (or throws). fs.watch delivery is inherently
 // asynchronous and lightly batched, so tests observe effects rather than timing.
@@ -147,6 +167,11 @@ describe("fileSystemMonitorFolder", () => {
 
     await waitFor(() => monitor.callsTo("markFileForResync").length > 0);
     expect(monitor.callsTo("markFileForResync")[0].args[0]).toBe("photo.txt");
+
+    await waitFor(() => logLines.some((line) => line.includes("Change detected")));
+    const logged = logLines.find((line) => line.includes("Change detected"));
+    expect(logged).toContain(pathToken("photo.txt"));
+    expect(logged).not.toContain("photo.txt");
   });
 
   it("tracks a rename as a move rather than delete + add", async () => {
@@ -164,6 +189,11 @@ describe("fileSystemMonitorFolder", () => {
     expect(moveCall.args).toEqual(["before.txt", "after.txt"]);
     // A move must not fall through to a destructive removeFile of the source.
     expect(monitor.callsTo("removeFile")).toHaveLength(0);
+
+    const logged = logLines.find((line) => line.includes("Move detected"));
+    expect(logged).toContain(pathToken("before.txt"));
+    expect(logged).toContain(pathToken("after.txt"));
+    expect(logged).not.toMatch(/before\.txt|after\.txt/);
   });
 
   it("removes a file that is deleted from disk", async () => {

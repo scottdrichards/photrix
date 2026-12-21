@@ -10,6 +10,7 @@ import {
 import { dateFromFileName } from "./dateFromFileName.ts";
 import { mimeTypeForFilename } from "./mimeTypes.ts";
 import { classifyScreenCapture } from "./screenCapture.ts";
+import { parseExifFile } from "../common/exifrFile.ts";
 import { readIsoBmffExifTiffs } from "./isoBmffExif.ts";
 import { attempt } from "../common/result.ts";
 import {
@@ -139,7 +140,7 @@ const parseRawExifData = async (
 ): Promise<{ rawData: Record<string, unknown>; quicktimeBrand: boolean }> => {
   try {
     const parse = (firstChunkSize?: number): Promise<unknown> =>
-      exifr.parse(fullPath, {
+      parseExifFile(fullPath, {
         ...(firstChunkSize ? { firstChunkSize } : {}),
         ...EXIFR_OPTIONS,
       });

@@ -1,10 +1,14 @@
-import exifr from "exifr";
 import sharp from "sharp";
 import { access, mkdir, writeFile } from "fs/promises";
 import { dirname } from "path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import { IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { getLogger } from "../observability/logger.ts";
+import {
+  parseExifFile,
+  readExifRotation,
+  readExifThumbnail,
+} from "../common/exifrFile.ts";
 
 const log = getLogger("embeddedThumbnail");
 
@@ -74,7 +78,7 @@ export const convertEmbeddedThumbnail = async (
 
   let thumb: Uint8Array | undefined;
   try {
-    thumb = await exifr.thumbnail(filePath);
+    thumb = await readExifThumbnail(filePath);
   } catch (error) {
     // A malformed EXIF block is not fatal — fall back to a full decode.
     log.debug({ filePath, err: error }, "Embedded thumbnail extraction failed");
@@ -87,18 +91,16 @@ export const convertEmbeddedThumbnail = async (
 
   // Orientation + sensor dimensions come from separate header-only reads.
   const [rotation, sourceDims, thumbMeta] = await Promise.all([
-    exifr.rotation(filePath).then(
+    readExifRotation(filePath).then(
       (r): Rotation | null => r as Rotation | null,
       () => null,
     ),
-    exifr
-      .parse(filePath, {
-        pick: ["ExifImageWidth", "ExifImageHeight", "ImageWidth", "ImageHeight"],
-      })
-      .then(
-        (d): SourceDims | null => d as SourceDims | null,
-        () => null,
-      ),
+    parseExifFile(filePath, {
+      pick: ["ExifImageWidth", "ExifImageHeight", "ImageWidth", "ImageHeight"],
+    }).then(
+      (d): SourceDims | null => d as SourceDims | null,
+      () => null,
+    ),
     sharp(thumbBuffer)
       .metadata()
       .then(

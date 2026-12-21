@@ -70,16 +70,14 @@ describe("getExifMetadataFromFile", () => {
     const imagePath = path.join(tmpDir(), "stale-exif.jpg");
     writeFileSync(imagePath, "not-a-real-image");
 
-    jest.unstable_mockModule("exifr", () => ({
-      default: {
-        parse: jest.fn(async () => ({
-          ImageWidth: 6000,
-          ImageHeight: 4000,
-          ExifImageWidth: 6000,
-          ExifImageHeight: 4000,
-          Orientation: 1,
-        })),
-      },
+    jest.unstable_mockModule("../common/exifrFile.ts", () => ({
+      parseExifFile: jest.fn(async () => ({
+        ImageWidth: 6000,
+        ImageHeight: 4000,
+        ExifImageWidth: 6000,
+        ExifImageHeight: 4000,
+        Orientation: 1,
+      })),
     }));
 
     jest.unstable_mockModule("sharp", () => ({
@@ -116,12 +114,10 @@ describe("getExifMetadataFromFile", () => {
       },
     ]);
 
-    jest.unstable_mockModule("exifr", () => ({
-      default: {
-        parse: jest.fn(async () => ({
-          Regions: escapedRegions,
-        })),
-      },
+    jest.unstable_mockModule("../common/exifrFile.ts", () => ({
+      parseExifFile: jest.fn(async () => ({
+        Regions: escapedRegions,
+      })),
     }));
 
     jest.unstable_mockModule("sharp", () => ({
@@ -151,20 +147,18 @@ describe("getExifMetadataFromFile", () => {
     const imagePath = path.join(tmpDir(), "orientation-regions.jpg");
     writeFileSync(imagePath, "not-a-real-image");
 
-    jest.unstable_mockModule("exifr", () => ({
-      default: {
-        parse: jest.fn(async () => ({
-          Orientation: 6,
-          Regions: {
-            RegionList: [
-              {
-                Type: "Face",
-                Area: { x: 0.2, y: 0.3, width: 0.1, height: 0.2 },
-              },
-            ],
-          },
-        })),
-      },
+    jest.unstable_mockModule("../common/exifrFile.ts", () => ({
+      parseExifFile: jest.fn(async () => ({
+        Orientation: 6,
+        Regions: {
+          RegionList: [
+            {
+              Type: "Face",
+              Area: { x: 0.2, y: 0.3, width: 0.1, height: 0.2 },
+            },
+          ],
+        },
+      })),
     }));
 
     jest.unstable_mockModule("sharp", () => ({
