@@ -26,6 +26,7 @@ describe("resolveLibraryPath", () => {
     expect(await resolveLibraryPath(library, "album/./x/../a.jpg")).toEqual({
       absolutePath: path.join(library, "album", "a.jpg"),
       relativePath: "album/a.jpg",
+      realRelativePath: "album/a.jpg",
     });
     expect((await resolveLibraryPath(library, "/album/a.jpg"))?.relativePath).toBe("album/a.jpg");
   });
@@ -47,15 +48,20 @@ describe("resolveLibraryPath", () => {
 
     expect(await resolveLibraryPath(library, "leak.txt")).toBeNull();
     expect(await resolveLibraryPath(library, "leakDir/secret.txt")).toBeNull();
-    expect((await resolveLibraryPath(library, "alias.jpg"))?.relativePath).toBe("alias.jpg");
+    expect(await resolveLibraryPath(library, "alias.jpg")).toMatchObject({
+      relativePath: "alias.jpg",
+      realRelativePath: "album/a.jpg",
+    });
   });
 
   it("works when the library root is itself a symlink", async () => {
     const linkedRoot = path.join(base, "linkedLibrary");
     symlinkSync(library, linkedRoot);
-    expect((await resolveLibraryPath(linkedRoot, "album/a.jpg"))?.absolutePath).toBe(
-      path.join(linkedRoot, "album", "a.jpg"),
-    );
+    expect(await resolveLibraryPath(linkedRoot, "album/a.jpg")).toEqual({
+      absolutePath: path.join(linkedRoot, "album", "a.jpg"),
+      relativePath: "album/a.jpg",
+      realRelativePath: "album/a.jpg",
+    });
   });
 
   it("lets a missing file through, so the caller can answer 404", async () => {

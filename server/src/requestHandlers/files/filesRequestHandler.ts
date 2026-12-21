@@ -23,6 +23,7 @@ import { parseToStandardHeight } from "../../common/standardHeights.ts";
 import type { TaskOrchestrator } from "../../taskOrchestrator/taskOrchestrator.ts";
 import { writeJson } from "../../common/writeJson.ts";
 import { resolveLibraryPath } from "../../common/resolveLibraryPath.ts";
+import { shareCoversFile } from "../shareCoversFile.ts";
 import { decodeRequestPath } from "../../common/decodeRequestPath.ts";
 import { queryHandler } from "./queryHandler.ts";
 import {
@@ -164,11 +165,7 @@ const fileHandler = async (
   const { absolutePath: normalizedPath, relativePath } = resolved;
 
   if (shareFilter) {
-    const allowed = await database.fileQueries.fileMatchesFilter(
-      relativePath,
-      shareFilter,
-    );
-    if (!allowed) {
+    if (!(await shareCoversFile(database, resolved, shareFilter))) {
       return writeJson(res, 403, { error: "Access denied" });
     }
   }

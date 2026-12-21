@@ -55,6 +55,17 @@ const getRootKey = (rootPath: string): string => {
   return normalized || "root";
 };
 
+/**
+ * The cache folder name for a source file: its name without the extension.
+ * `..jpg` and `...jpg` would leave `.` and `..`, which name the folder they are
+ * in and the one above, where other files' caches live, so those two get a
+ * name of their own. Every other name is kept, so existing caches stay valid.
+ */
+const cacheFolderName = (absolutePath: string): string => {
+  const stem = basename(absolutePath, extname(absolutePath));
+  return stem === "." || stem === ".." ? `${stem}%stem` : stem;
+};
+
 const getMirroredSourceParts = (
   filePath: string,
 ): {
@@ -69,7 +80,7 @@ const getMirroredSourceParts = (
   return {
     rootKey: getRootKey(root),
     relativeDirectory: rawRelativeDirectory === "." ? "" : rawRelativeDirectory,
-    sourceName: basename(absolutePath, extname(absolutePath)),
+    sourceName: cacheFolderName(absolutePath),
   };
 };
 
