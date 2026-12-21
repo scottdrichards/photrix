@@ -150,7 +150,7 @@ export const generateVideoThumbnail = async (
             stderr = appendWithLimit(stderr, chunk);
           });
 
-          process.on("close", (code) => {
+          process.on("close", (code, killedBy) => {
             abortBinding.cleanup();
             if (abortBinding.wasAborted()) {
               reject(createAbortError());
@@ -163,6 +163,13 @@ export const generateVideoThumbnail = async (
 
             if (useHardware && gpu?.isHardwareFailure(stderr)) {
               generateWithMode(false, useTonemap).then(resolve).catch(reject);
+              return;
+            }
+
+            // The time limit, or the kernel short of memory: whatever ffmpeg
+            // had printed by then is not a verdict on the file.
+            if (killedBy) {
+              reject(new Error(`Video thumbnail ffmpeg was stopped by ${killedBy}`));
               return;
             }
 

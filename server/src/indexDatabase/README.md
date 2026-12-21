@@ -14,6 +14,7 @@ analysis queues, and the `IndexDatabase` that composes every store.
 | `statsStore.ts`                                       | Counts, status counts and their cache, ratings, folders, date range/histogram       |
 | `suggestionStore.ts`, `geoStore.ts`                   | Field autocomplete; map-pin clusters                                                |
 | `taskQueueStore.ts`                                   | What background tasks poll: files needing a pass, next variant/HLS job              |
+| `unreadableFileStore.ts`                              | Files that can't be decoded, with the size and mtime they had when they failed      |
 | `maintenanceStore.ts`                                 | WAL checkpoint timer, VACUUM, on-disk size, the `settings` rows                     |
 | `exifBackfills.ts`                                    | One-time `user_version`-gated EXIF re-queues run at startup                         |
 | `momentStore.ts`, `analysisStore.ts`, `placeStore.ts` | Moment, analysis-queue and place queries (`database.moments`, …)                    |

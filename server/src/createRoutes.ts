@@ -30,6 +30,10 @@ import { diagnosticsEventsRequestHandler } from "./requestHandlers/diagnosticsRe
 import { diagnosticsReportRequestHandler } from "./requestHandlers/diagnosticsReportRequestHandler.ts";
 import { statusRequestHandler } from "./requestHandlers/statusRequestHandler.ts";
 import { statusBackgroundTasksRequestHandler } from "./requestHandlers/statusBackgroundTasksRequestHandler.ts";
+import {
+  createUnreadableRetryHandler,
+  unreadableFilesRequestHandler,
+} from "./requestHandlers/unreadableFilesRequestHandler.ts";
 import { featureFlagsRequestHandler } from "./requestHandlers/featureFlagsRequestHandler.ts";
 import { networkProbeRequestHandler } from "./requestHandlers/networkProbeRequestHandler.ts";
 import { dayPhotoRequestHandler } from "./requestHandlers/dayPhotoRequestHandler.ts";
@@ -137,6 +141,7 @@ export const createRoutes = ({
   pushSubscriptions,
 }: RouteDeps): Route[] => {
   const getCoverage = createCoverageReporter(database.analysis);
+  const retryUnreadableFiles = createUnreadableRetryHandler({ database, taskOrchestrator });
 
   return [
     // --- Sign-in. These bypass the auth gate; the ones with `auth` check
@@ -300,6 +305,18 @@ export const createRoutes = ({
         killAllSessions();
         writeJson(res, 200, { ok: true });
       },
+    },
+    {
+      method: "GET",
+      path: "/api/status/unreadable-files",
+      shareLink: "forbidden",
+      handle: ({ res }) => unreadableFilesRequestHandler(res, { database }),
+    },
+    {
+      method: "POST",
+      path: "/api/status/unreadable-files/retry",
+      shareLink: "forbidden",
+      handle: ({ req, res }) => retryUnreadableFiles(req, res),
     },
     {
       method: "GET",

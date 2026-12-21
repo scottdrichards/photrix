@@ -14,6 +14,10 @@ RAW_EXTENSIONS = {'.cr3', '.cr2', '.nef', '.arw', '.orf', '.raf', '.srw', '.rw2'
 # `.hif` is Canon's name for the HEIF its cameras write.
 HEIC_EXTENSIONS = {'.heic', '.heif', '.hif'}
 
+# Pillow refuses images over twice this. Its default stops at 179 MP, below the
+# ~200 MP of a phone camera's full-resolution mode or a long panorama.
+Image.MAX_IMAGE_PIXELS = 128 * 1024 * 1024
+
 # HEIF nclx transfer characteristic 16 is SMPTE ST 2084 (PQ): an HDR photo, as a
 # Canon camera writes in its "HDR PQ" mode (10-bit, BT.2020). Shown as-is, the
 # PQ code values look flat and grey, so these are tone-mapped to SDR sRGB.
@@ -373,6 +377,13 @@ def _open_pq_heif(input_path, max_edge=None):
     return Image.fromarray(out)
 
 
+def _has_ftyp_box(input_path):
+    """Whether the file starts like a HEIF. Phones and importers sometimes save
+    a JPEG or PNG under a .heic name; Pillow reads those by content."""
+    with open(input_path, 'rb') as f:
+        return f.read(12)[4:8] == b'ftyp'
+
+
 def open_image(input_path, max_edge=None):
     """Open any supported image. `max_edge` (long edge, px) is a hint that the
     caller needs no more than that; decoders that can use it decode less."""
@@ -382,11 +393,16 @@ def open_image(input_path, max_edge=None):
         with rawpy.imread(input_path) as raw:
             rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
         return Image.fromarray(rgb)
-    if ext in HEIC_EXTENSIONS:
+    if ext in HEIC_EXTENSIONS and _has_ftyp_box(input_path):
         img = _open_pq_heif(input_path, max_edge)
         if img is not None:
             return img
-        img = _open_heic_via_pyav(input_path)
+        try:
+            img = _open_heic_via_pyav(input_path)
+        except Exception as e:
+            # FFmpeg rejects some valid HEICs that libheif reads.
+            print(f"pyav could not read HEIC, using libheif: {e}", file=sys.stderr)
+            img = None
         if img is not None:
             return img
     return Image.open(input_path)
@@ -418,6 +434,26 @@ def _draft_target(outputs):
     return int(math.ceil(need)) if need else None
 
 
+class OutputError(Exception):
+    """Writing the result failed, which says nothing about the source image."""
+
+
+def is_undecodable(error):
+    """Whether an exception is a verdict on the source image's content, rather
+    than on reading it, writing the result or running out of memory.
+
+    Pillow reports bad data as an OSError without an errno; an OSError from the
+    operating system (file gone, share down, disk full) always has one."""
+    if isinstance(error, OSError):
+        return error.errno is None
+    if 'memory' in str(error).lower():
+        return False
+    if type(error).__name__ in ('LibRawFileUnsupportedError', 'LibRawDataError'):
+        return True
+    return isinstance(error, (
+        SyntaxError, ValueError, EOFError, struct.error, Image.DecompressionBombError))
+
+
 def _save_atomic(img, output_path):
     """Encode to a sibling temp file then rename into place, so a kill
     mid-write (request abort, worker eviction) can never leave a truncated
@@ -432,11 +468,13 @@ def _save_atomic(img, output_path):
     try:
         img.save(tmp_path, fmt[0], **fmt[1])
         os.replace(tmp_path, output_path)
-    except BaseException:
+    except BaseException as e:
         try:
             os.remove(tmp_path)
         except OSError:
             pass
+        if isinstance(e, Exception):
+            raise OutputError(str(e)) from e
         raise
 
 
@@ -462,6 +500,8 @@ def process_image(input_path, outputs, quiet=False):
         if img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info):
             img = img.convert('RGB')
 
+        # Decode here, so that a bad source can't surface as a failure to save.
+        img.load()
         original_width, original_height = img.size
 
         for output in outputs:
@@ -521,7 +561,7 @@ def run_worker():
             process_image(request['inputPath'], request['outputs'], quiet=True)
             print(json.dumps({'id': req_id, 'ok': True}), flush=True)
         except Exception as e:
-            print(json.dumps({'id': req_id, 'error': str(e)}), flush=True)
+            print(json.dumps({'id': req_id, 'error': str(e), 'undecodable': is_undecodable(e)}), flush=True)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,12 @@ import { createAbortError, getRequestAbortSignal } from "../common/requestAbort.
 import { getLogger } from "../observability/logger.ts";
 import { clamp01 } from "../common/clamp01.ts";
 import { resolvePythonInvocation } from "./imagePythonInterpreter.ts";
-import { acquireWorker, destroyWorker, releaseWorker } from "./imageWorkerPool.ts";
+import {
+  acquireWorker,
+  destroyWorker,
+  releaseWorker,
+  UndecodableImageError,
+} from "./imageWorkerPool.ts";
 
 const log = getLogger("convertImage");
 
@@ -60,6 +65,8 @@ export class ImageConversionError extends Error {
     readonly inputPath: string,
     readonly stderr: string,
     readonly exitCode?: number,
+    /** The file's content is at fault, not the worker, the media share or the cache. */
+    readonly undecodable = false,
   ) {
     super(message);
     this.name = "ImageConversionError";
@@ -76,6 +83,7 @@ const buildConversionError = (
   inputPath: string,
   detail: string,
   exitCode?: number | null,
+  undecodable = false,
 ): ImageConversionError => {
   const normalizedError = detail.trim() || "Image conversion worker failed";
   const isCorrupt =
@@ -97,7 +105,13 @@ const buildConversionError = (
     { inputPath, exitCode, stderr: normalizedError },
     "Image conversion failed",
   );
-  return new ImageConversionError(message, inputPath, normalizedError, exitCode ?? undefined);
+  return new ImageConversionError(
+    message,
+    inputPath,
+    normalizedError,
+    exitCode ?? undefined,
+    undecodable,
+  );
 };
 
 // A conversion is seconds of work; anything this long means a wedged decoder.
@@ -173,6 +187,7 @@ const generateImageUnthrottled = async (
         inputPath,
         error instanceof Error ? error.message : String(error),
         worker.exitCode,
+        error instanceof UndecodableImageError,
       );
     });
 

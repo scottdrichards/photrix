@@ -307,3 +307,34 @@ export type ServerStatus = {
   system: SystemMetrics;
   arbitration?: ArbitrationState;
 };
+
+/** What a file's first bytes say it is. */
+export type UnreadableContent = "jpeg" | "png" | "gif" | "webp" | "heic" | "video";
+
+/**
+ * Why a library file can't be shown. `analysis` means only face and search
+ * analysis failed on it, which records no further detail.
+ */
+export type UnreadableReason =
+  | "empty"
+  | "incomplete"
+  | "wrong-type"
+  | "too-large"
+  | "damaged"
+  | "analysis";
+
+export type UnreadableFile = {
+  path: string;
+  sizeInBytes: number | null;
+  reason: UnreadableReason;
+  /** What the file really holds, when its extension says something else. */
+  contains?: UnreadableContent;
+  /** When it last failed (epoch ms). */
+  failedAt: number;
+};
+
+/** `GET /api/status/unreadable-files`. */
+export type UnreadableFilesResponse = { files: UnreadableFile[] };
+
+/** `POST /api/status/unreadable-files/retry`. */
+export type UnreadableRetryResponse = { queued: number };

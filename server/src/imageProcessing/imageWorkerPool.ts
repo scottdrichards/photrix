@@ -29,6 +29,9 @@ const WORKER_READY_TIMEOUT_MS = 30_000;
 const WORKER_IDLE_TTL_MS = 60_000;
 const STDERR_TAIL_LIMIT = 4_000;
 
+/** The worker opened the file and could not decode its content; the worker itself is fine. */
+export class UndecodableImageError extends Error {}
+
 export type PoolWorker = {
   child: ReturnType<typeof spawn>;
   ready: Promise<void>;
@@ -102,7 +105,13 @@ const createWorker = (command: string, baseArgs: string[]): PoolWorker => {
         const line = stdoutBuffer.slice(0, newline).trim();
         stdoutBuffer = stdoutBuffer.slice(newline + 1);
         if (!line) continue;
-        let message: { type?: string; id?: number | null; ok?: boolean; error?: string };
+        let message: {
+          type?: string;
+          id?: number | null;
+          ok?: boolean;
+          error?: string;
+          undecodable?: boolean;
+        };
         try {
           message = JSON.parse(line) as typeof message;
         } catch {
@@ -116,7 +125,12 @@ const createWorker = (command: string, baseArgs: string[]): PoolWorker => {
         if (!pending || message.id !== pending.id) continue;
         worker.pending = null;
         if (message.ok) pending.resolve();
-        else pending.reject(new Error(message.error ?? "unknown conversion error"));
+        else {
+          const detail = message.error ?? "unknown conversion error";
+          pending.reject(
+            message.undecodable ? new UndecodableImageError(detail) : new Error(detail),
+          );
+        }
       }
     });
 
