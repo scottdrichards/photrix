@@ -11,6 +11,9 @@ import {
 } from "./oauth/oauthServer.ts";
 import { readJsonBody } from "../common/readBody.ts";
 import { config } from "../config/config.ts";
+import { getLogger } from "../observability/logger.ts";
+
+const log = getLogger("mcpServer");
 
 // Streamable-HTTP MCP server that lets remote AI agents query the Photrix photo
 // library. It proxies every request to the Photrix REST API, so it can live on
@@ -174,9 +177,8 @@ const handleRequest = async (
     await mcp.connect(transport);
     await transport.handleRequest(req, res, body);
   } catch (err) {
-    if (!res.headersSent) {
-      jsonRpcError(res, 500, err instanceof Error ? err.message : String(err));
-    }
+    log.error({ err }, "MCP request failed");
+    if (!res.headersSent) jsonRpcError(res, 500, "Internal server error");
   }
 };
 

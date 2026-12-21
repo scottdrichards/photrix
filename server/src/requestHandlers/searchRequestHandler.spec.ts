@@ -1081,3 +1081,54 @@ describe("searchStatusRequestHandler", () => {
     });
   });
 });
+
+describe("searchRequestHandler error text", () => {
+  const throwing = (message: string) => async () => {
+    throw new Error(message);
+  };
+  const search = async (clipError: string) => {
+    const handler = await loadHandler({
+      embedText: throwing(clipError),
+      embedTextWithClap: throwing("clap: /srv/library/model.bin"),
+    });
+    const failing = throwing("SQLITE_ERROR: /srv/library/index.db");
+    const database = {
+      analysis: {
+        semanticSearch: failing,
+        audioSemanticSearch: failing,
+        audioTranscriptSearch: failing,
+        metadataSearch: failing,
+        captionSearch: failing,
+        pathSearch: jest.fn(async () => [
+          { folder: "/a/", fileName: "beach.jpg", mimeType: "image/jpeg", similarity: 1 },
+        ]),
+      },
+    } as unknown as IndexDatabase;
+    return { handler, database };
+  };
+
+  it("gives only a coarse reason in the debug diagnostics", async () => {
+    const { handler, database } = await search("clip /srv/library timed out after 5000ms");
+    const { res, getStatus, getJson } = createJsonResponse();
+    const req = makeReq("beach");
+    req.url += "&debug=1";
+    await handler(req, res, { database });
+
+    expect(getStatus()).toBe(200);
+    const { _diagnostics: diagnostics } = getJson();
+    expect(diagnostics.metadata).toMatchObject({ status: "rejected", reason: "error" });
+    expect(JSON.stringify(diagnostics)).toContain('"reason":"timeout"');
+    expect(JSON.stringify(getJson())).not.toMatch(/srv|SQLITE/);
+  });
+
+  it("leaves the cause out of a 503", async () => {
+    const { handler, database } = await search("clip: /srv/library/model.bin");
+    (database.analysis as unknown as { pathSearch: unknown }).pathSearch = async () => [];
+    const { res, getStatus, getJson } = createJsonResponse();
+    await handler(makeReq("beach"), res, { database });
+
+    expect(getStatus()).toBe(503);
+    expect(getJson().error).toBe("Search workers unavailable");
+    expect(JSON.stringify(getJson())).not.toMatch(/srv|SQLITE/);
+  });
+});

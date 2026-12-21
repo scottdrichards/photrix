@@ -109,10 +109,17 @@ describe("filterToSQL", () => {
     expect(result.params).toEqual(["IMG_%.jpg"]);
   });
 
-  it("builds relativePath regex search using folder and fileName", () => {
-    const result = filterToSQL({ relativePath: { regex: ".*\\.heic$" } });
-    expect(result.where).toBe("(folder || fileName) REGEXP ?");
-    expect(result.params).toEqual([".*\\.heic$"]);
+  it.each<[string, unknown]>([
+    ["on a path", { relativePath: { regex: "\\.heic$" } }],
+    ["on a list field", { tags: { regex: "beach" } }],
+    ["on a transcript", { transcriptSearch: { regex: "hello" } }],
+    ["with catastrophic backtracking", { fileName: { regex: "^(a+)+$" } }],
+    ["that is not a valid pattern", { fileName: { regex: "(" } }],
+    ["that is empty", { fileName: { regex: "" } }],
+    ["beside another operator", { fileName: { includes: "a", regex: "b" } }],
+    ["nested", { operation: "not", conditions: [{ fileName: { regex: "a" } }] }],
+  ])("refuses a regex %s", (_name, filter) => {
+    expect(() => filterToSQL(filter as FilterElement)).toThrow(FilterCompileError);
   });
 
   it("builds nested logical filters", () => {

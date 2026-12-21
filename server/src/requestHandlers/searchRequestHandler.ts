@@ -9,6 +9,7 @@ import {
   type ShareScope,
 } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
+import { filterToSQL } from "../indexDatabase/filterToSQL.ts";
 import { embedText } from "../imageAnalysis/imageAnalysisWorker.ts";
 import { embedTextWithClap } from "../audioProcessing/clapWorker.ts";
 import { getLogger } from "../observability/logger.ts";
@@ -31,6 +32,16 @@ import { judgeMatchStrength } from "./searchMatchStrength.ts";
 import type { ScoredSearchHits } from "../indexDatabase/analysisSearch.ts";
 
 const log = getLogger("searchRequestHandler");
+
+const reasonText = (reason: unknown): string =>
+  reason instanceof Error ? reason.message : String(reason);
+
+/**
+ * What a client may be told about a failed source: never the error text, which
+ * can carry paths, addresses or SQL. The text goes to the log.
+ */
+const coarseReason = (reason: unknown): "timeout" | "error" =>
+  reasonText(reason).includes("timed out") ? "timeout" : "error";
 
 /** How many results a search with no good match shows, unless asked for all. */
 const CLOSEST_RESULTS = 8;
@@ -143,6 +154,9 @@ export const searchRequestHandler = async (
         : { operation: "and" as const, conditions };
 
   const dbFilter = filter;
+  // Each source compiles the filter itself, and a source that throws only counts
+  // as failed. Compiling it here makes a bad filter a 400, not an empty result.
+  filterToSQL(dbFilter);
 
   // Which kinds of matching to run. Absent `sources` means both (the default);
   // a comma-separated subset narrows the search and skips the slow ML workers
@@ -288,13 +302,15 @@ export const searchRequestHandler = async (
       return [];
     }
     if (result.status !== "fulfilled") {
-      const reason =
-        result.reason instanceof Error ? result.reason.message : String(result.reason);
-      diagnostics[label] = { status: "rejected", ms: timings[label], reason };
+      diagnostics[label] = {
+        status: "rejected",
+        ms: timings[label],
+        reason: coarseReason(result.reason),
+      };
       log.warn(
         {
           source: label,
-          reason,
+          reason: reasonText(result.reason),
           embedMs: stageTimings[`${label}Embed`],
           scanMs: stageTimings[`${label}Scan`],
         },
@@ -362,6 +378,9 @@ export const searchRequestHandler = async (
     result: PromiseSettledResult<Array<SearchResult>>,
     hits: Array<SearchResult>,
   ) => {
+    if (enabled && result.status === "rejected") {
+      log.warn({ source: label, reason: reasonText(result.reason) }, "search source failed");
+    }
     diagnostics[label] = !enabled
       ? { status: "skipped" }
       : result.status === "fulfilled"
@@ -369,7 +388,7 @@ export const searchRequestHandler = async (
         : {
             status: "rejected",
             ms: timings[label],
-            reason: result.reason instanceof Error ? result.reason.message : String(result.reason),
+            reason: coarseReason(result.reason),
           };
   };
   recordTextDiagnostics("metadata", useMetadata, metadataResult, metadataHits);
@@ -458,13 +477,8 @@ export const searchRequestHandler = async (
     useAudio &&
     clapResult.status === "rejected"
   ) {
-    const message =
-      clipResult.reason instanceof Error
-        ? clipResult.reason.message
-        : String(clipResult.reason);
     return writeJson(res, 503, {
       error: "Search workers unavailable",
-      message,
       sourceStatus,
       hint: "Run: bun run --filter server python:install",
     });

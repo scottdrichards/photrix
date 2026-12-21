@@ -100,7 +100,8 @@ const serveConvertedImage = async (
     return true;
   } catch (error) {
     if (error instanceof ImageConversionError) {
-      writeJson(res, 422, { error: "Invalid image", message: error.message });
+      // convertImage has logged the details, which name the file's path.
+      writeJson(res, 422, { error: "Invalid image" });
       return true;
     }
     return false;

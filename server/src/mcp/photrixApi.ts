@@ -14,6 +14,9 @@ import type {
   FilterElement as SharedFilterElement,
 } from "@photrix/filter-contract";
 import { config } from "../config/config.ts";
+import { getLogger } from "../observability/logger.ts";
+
+const log = getLogger("photrixApi");
 
 /** How *this process* reaches Photrix: usually a loopback address. */
 export const photrixBaseUrl = (): string => config().mcp.baseUrl;
@@ -216,12 +219,12 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         throw new Error(
-          `Photrix request timed out after ${config().mcp.timeoutMs}ms (${pathWithQuery}). Is the server running at ${config().mcp.baseUrl}?`,
+          `Photrix request timed out after ${config().mcp.timeoutMs}ms (${pathWithQuery}). Is the server running?`,
         );
       }
-      throw new Error(
-        `Could not reach Photrix at ${config().mcp.baseUrl}${pathWithQuery}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      // Logged, not returned: the cause and the base URL name an internal host.
+      log.error({ err, baseUrl: config().mcp.baseUrl }, "Could not reach Photrix");
+      throw new Error("Could not reach Photrix. Is the server running?");
     }
     if (!res.ok) {
       const detail = await res.text().catch(() => "");

@@ -52,7 +52,8 @@ type FilterToSQLOptions = {
  * Converts a FilterElement to SQL WHERE clause and parameters.
  * Returns empty string for no filter.
  *
- * Always throws `FilterCompileError` on a key that is not a filterable field.
+ * Always throws `FilterCompileError` on a key that is not a filterable field,
+ * and on a `regex` constraint.
  */
 export const filterToSQL = (
   filter: FilterElement,
@@ -137,6 +138,13 @@ const buildFilterSQL = (
     if (constraint === undefined) {
       // No constraint on this field
       continue;
+    }
+
+    // Refused, not dropped: a dropped clause widens the result. A caller's
+    // pattern would run once per row on a database worker that nothing can
+    // interrupt, and some short patterns take minutes on one file name.
+    if (constraint && typeof constraint === "object" && "regex" in constraint) {
+      throw new FilterCompileError("regex matching is not supported; use glob or includes");
     }
 
     const sql = constraintToSQL(key as FilterField, constraint);
@@ -239,7 +247,6 @@ const constraintToSQL = (
       typeof constraint === "object" &&
       ("includes" in constraint ||
         "glob" in constraint ||
-        "regex" in constraint ||
         "startsWith" in constraint ||
         "notStartsWith" in constraint)
     ) {
@@ -248,7 +255,6 @@ const constraintToSQL = (
         constraint as {
           includes?: string;
           glob?: string;
-          regex?: string;
           startsWith?: string;
           notStartsWith?: string;
         },
@@ -313,7 +319,7 @@ const constraintToSQL = (
       return { where: "1 = 0", params: [] };
     }
 
-    // Check if array contains strings (for glob/regex matching) or primitives
+    // Check if array contains strings (for glob matching) or primitives
     if (typeof constraint[0] === "string") {
       if (isStringArrayJsonField) {
         const allValuesMustMatch = constraint
@@ -337,7 +343,7 @@ const constraintToSQL = (
       }
       // Multiple string constraints
       const conditions = constraint.map(() => {
-        // For now, treat as exact matches. Could be enhanced for glob/regex
+        // For now, treat as exact matches. Could be enhanced for glob
         return `${sqlField} = ?`;
       });
       return {
@@ -362,11 +368,10 @@ const constraintToSQL = (
       return rangeToSQL(sqlField, constraint);
     }
 
-    // Check for StringSearch (has includes, glob, regex, startsWith, notStartsWith)
+    // Check for StringSearch (has includes, glob, startsWith, notStartsWith)
     if (
       "includes" in constraint ||
       "glob" in constraint ||
-      "regex" in constraint ||
       "startsWith" in constraint ||
       "notStartsWith" in constraint
     ) {
@@ -427,7 +432,6 @@ const stringSearchToSQL = (
   search: {
     includes?: string;
     glob?: string;
-    regex?: string;
     startsWith?: string;
     notStartsWith?: string;
   },
@@ -485,19 +489,6 @@ const stringSearchToSQL = (
     return {
       where: `${field} LIKE ?`,
       params: [likePattern],
-    };
-  }
-
-  if (search.regex) {
-    if (isStringArrayJsonField) {
-      return {
-        where: `EXISTS (SELECT 1 FROM json_each(${field}) WHERE value REGEXP ?)`,
-        params: [search.regex],
-      };
-    }
-    return {
-      where: `${field} REGEXP ?`,
-      params: [search.regex],
     };
   }
 

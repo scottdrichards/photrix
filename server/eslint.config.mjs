@@ -19,7 +19,7 @@ const modules = withConfig({
   accel: ["python"],
   featureFlags: ["common"],
   feedback: ["common"],
-  mcp: ["common"],
+  mcp: ["common", "observability"],
   taskOrchestrator: ["common", "observability"],
   backgroundTasks: ["taskOrchestrator"],
   auth: ["common", "observability"],

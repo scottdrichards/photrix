@@ -286,7 +286,7 @@ describe("faceIdentifyRequestHandler answers", () => {
     expect(response.status()).toBe(502);
     expect(response.json()).toEqual({
       error: "No frame could be analyzed",
-      frames: [{ frame: 0, faces: 0, error: "detector failed" }],
+      frames: [{ frame: 0, faces: 0, error: "Frame could not be analyzed" }],
     });
   });
 

@@ -2,6 +2,11 @@ import type * as http from "http";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import { writeJson } from "../common/writeJson.ts";
+import { FilterCompileError } from "../indexDatabase/filterToSQL.ts";
+import { getLogger } from "../observability/logger.ts";
+import { parseFilterParam } from "./parseFilterParam.ts";
+
+const log = getLogger("suggestionsRequestHandler");
 
 type SuggestionsField =
   | "personInImage"
@@ -44,7 +49,6 @@ export const suggestionsRequestHandler = async (
     const includeSubfolders = url.searchParams.get("includeSubfolders") === "true";
     const includeCounts = url.searchParams.get("includeCounts") === "true";
     const limitParam = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
-    const filterParam = url.searchParams.get("filter");
 
     if (!isSuggestionsField(fieldParam)) {
       writeJson(res, 400, { error: "Invalid field" });
@@ -60,9 +64,7 @@ export const suggestionsRequestHandler = async (
         }
       : {};
 
-    const extraFilter: FilterElement | null = filterParam
-      ? (JSON.parse(filterParam) as FilterElement)
-      : null;
+    const extraFilter = parseFilterParam(url.searchParams.get("filter"));
 
     const filterParts: FilterElement[] = [
       ...(shareFilter ? [shareFilter] : []),
@@ -100,9 +102,10 @@ export const suggestionsRequestHandler = async (
 
     writeJson(res, 200, { suggestions });
   } catch (error) {
-    writeJson(res, 400, {
-      error: "Invalid suggestions query",
-      message: error instanceof Error ? error.message : String(error),
-    });
+    // The caller's mistake: createServer answers it with a 400.
+    if (error instanceof FilterCompileError) throw error;
+    // The message stays in the log: it can name absolute paths or SQL.
+    log.error({ err: error }, "Suggestions query failed");
+    writeJson(res, 500, { error: "Internal server error" });
   }
 };
