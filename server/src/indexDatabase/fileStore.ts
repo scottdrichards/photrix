@@ -96,6 +96,10 @@ export class FileStore {
         sql: "UPDATE fileEmbeddings SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
         params: [newFolder, newFile, oldFolder, oldFile],
       },
+      {
+        sql: "UPDATE OR REPLACE unreadableFiles SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
+        params: [newFolder, newFile, oldFolder, oldFile],
+      },
     ]);
     await this.vectorIndex.move(
       { folder: oldFolder, fileName: oldFile },
@@ -380,6 +384,10 @@ export class FileStore {
       folder,
       fileName,
     ]);
+    await this.db.run("DELETE FROM unreadableFiles WHERE folder = ? AND fileName = ?", [
+      folder,
+      fileName,
+    ]);
     this.invalidateStatusCounts();
     return result.changes === 1;
   }
@@ -403,6 +411,10 @@ export class FileStore {
       fileName,
     );
     await this.removeFromVectorIndex(folder, fileName);
+    await this.db.run("DELETE FROM unreadableFiles WHERE folder = ? AND fileName = ?", [
+      folder,
+      fileName,
+    ]);
     const result = await this.db.run(
       `UPDATE files SET
          infoProcessedAt = NULL,
@@ -457,6 +469,10 @@ export class FileStore {
           sql: "DELETE FROM audioSegments WHERE folder = ? AND fileName = ?",
           params: [folder, fileName] as unknown[],
         },
+        {
+          sql: "DELETE FROM unreadableFiles WHERE folder = ? AND fileName = ?",
+          params: [folder, fileName] as unknown[],
+        },
       ];
     });
 
@@ -480,6 +496,7 @@ export class FileStore {
       ...deleteFacesStatements(where, params),
       { sql: `DELETE FROM fileEmbeddings WHERE ${where}`, params },
       { sql: `DELETE FROM audioSegments WHERE ${where}`, params },
+      { sql: `DELETE FROM unreadableFiles WHERE ${where}`, params },
     ];
     await this.db.transaction(statements);
     await this.vectorIndex.removeFolder(base);

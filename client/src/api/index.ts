@@ -127,3 +127,4 @@ export type { DefaultExclusionFilter } from "./settings";
 export { fetchDefaultExclusionFilter, setDefaultExclusionFilter } from "./settings";
 
 export { fetchFeatureFlags, setFeatureFlagOverride } from "./featureFlags";
+export { fetchUnreadableFiles, retryUnreadableFiles } from "./unreadableFiles";

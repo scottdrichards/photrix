@@ -12,11 +12,12 @@ import css from "./StatusModal.module.css";
 import { StatusCoverage } from "./StatusCoverage";
 import { syncDialogOpenState } from "../syncDialogOpenState";
 import { FeatureFlagsPanel } from "./FeatureFlagsPanel";
+import { UnreadableFilesPanel } from "./UnreadableFilesPanel";
 import { logFailure } from "../../logFailure";
 import { ComputeSection, SystemUtilization } from "./SystemMetrics";
 import { DevTracker } from "./DevTracker";
 
-type ActiveTab = "tasks" | "devtracker" | "flags";
+type ActiveTab = "tasks" | "unreadable" | "devtracker" | "flags";
 
 type StatusModalProps = {
   isOpen: boolean;
@@ -204,6 +205,12 @@ export const StatusModal = ({ isOpen, onDismiss }: StatusModalProps) => {
               Background tasks
             </button>
             <button
+              className={`btn ${activeTab === "unreadable" ? "btn-primary" : "btn-ghost"} ${css.tabBtn}`}
+              onClick={() => setActiveTab("unreadable")}
+            >
+              Unreadable files
+            </button>
+            <button
               className={`btn ${activeTab === "devtracker" ? "btn-primary" : "btn-ghost"} ${css.tabBtn}`}
               onClick={() => setActiveTab("devtracker")}
             >
@@ -218,6 +225,7 @@ export const StatusModal = ({ isOpen, onDismiss }: StatusModalProps) => {
           </div>
         </div>
 
+        {isOpen && activeTab === "unreadable" && <UnreadableFilesPanel />}
         {activeTab === "devtracker" && <DevTracker />}
         {activeTab === "flags" && <FeatureFlagsPanel />}
 

@@ -1,6 +1,6 @@
 import exifr from "exifr";
 import sharp from "sharp";
-import { access, mkdir } from "fs/promises";
+import { access, mkdir, writeFile } from "fs/promises";
 import { dirname } from "path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import { IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
@@ -151,30 +151,38 @@ export const convertEmbeddedThumbnail = async (
     thumbAspect !== null &&
     Math.abs(thumbAspect - targetAspect) > ASPECT_TOLERANCE;
 
-  if (needsCrop && targetAspect !== null) {
-    // Cap the long side to maxHeight, derive the short side from targetAspect.
-    // Landscape (aspect ≥ 1): long side = width → width=maxHeight, height=maxHeight/aspect.
-    // Portrait  (aspect < 1): long side = height → height=maxHeight, width=maxHeight*aspect.
-    const resizeW = targetAspect >= 1 ? maxHeight : Math.round(maxHeight * targetAspect);
-    const resizeH = targetAspect >= 1 ? Math.round(maxHeight / targetAspect) : maxHeight;
-    pipeline = pipeline.resize({
-      width: resizeW,
-      height: resizeH,
-      fit: "cover",
-      position: "centre",
-      withoutEnlargement: true,
-    });
-  } else {
-    pipeline = pipeline.resize({
-      height: maxHeight,
-      width: maxHeight,
-      fit: "inside",
-      withoutEnlargement: true,
-    });
+  let webp: Buffer;
+  try {
+    if (needsCrop && targetAspect !== null) {
+      // Cap the long side to maxHeight, derive the short side from targetAspect.
+      // Landscape (aspect ≥ 1): long side = width → width=maxHeight, height=maxHeight/aspect.
+      // Portrait  (aspect < 1): long side = height → height=maxHeight, width=maxHeight*aspect.
+      const resizeW = targetAspect >= 1 ? maxHeight : Math.round(maxHeight * targetAspect);
+      const resizeH = targetAspect >= 1 ? Math.round(maxHeight / targetAspect) : maxHeight;
+      pipeline = pipeline.resize({
+        width: resizeW,
+        height: resizeH,
+        fit: "cover",
+        position: "centre",
+        withoutEnlargement: true,
+      });
+    } else {
+      pipeline = pipeline.resize({
+        height: maxHeight,
+        width: maxHeight,
+        fit: "inside",
+        withoutEnlargement: true,
+      });
+    }
+    webp = await pipeline.webp({ quality: 80 }).toBuffer();
+  } catch (error) {
+    // A damaged thumbnail says nothing about the photo it is embedded in.
+    log.debug({ filePath, err: error }, "Embedded thumbnail could not be decoded");
+    return null;
   }
 
   await mkdir(dirname(cachedPath), { recursive: true });
-  await pipeline.webp({ quality: 80 }).toFile(cachedPath);
+  await writeFile(cachedPath, webp);
 
   return cachedPath;
 };

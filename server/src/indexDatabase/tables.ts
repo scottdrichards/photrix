@@ -428,6 +428,22 @@ export const tables = {
     ],
     compositeIndexes: [],
   },
+  /**
+   * Files that can't be decoded, with the size and mtime they had then. Its own
+   * table because it must survive a rollback; see unreadableFileStore.ts.
+   */
+  unreadableFiles: {
+    columns: [
+      { name: "folder", type: "TEXT", isPrimaryKey: true },
+      { name: "fileName", type: "TEXT", isPrimaryKey: true },
+      { name: "sizeInBytes", type: "INTEGER" },
+      { name: "mtimeMs", type: "INTEGER" },
+      { name: "reason", type: "TEXT" },
+      { name: "contains", type: "TEXT" },
+      { name: "failedAt", type: "INTEGER" },
+    ],
+    compositeIndexes: [],
+  },
   faceClusters: {
     columns: [
       { name: "id", type: "INTEGER", isPrimaryKey: true },

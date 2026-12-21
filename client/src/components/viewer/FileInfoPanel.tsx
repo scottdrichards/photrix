@@ -5,10 +5,10 @@ import { isSharedView } from "../../hooks/useShareFilter";
 import { DescriptionEditor } from "./DescriptionEditor";
 import css from "./FullscreenViewer.module.css";
 import { lazyPart } from "../../lazyPart";
+import { formatFileSize } from "../../formatFileSize";
 import {
   formatAperture,
   formatDuration,
-  formatFileSize,
   formatFocalLength,
   formatShutterSpeed,
 } from "./photoInfoFormat";

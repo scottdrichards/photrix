@@ -52,6 +52,14 @@ const UNREADABLE_INPUT =
  */
 const NOTHING_DECODED = /Output file is empty|Nothing was written into output file/i;
 
+/** ffmpeg could not read its input, which says nothing about the file's content. */
+const INPUT_UNREACHABLE =
+  /Input\/output error|No such file|Permission denied|Cannot allocate memory|No space left|Stale file handle|Host is down|Resource temporarily unavailable/i;
+
+/** Whether ffmpeg's output is a verdict on the file itself, not on reaching it. */
+export const isUnreadableVideoError = (message: string): boolean =>
+  UNREADABLE_INPUT.test(message) && !INPUT_UNREACHABLE.test(message);
+
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 

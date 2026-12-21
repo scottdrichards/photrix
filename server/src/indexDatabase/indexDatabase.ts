@@ -22,6 +22,7 @@ import { MaintenanceStore } from "./maintenanceStore.ts";
 import { StatsStore } from "./statsStore.ts";
 import { SuggestionStore } from "./suggestionStore.ts";
 import { TaskQueueStore } from "./taskQueueStore.ts";
+import { UnreadableFileStore } from "./unreadableFileStore.ts";
 
 const log = getLogger("IndexDatabase");
 
@@ -66,6 +67,7 @@ export class IndexDatabase {
   moments!: MomentStore;
   places!: PlaceStore;
   analysis!: AnalysisStore;
+  unreadable!: UnreadableFileStore;
   // Set when a root file-system scan can't confirm the media root is actually
   // mounted (missing directory, or a scan that found zero files while the
   // index already has entries — the empty-mount-masquerading-as-real-library
@@ -156,6 +158,7 @@ export class IndexDatabase {
     this.suggestions = new SuggestionStore(this.db);
     this.geo = new GeoStore(this.db);
     this.tasks = new TaskQueueStore(this.db);
+    this.unreadable = new UnreadableFileStore(this.db);
     this.maintenance = new MaintenanceStore(this.db, this.dbFilePath);
     // On the critical path, like the EXIF backfills above: a row that gains an
     // image type here must be on the EXIF queue before the tasks start. It is

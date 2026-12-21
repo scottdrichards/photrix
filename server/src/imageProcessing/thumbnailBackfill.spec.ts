@@ -154,6 +154,7 @@ describe("processThumbnailBackfill", () => {
         getThumbnailBackfillCandidates: async () =>
           lists[Math.min(calls++, lists.length - 1)],
       },
+      unreadable: { getFingerprints: async () => new Map() },
     } as unknown as import("../indexDatabase/indexDatabase.ts").IndexDatabase;
     return { database, calls: () => calls };
   };
