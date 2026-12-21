@@ -45,8 +45,11 @@ export const redactRequestPath = (url: string): string => {
 
 // Diagnostics `data` keys that carry a library path, and ones that carry
 // search text. Path values are tokenized; search values are dropped.
-const PATH_KEYS = new Set(["path", "subPath", "videoPath", "filePath", "hlsDir", "file"]);
-const SEARCH_KEYS = new Set(["q", "query", "semanticQuery", "searchQuery"]);
+export const PATH_KEYS = new Set([
+  "path", "subPath", "videoPath", "filePath", "hlsDir", "file",
+  "relativePath", "fullPath", "oldPath", "newPath", "dest", "folder", "fileName", "frame", "dir", "cwd",
+]);
+export const SEARCH_KEYS = new Set(["q", "query", "semanticQuery", "searchQuery"]);
 
 const scrubValue = (value: unknown, depth: number): unknown => {
   // Request URLs (e.g. a negotiated `/api/files/<path>?representation=hls`)
