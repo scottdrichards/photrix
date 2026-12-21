@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -9,6 +9,8 @@ import { issueShareToken, issueToken } from "./auth/authService.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import { FeedbackStore } from "./feedback/feedbackStore.ts";
+import { readFingerprint } from "./imageProcessing/diagnoseUnreadable.ts";
+import { resolvePythonInvocation } from "./imageProcessing/imagePythonInterpreter.ts";
 import { processThumbnailBackfill } from "./imageProcessing/thumbnailBackfill.ts";
 import { shutdownImageConversionWorkers } from "./imageProcessing/imageWorkerPool.ts";
 import { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
@@ -16,6 +18,7 @@ import { openIndexSqlite } from "./indexDatabase/openIndexSqlite.ts";
 import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import type { Task } from "./taskOrchestrator/taskTypes.ts";
+import { hasFfmpeg } from "./videoProcessing/brokenVideos.fixture.ts";
 
 // Real decoders over real files: what counts is which failures they report.
 jest.setTimeout(60_000);
@@ -23,8 +26,16 @@ jest.setTimeout(60_000);
 overrideConfig({ PORT: "0" });
 const { createServer } = await import("./createServer.ts");
 
+const hasPython = await resolvePythonInvocation().then(
+  () => true,
+  () => false,
+);
+const itWithDecoders = hasFfmpeg && hasPython ? it : it.skip;
+
 const config = { isEnabled: () => true, bytesPerSecond: 1e12, maxLoad: 1e9 };
 const noWait = { sleep: async () => {}, getLoad: () => 0 };
+
+const BROKEN = ["cut.jpg", "cut.heic", "empty.png", "clip.heic", "cut.mov"];
 
 describe("unreadable files", () => {
   let root: string;
@@ -57,6 +68,12 @@ describe("unreadable files", () => {
       ...(contains ? [contains] : []),
     ]);
 
+  const rememberDamaged = async (name: string) =>
+    database.unreadable.remember(`/${name}`, await readFingerprint(inLibrary(name)), {
+      reason: "damaged",
+      contains: null,
+    });
+
   beforeEach(async () => {
     root = mkdtempSync(path.join(os.tmpdir(), "photrix-unreadable-"));
     library = path.join(root, "library");
@@ -77,14 +94,7 @@ describe("unreadable files", () => {
     writeFileSync(inLibrary("clip.heic"), Buffer.from("\0\0\0\x14ftypqt  \0\0\0\0qt  \0\0\0\x08mdat", "latin1"));
     writeFileSync(inLibrary("cut.mov"), Buffer.from("\0\0\0\x14ftypqt  \0\0\0\0qt  \0\0\0\x08wide\0\0\xff\xffmdat123", "latin1"));
     await start();
-    await database.files.addPaths([
-      "good.jpg",
-      "cut.jpg",
-      "cut.heic",
-      "empty.png",
-      "clip.heic",
-      "cut.mov",
-    ]);
+    await database.files.addPaths(["good.jpg", ...BROKEN]);
   });
 
   afterEach(async () => {
@@ -100,7 +110,7 @@ describe("unreadable files", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("remembers files that can't be decoded, and why, across a restart", async () => {
+  itWithDecoders("remembers files that can't be decoded, and why, across a restart", async () => {
     expect(await runPass()).toBe("Up to date (1 made, 5 unreadable)");
     expect(await listed()).toEqual([
       ["/clip.heic", "wrong-type", "video"],
@@ -116,7 +126,7 @@ describe("unreadable files", () => {
     expect(remember).not.toHaveBeenCalled(); // no attempt was made
   });
 
-  it("tries a file again once it changes, and forgets it when it decodes", async () => {
+  itWithDecoders("tries a file again once it changes, and forgets it when it decodes", async () => {
     await runPass();
     copyFileSync(inLibrary("good.jpg"), inLibrary("cut.jpg"));
     await restart();
@@ -124,16 +134,11 @@ describe("unreadable files", () => {
     expect((await listed()).map(([p]) => p)).not.toContain("/cut.jpg");
   });
 
-  it("retries an unchanged file only when asked, and keeps it listed if it still fails", async () => {
+  itWithDecoders("retries an unchanged file only when asked, and keeps it listed if it still fails", async () => {
     await runPass();
     await database.analysis.saveImageAnalysisDecodeError("/good.jpg");
     // As after a decoder fix: good.jpg is marked, but nothing is wrong with it.
-    const { size, mtimeMs } = statSync(inLibrary("good.jpg"));
-    await database.unreadable.remember(
-      "/good.jpg",
-      { sizeInBytes: size, mtimeMs: Math.round(mtimeMs) },
-      { reason: "damaged", contains: null },
-    );
+    await rememberDamaged("good.jpg");
     await runPass(new Set(["/good.jpg", "/cut.jpg"]));
     expect((await listed()).map(([p]) => p)).toEqual([
       "/clip.heic",
@@ -144,10 +149,21 @@ describe("unreadable files", () => {
     ]);
   });
 
-  it("does not remember a file the media share could not deliver", async () => {
+  itWithDecoders("does not remember a file the media share could not deliver", async () => {
     rmSync(inLibrary("cut.jpg"));
     expect(await runPass()).toBe("Up to date (1 made, 1 failed, 4 unreadable)");
     expect((await listed()).map(([p]) => p)).not.toContain("/cut.jpg");
+  });
+
+  it("skips a remembered file after a restart, until it changes", async () => {
+    await database.files.removePaths(
+      ["good.jpg", ...BROKEN].filter((name) => name !== "cut.jpg").map((name) => `/${name}`),
+    );
+    await rememberDamaged("cut.jpg");
+    await restart();
+    expect(await runPass()).toBe("Up to date (0 made, 1 unreadable)");
+    copyFileSync(inLibrary("good.jpg"), inLibrary("cut.jpg"));
+    expect(await runPass()).not.toContain("unreadable");
   });
 
   it("does not blame the file when the converter can't start or write", async () => {
@@ -159,7 +175,7 @@ describe("unreadable files", () => {
   });
 
   it("follows a file that is moved, re-synced or removed", async () => {
-    await runPass();
+    for (const name of BROKEN) await rememberDamaged(name);
     await database.files.moveFile("/cut.jpg", "/sub/moved.jpg");
     await database.files.removeFile("/cut.mov");
     await database.files.removePaths(["/empty.png"]);
@@ -224,7 +240,7 @@ describe("unreadable files", () => {
     });
 
     it("lists files for the owner and queues one retry at a time", async () => {
-      await runPass();
+      for (const name of BROKEN) await rememberDamaged(name);
       const owner = issueToken();
       const list = await call("GET", "unreadable-files", owner);
       expect(list.status).toBe(200);
