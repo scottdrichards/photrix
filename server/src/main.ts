@@ -59,6 +59,7 @@ import { detectAccelerators } from "./accel/detectAccelerators.ts";
 import { registerBackgroundTasks } from "./backgroundTasks/registerBackgroundTasks.ts";
 import { setPlaybackLifecycleHooks } from "./videoProcessing/hlsSession.ts";
 import { resolveDetectedImageAnalysisEnv } from "./imageAnalysis/imageAnalysisRuntime.ts";
+import { listPeopleFaces } from "./imageProcessing/faceCropBackfill.ts";
 import { ensureImageConversionReady } from "./imageProcessing/convertImage.ts";
 import { shutdownImageConversionWorkers } from "./imageProcessing/imageWorkerPool.ts";
 import { startMcpServer } from "./mcp/mcpServer.ts";
@@ -358,6 +359,7 @@ const startServer = async () => {
         processThumbnailBackfill(database, {
           ...thumbnailBackfillConfig,
           isEnabled: () => featureFlags.isEnabled("thumbnailBackfill"),
+          listPeopleFaces: () => listPeopleFaces(database),
         }),
       // One file at a time through the shared conversion pool: about one
       // decode's worth of CPU, so it fits beside image analysis. It also

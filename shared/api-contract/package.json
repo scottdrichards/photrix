@@ -8,6 +8,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./face-crop": {
+      "types": "./src/faceCrop.ts",
+      "default": "./src/faceCrop.ts"
+    },
     "./feature-flags": {
       "types": "./src/featureFlags.ts",
       "default": "./src/featureFlags.ts"

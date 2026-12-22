@@ -199,6 +199,142 @@ describe("processThumbnailBackfill", () => {
     expect(await runner.getStatus?.()).toMatchObject({ itemsProcessed: 3, total: 3 });
   });
 
+  const face = (name: string, faceId: number) => ({
+    path: `/${name}`,
+    fileName: name,
+    box: { x: 0.5, y: 0.4, width: 0.1, height: 0.2 },
+    mimeType: "image/jpeg",
+    dimensionWidth: null,
+    dimensionHeight: null,
+    regions: null,
+    faceId,
+  });
+
+  it("starts each pass with the People list's face crops, making only the missing ones", async () => {
+    const { getImageCropCachePath } = await import("./convertImage.ts");
+    const { faceCropRegion } = await import("@photrix/api-contract/face-crop");
+    const { default: sharp } = await import("sharp");
+    const library = join(tempRoot, "library");
+    const cropPath = (name: string) => {
+      const { x, y, w, h } = faceCropRegion(face(name, 0).box);
+      return getImageCropCachePath(
+        join(library, name),
+        { x, y, width: w, height: h },
+        320,
+      );
+    };
+    await touch(cropPath("cached-face.jpg"));
+    await mkdir(library, { recursive: true });
+    await sharp({ create: { width: 640, height: 480, channels: 3, background: "teal" } })
+      .jpeg()
+      .toFile(join(library, "missing-face.jpg"));
+
+    const events: string[] = [];
+    const { database } = fakeDatabase([[await cachedVideo("after-faces.mp4")]]);
+    const list = database.tasks.getThumbnailBackfillCandidates;
+    database.tasks.getThumbnailBackfillCandidates = () => {
+      events.push("grid");
+      return list();
+    };
+    const run = () =>
+      mod.processThumbnailBackfill(
+        database,
+        {
+          ...config,
+          listPeopleFaces: async () => {
+            events.push("faces");
+            return [face("cached-face.jpg", 1), face("missing-face.jpg", 2)];
+          },
+        },
+        { ...fakeClock(), getLoad: () => 0 },
+      );
+
+    const first = run();
+    await first.onComplete();
+    expect(events).toEqual(["faces", "grid"]);
+    expect((await first.getStatus()).description).toBe("Up to date (1 made)");
+    const { width, height } = await sharp(cropPath("missing-face.jpg")).metadata();
+    expect(Math.max(width ?? 0, height ?? 0)).toBeLessThanOrEqual(320);
+
+    const second = run();
+    await second.onComplete();
+    expect((await second.getStatus()).description).toBe("Up to date (0 made)");
+  });
+
+  it("still makes the grid's thumbnails when the faces can't be listed or cut", async () => {
+    const outcome = async (
+      name: string,
+      listPeopleFaces: () => Promise<ReturnType<typeof face>[]>,
+    ) => {
+      const runner = mod.processThumbnailBackfill(
+        fakeDatabase([[await cachedVideo(name)]]).database,
+        { ...config, listPeopleFaces },
+        { ...fakeClock(), getLoad: () => 0 },
+      );
+      await runner.onComplete();
+      const { itemsProcessed, description } = await runner.getStatus();
+      return { itemsProcessed, description };
+    };
+    expect(
+      await outcome("after-failure.mp4", () =>
+        Promise.reject(new Error("index is busy")),
+      ),
+    ).toEqual({ itemsProcessed: 1, description: "Up to date (0 made)" });
+    const gone = async () => [face("no-such-file.jpg", 3)];
+    expect(await outcome("after-gone.mp4", gone)).toEqual({
+      itemsProcessed: 1,
+      description: "Up to date (0 made, 1 failed)",
+    });
+    // Not tried again straight away on the next pass.
+    expect(await outcome("after-gone.mp4", gone)).toEqual({
+      itemsProcessed: 1,
+      description: "Up to date (0 made)",
+    });
+  });
+
+  it("leaves the face crops alone while its flag is off, on a retry, and for unreadable files", async () => {
+    let listed = 0;
+    let enabled = false;
+    const listPeopleFaces = async () => {
+      listed += 1;
+      return [face("damaged-face.jpg", 4)];
+    };
+    const damaged = join(tempRoot, "library", "damaged-face.jpg");
+    await touch(damaged);
+    const { readFingerprint } = await import("./diagnoseUnreadable.ts");
+    const fingerprint = await readFingerprint(damaged);
+    const { database } = fakeDatabase([[await cachedVideo("flagged.mp4")]]);
+    database.unreadable.getFingerprints = async () =>
+      new Map([["/damaged-face.jpg", fingerprint]]);
+
+    const clock = fakeClock();
+    const runner = mod.processThumbnailBackfill(
+      database,
+      { ...config, isEnabled: () => enabled, listPeopleFaces },
+      {
+        now: clock.now,
+        getLoad: () => 0,
+        sleep: async (ms: number) => {
+          expect(listed).toBe(0);
+          enabled = true;
+          await clock.sleep(ms);
+        },
+      },
+    );
+    await runner.onComplete();
+    expect(listed).toBe(1);
+    expect((await runner.getStatus()).description).toBe("Up to date (0 made)");
+
+    const retry = mod.processThumbnailBackfill(
+      database,
+      { ...config, listPeopleFaces },
+      { ...fakeClock(), getLoad: () => 0 },
+      new Set(["/other.jpg"]),
+    );
+    await retry.onComplete();
+    expect(listed).toBe(1);
+  });
+
   it("waits while its feature flag is off, and carries on once it is switched on", async () => {
     const clock = fakeClock();
     let enabled = false;
