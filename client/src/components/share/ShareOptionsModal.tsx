@@ -4,132 +4,32 @@ import type { PhotoItem } from "../../api";
 import css from "./ShareOptionsModal.module.css";
 import { logFailure } from "../../logFailure";
 import { attempt } from "../../result";
-import { mintShareLink } from "../../api/share";
+import { mintSelectionLink } from "../../api/share";
+import { copyToClipboard } from "../../copyToClipboard";
 import { ShareLinkModal } from "./ShareLinkModal";
 import { fitsOneShare, WEB_SHARE_MAX_FILES } from "./webShareLimits";
+import {
+  type ShareQuality,
+  type DownloadItem,
+  type QualityDef,
+  QUALITIES,
+  isAlreadyWebSafe,
+  isSmallEnough,
+  getImageShareUrl,
+  getImageFilename,
+  isHeicLikeOriginal,
+  getVideoShareUrl,
+  getVideoShareFilename,
+  getVideoShareMimeType,
+  getVideoDownloads,
+} from "./shareQuality";
 
-type ShareQuality = "original" | "websafe-full" | "websafe-small";
 type ShareAction = "share" | "download";
-type DownloadItem = { url: string; filename: string };
 type PreparedAction =
   | { kind: "share"; files: File[]; quality: ShareQuality }
   // Too many files or bytes for one share sheet: offer a link or a download.
   | { kind: "overLimit"; quality: ShareQuality }
   | { kind: "download"; imageFiles: File[]; videoDownloads: DownloadItem[] };
-
-const VIDEO_MIME_BY_EXT: Record<string, string> = {
-  mp4: "video/mp4",
-  mov: "video/quicktime",
-  m4v: "video/x-m4v",
-  webm: "video/webm",
-  mkv: "video/x-matroska",
-  avi: "video/x-msvideo",
-  wmv: "video/x-ms-wmv",
-};
-
-const getVideoMimeType = (photo: PhotoItem): string => {
-  const ext = photo.name.split(".").pop()?.toLowerCase() ?? "";
-  return photo.metadata?.mimeType ?? VIDEO_MIME_BY_EXT[ext] ?? "video/mp4";
-};
-
-type QualityDef = {
-  id: ShareQuality;
-  label: string;
-  imageDesc: string;
-  videoDesc: string;
-};
-
-const QUALITIES: QualityDef[] = [
-  {
-    id: "original",
-    label: "Original",
-    imageDesc: "Exact file as stored — any format, full fidelity",
-    videoDesc: "Exact video file as stored",
-  },
-  {
-    id: "websafe-full",
-    label: "Web-safe, original size",
-    imageDesc: "JPEG at the original dimensions — easier to share",
-    videoDesc: "MP4 up to 1080p — plays on any phone or computer",
-  },
-  {
-    id: "websafe-small",
-    label: "Smaller size",
-    imageDesc: "JPEG up to 1440p — ideal for messaging and social",
-    videoDesc: "MP4 at 720p — small enough for messaging",
-  },
-];
-
-// Mirrors filesRequestHandler.ts's `needsFormatChange` check server-side —
-// these are the only source formats that `representation=webSafe` actually
-// re-encodes. Anything else (JPEG/PNG/WebP/GIF/...) is already web-safe, so
-// offering a "web-safe" copy of it would just be a no-op download.
-const NON_WEB_SAFE_MIME_TYPES = new Set([
-  "image/heic",
-  "image/heif",
-  "image/x-canon-cr3",
-]);
-
-// Below this, "smaller size" wouldn't meaningfully help sharing/messaging,
-// so there's no point offering it. Unknown size errs toward still offering
-// it rather than silently hiding a potentially-useful option.
-const SMALL_ENOUGH_BYTES = 20 * 1024 * 1024;
-
-const isAlreadyWebSafe = (photo: PhotoItem): boolean => {
-  const mime = photo.metadata?.mimeType;
-  if (!mime) return false;
-  return !NON_WEB_SAFE_MIME_TYPES.has(mime);
-};
-
-const isSmallEnough = (photo: PhotoItem): boolean => {
-  const size = photo.metadata?.sizeInBytes;
-  if (size == null) return false;
-  return size < SMALL_ENOUGH_BYTES;
-};
-
-const getImageShareUrl = (photo: PhotoItem, quality: ShareQuality): string => {
-  if (quality === "original") return photo.originalUrl;
-  const url = new URL(photo.originalUrl);
-  url.searchParams.set("representation", "webSafe");
-  if (quality === "websafe-small") url.searchParams.set("height", "1440");
-  return url.toString();
-};
-
-const getImageFilename = (photo: PhotoItem, quality: ShareQuality): string => {
-  const base = photo.name.replace(/\.[^.]+$/, "");
-  return quality === "original" ? photo.name : `${base}.jpg`;
-};
-
-const isHeicLikeOriginal = (photo: PhotoItem, quality: ShareQuality): boolean =>
-  quality === "original" && /\.(heic|heif)$/i.test(photo.name);
-
-// Videos: "original" is the stored file; the web-safe tiers are an H.264 MP4
-// the server encodes on request (representation=shareMp4) at a 1080p or 720p
-// short side, so a 4K HEVC clip becomes something any phone or chat app takes.
-const VIDEO_SHARE_SIZE: Record<Exclude<ShareQuality, "original">, string> = {
-  "websafe-full": "1080",
-  "websafe-small": "720",
-};
-
-const getVideoShareUrl = (video: PhotoItem, quality: ShareQuality): string => {
-  if (quality === "original") return video.originalUrl;
-  const url = new URL(video.originalUrl);
-  url.searchParams.set("representation", "shareMp4");
-  url.searchParams.set("size", VIDEO_SHARE_SIZE[quality]);
-  return url.toString();
-};
-
-const getVideoShareFilename = (video: PhotoItem, quality: ShareQuality): string =>
-  quality === "original" ? video.name : `${video.name.replace(/\.[^.]+$/, "")}.mp4`;
-
-const getVideoShareMimeType = (video: PhotoItem, quality: ShareQuality): string =>
-  quality === "original" ? getVideoMimeType(video) : "video/mp4";
-
-const getVideoDownloads = (videos: PhotoItem[], quality: ShareQuality): DownloadItem[] =>
-  videos.map((video) => ({
-    url: getVideoShareUrl(video, quality),
-    filename: getVideoShareFilename(video, quality),
-  }));
 
 const triggerDownload = (url: string, filename: string) => {
   const a = document.createElement("a");
@@ -140,11 +40,31 @@ const triggerDownload = (url: string, filename: string) => {
   document.body.removeChild(a);
 };
 
+/** "photo", "videos", "items": what a set of files is called in the sheet's wording. */
+const nounFor = (photos: PhotoItem[], count = photos.length): string => {
+  const videos = photos.filter((photo) => photo.mediaType === "video").length;
+  const singular = count === 1;
+  if (photos.length > 0 && videos === photos.length) return singular ? "video" : "videos";
+  if (videos === 0) return singular ? "photo" : "photos";
+  return singular ? "item" : "items";
+};
+
+/** The promise a selection link makes, in the sheet and in the link dialog. */
+const fixedLinkNote = (photos: PhotoItem[], count = photos.length): string =>
+  count === 1
+    ? `Only this ${nounFor(photos, 1)}. Nothing new is ever added to the link.`
+    : `Only these ${count.toLocaleString()} ${nounFor(photos, count)}. Nothing new is ever added to the link.`;
+
 type Props = {
   photos: PhotoItem[];
   mode?: ShareAction;
   onClose: () => void;
   portalRoot?: Element | DocumentFragment | null;
+  /**
+   * Offer "Copy link" to exactly these files. False for a share-link visitor,
+   * who can't mint links of their own but can still send the files.
+   */
+  canLink?: boolean;
 };
 
 export const ShareOptionsModal: React.FC<Props> = ({
@@ -152,11 +72,12 @@ export const ShareOptionsModal: React.FC<Props> = ({
   mode = "share",
   onClose,
   portalRoot,
+  canLink = true,
 }) => {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preparedAction, setPreparedAction] = useState<PreparedAction | null>(null);
-  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; copied: boolean; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const portalTarget = portalRoot ?? document.body;
 
@@ -217,22 +138,30 @@ export const ShareOptionsModal: React.FC<Props> = ({
     }
   };
 
-  // A link to exactly these files, for a selection too big to share as files.
+  // A link to exactly these files: the first choice for a selection, and the
+  // way out when it is too big to share as files. The server keeps the list,
+  // so the URL stays short however many files there are.
   const shareAsLink = async () => {
     setError(null);
     setProgress("Creating link…");
-    const result = await attempt(
-      mintShareLink({ filter: { relativePath: photos.map((photo) => photo.path) } }),
-    );
-    setProgress(null);
+    const result = await attempt(mintSelectionLink(photos.map((photo) => photo.path)));
     if (!result.ok) {
+      setProgress(null);
       logFailure("share.selectionLink.failed", "Could not create a link to the selection")(
         result.error,
       );
-      setError("Couldn't create a link. Try Download instead.");
+      setError("Couldn't create a link. Try sending the files instead.");
       return;
     }
-    setLinkUrl(result.value);
+    // Copy straight away; the link dialog offers Copy again from a fresh tap
+    // in case the browser refuses a copy made after a network round trip.
+    const copied = await attempt(copyToClipboard(result.value.url));
+    setProgress(null);
+    setLink({
+      url: result.value.url,
+      copied: copied.ok && copied.value,
+      count: result.value.count ?? photos.length,
+    });
   };
 
   const handlePreparedAction = async () => {
@@ -450,9 +379,20 @@ export const ShareOptionsModal: React.FC<Props> = ({
     return q.imageDesc;
   };
 
-  if (linkUrl) {
-    return <ShareLinkModal url={linkUrl} copied={false} onClose={onClose} portalRoot={portalRoot} />;
+  if (link) {
+    return (
+      <ShareLinkModal
+        url={link.url}
+        copied={link.copied}
+        onClose={onClose}
+        portalRoot={portalRoot}
+        title={link.count === 1 ? `Link to 1 ${nounFor(photos, 1)}` : `Link to ${link.count.toLocaleString()} ${nounFor(photos, link.count)}`}
+        note={fixedLinkNote(photos, link.count)}
+      />
+    );
   }
+
+  const offersLink = mode === "share" && canLink;
 
   return createPortal(
     <div
@@ -524,6 +464,18 @@ export const ShareOptionsModal: React.FC<Props> = ({
           </div>
         ) : (
           <div className={css.options}>
+            {offersLink && (
+              <>
+                <button
+                  className={`${css.option} ${css.optionPrimary}`}
+                  onClick={() => void shareAsLink()}
+                >
+                  <span className={css.optionLabel}>Copy link</span>
+                  <span className={css.optionDesc}>{fixedLinkNote(photos)}</span>
+                </button>
+                <h4 className={css.sectionLabel}>Send files</h4>
+              </>
+            )}
             {visibleQualities.map((q) => (
               <button
                 key={q.id}

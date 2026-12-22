@@ -43,6 +43,35 @@ describe("VectorSet", () => {
     actual.forEach((r, i) => expect(r.similarity).toBe(expected[i].similarity));
   });
 
+  it("reports the mean and spread of every score, not just the top hits", () => {
+    const set = new VectorSet();
+    const vectors = randomVectors(500, 32, 3).map(encode);
+    vectors.forEach((vector, i) => set.upsert("/f/", `${i}.jpg`, vector));
+    const query = encode(randomVectors(1, 32, 41)[0]);
+
+    const scores = vectors.map((vector) => referenceCosine(vector, query));
+    const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const std = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / scores.length);
+    const { hits, stats } = set.searchWithStats(query, 5);
+
+    expect(hits).toEqual(set.search(query, 5));
+    expect(stats.count).toBe(500);
+    expect(stats.mean).toBeCloseTo(mean, 10);
+    expect(stats.std).toBeCloseTo(std, 10);
+  });
+
+  it("counts only the allowed files in the stats", () => {
+    const set = new VectorSet();
+    set.upsert("/a/", "1.jpg", encode([1, 0]));
+    set.upsert("/a/", "2.jpg", encode([0, 1]));
+    set.upsert("/b/", "3.jpg", encode([1, 1]));
+
+    const { stats } = set.searchWithStats(encode([1, 0]), 5, [["/a/", "1.jpg"], ["/a/", "2.jpg"]]);
+
+    expect(stats.count).toBe(2);
+    expect(stats.mean).toBeCloseTo(0.5, 2);
+  });
+
   it("orders and cuts exact ties the same way whatever the limit", () => {
     const set = new VectorSet();
     // Copies of one photo in many folders all score identically.

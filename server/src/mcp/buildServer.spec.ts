@@ -1,98 +1,28 @@
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { PersonCluster, PhotrixApi } from "./photrixApi.ts";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { overrideConfig } from "../config/config.fixture.ts";
+import { connect, fakeApi, PEOPLE } from "./buildServer.fixture.ts";
 
-type QueryOpts = Parameters<PhotrixApi["queryFiles"]>[0];
-
-const person = (id: number, name: string | null, count = 10): PersonCluster => ({
-  id: `person-${id}`,
-  count,
-  name,
-  representative: { path: "/a.jpg", fileName: "a.jpg" },
-});
-
-const PEOPLE = [
-  person(1, "Alice Diane Example", 50),
-  person(2, "Bob Example", 40),
-  person(3, "Alison Other", 30),
-  person(4, null, 20),
-];
-
-const fakeApi = (overrides: Partial<PhotrixApi> = {}) => {
-  const queries: QueryOpts[] = [];
-  const imageHeights: number[] = [];
-  const api: PhotrixApi = {
-    searchPhotos: async () => ({ items: [], total: 0, query: "" }),
-    listPeople: async () => ({
-      clusters: PEOPLE,
-      totalFaces: 140,
-      totalClusters: PEOPLE.length,
-    }),
-    getPersonPhotos: async () => ({ cluster: null }),
-    queryFiles: async (opts) => {
-      queries.push(opts);
-      return {
-        items: [
-          { folder: "/2020/", fileName: "a.jpg", rating: 5, dateTaken: Date.UTC(2020, 0, 2) },
-          { folder: "/2021/", fileName: "b.mp4", mimeType: "video/mp4" },
-        ],
-        total: 45,
-        page: opts.page ?? 1,
-        pageSize: opts.pageSize,
-      };
-    },
-    getDateRange: async () => ({
-      minDate: new Date(2019, 5, 1).getTime(),
-      maxDate: new Date(2021, 5, 1).getTime(),
-    }),
-    getCount: async () => ({ count: 0 }),
-    fetchImage: async (_path, height) => {
-      imageHeights.push(height);
-      return { base64: "AAAA", mimeType: "image/jpeg" };
-    },
-    checkAuth: async () => "ok",
-    ...overrides,
-  };
-  return { api, queries, imageHeights };
-};
-
-// PHOTRIX_PUBLIC_URL is read at import, so each test imports fresh.
-const connect = async (api: PhotrixApi, env: Record<string, string> = {}) => {
+beforeEach(() => {
   jest.resetModules();
-  Object.assign(process.env, env);
-  const { buildPhotrixMcpServer } = await import("./buildServer.ts");
-  const server = buildPhotrixMcpServer(api);
-  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "spec", version: "0" });
-  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = (await client.callTool({ name, arguments: args })) as {
-      content: { type: string; text?: string }[];
-      isError?: boolean;
-    };
-    return { ...result, text: result.content.map((c) => c.text ?? "").join("\n") };
-  };
-  return { call, close: () => client.close() };
-};
+});
 
 describe("resolvePerson", () => {
   it("prefers an exact name, then a unique prefix, then every word", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     expect(resolvePerson(PEOPLE, "bob example").match?.id).toBe("person-2");
     expect(resolvePerson(PEOPLE, "Bob").match?.id).toBe("person-2");
     expect(resolvePerson(PEOPLE, "alice example").match?.id).toBe("person-1");
   });
 
   it("reports an ambiguous name instead of guessing", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     const result = resolvePerson(PEOPLE, "Ali");
     expect(result.match).toBeUndefined();
     expect(result.candidates.map((c) => c.id)).toEqual(["person-1", "person-3"]);
   });
 
   it("finds nobody for an unknown name", async () => {
-    const { resolvePerson } = await import("./buildServer.ts");
+    const { resolvePerson } = await import("./toolHelpers.ts");
     expect(resolvePerson(PEOPLE, "Zed").candidates).toEqual([]);
   });
 });
@@ -102,7 +32,7 @@ describe("photrix MCP tools", () => {
   afterEach(async () => {
     await close?.();
     close = undefined;
-    delete process.env.PHOTRIX_PUBLIC_URL;
+    overrideConfig({ PHOTRIX_PUBLIC_URL: undefined });
   });
 
   it("asks Photrix for one sorted page rather than sorting a big page itself", async () => {
@@ -173,7 +103,9 @@ describe("photrix MCP tools", () => {
 
   it("links results to the public URL when one is configured", async () => {
     const { api } = fakeApi();
-    const session = await connect(api, { PHOTRIX_PUBLIC_URL: "https://photos.example.com/" });
+    const session = await connect(api, {
+      PHOTRIX_PUBLIC_URL: "https://photos.example.com/",
+    });
     close = session.close;
 
     const result = await session.call("query_photos", { minRating: 5 });
@@ -205,5 +137,41 @@ describe("photrix MCP tools", () => {
     const result = await session.call("get_photo_image", { path: "/a.jpg", size: 4096 });
 
     expect(result.isError).toBe(true);
+  });
+  it("finds photos with an exact number of faces that include the named people", async () => {
+    const { api, queries } = fakeApi();
+    const session = await connect(api);
+    close = session.close;
+
+    await session.call("query_photos", {
+      people: ["Bob", "person-4"],
+      peopleMatch: "any",
+      minFaces: 4,
+      maxFaces: 4,
+    });
+
+    expect(queries[0].filter).toEqual({
+      operation: "and",
+      conditions: [
+        { operation: "or", conditions: [{ faceCluster: 2 }, { faceCluster: 4 }] },
+        { faceCount: { min: 4, max: 4 } },
+        { mimeType: { startsWith: "image/" } },
+      ],
+    });
+  });
+  it("finds photos of exactly the named people and no one else", async () => {
+    const { api, queries } = fakeApi();
+    const session = await connect(api);
+    close = session.close;
+
+    await session.call("query_photos", {
+      people: ["Bob", "person-4"],
+      peopleMatch: "only",
+    });
+
+    expect(queries[0].filter).toEqual({
+      operation: "and",
+      conditions: [{ faceCluster: [2, 4] }, { faceClusterOnly: [2, 4] }],
+    });
   });
 });

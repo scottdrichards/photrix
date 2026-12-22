@@ -17,16 +17,20 @@ import {
   validateToken,
 } from "./auth/authService.ts";
 import { resolveShareFilter, ShareScopeError } from "./shareScope/shareScope.ts";
+import { takeShareLinkRequest } from "./shareScope/shareLinkLimit.ts";
+import { resolveRouteCaller, type RouteCaller } from "./auth/routeAuth.ts";
 import { FilterCompileError } from "./indexDatabase/filterToSQL.ts";
 import { bindRequestAbortSignal, isAbortError } from "./common/requestAbort.ts";
-import { sharePreviewHandler } from "./requestHandlers/sharePreviewHandler.ts";
+import { sharePreviewRequestHandler } from "./requestHandlers/sharePreviewRequestHandler.ts";
+import { pushImageRequestHandler } from "./requestHandlers/pushImageRequestHandler.ts";
+import { PUSH_IMAGE_PATH } from "./onThisDay/pushImageUrl.ts";
 import type { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import type { FeedbackStore } from "./feedback/feedbackStore.ts";
+import type { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import { createRoutes, matchesRoute, type ApiRequest } from "./createRoutes.ts";
+import { config } from "./config/config.ts";
 
 const log = getLogger("httpServer");
-
-const PORT = process.env.PORT || 3000;
 
 // Bound how long a single connection may stay idle/slow so hung or malicious
 // clients can't accumulate and exhaust sockets. The status SSE stream sends data
@@ -39,6 +43,7 @@ type ServerOptions = {
   taskOrchestrator: TaskOrchestrator;
   featureFlags: FeatureFlagStore;
   feedback: FeedbackStore;
+  pushSubscriptions: PushSubscriptionStore;
 };
 
 /** A request header's value, or its first value when repeated. */
@@ -84,6 +89,16 @@ const userActivityFor = (method: string | undefined, pathname: string) => {
   return isAssetServe || isSlowPhotoEndpoint ? "cooldown" : "lease";
 };
 
+/**
+ * Fail closed: with sign-in off, only this machine can reach the library
+ * unless PHOTRIX_ALLOW_UNAUTHENTICATED says otherwise. Undefined means every
+ * interface, Node's default.
+ */
+export const listenHost = (): string | undefined => {
+  const { enabled, allowUnauthenticated } = config().auth;
+  return enabled || allowUnauthenticated ? undefined : "127.0.0.1";
+};
+
 export const createServer = (
   database: IndexDatabase,
   storagePath: string,
@@ -96,6 +111,7 @@ export const createServer = (
     taskOrchestrator,
     featureFlags: options.featureFlags,
     feedback: options.feedback,
+    pushSubscriptions: options.pushSubscriptions,
   });
 
   const handleRequest = async (req: ApiRequest, res: http.ServerResponse) => {
@@ -106,6 +122,9 @@ export const createServer = (
       "Content-Type, Authorization, X-Client-Session-Id, X-Client-Operation-Id, X-Client-Request-Id, X-Request-Id",
     );
     res.setHeader("Vary", "Origin");
+    // Responses are JSON, media and one HTML page, each with its own type, so a
+    // browser never needs to guess one.
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -118,7 +137,14 @@ export const createServer = (
     // The link-preview page for a shared link. It validates the share token
     // itself, so it runs before the auth gate.
     if (req.method === "GET" && pathname === "/share") {
-      await sharePreviewHandler(req, res, database);
+      await sharePreviewRequestHandler(req, res, database);
+      return;
+    }
+
+    // A notification's picture: the browser fetches it without the app's
+    // token, so its signed link is checked instead of the auth gate.
+    if (req.method === "GET" && pathname === PUSH_IMAGE_PATH) {
+      await pushImageRequestHandler(req, res, { database, storageRoot: storagePath, taskOrchestrator });
       return;
     }
 
@@ -160,10 +186,28 @@ export const createServer = (
       return;
     }
 
+    let caller: RouteCaller | null = null;
+    if (route.auth) {
+      const resolved = resolveRouteCaller(req, route.auth);
+      if ("status" in resolved) {
+        writeJson(res, resolved.status, { error: resolved.error });
+        return;
+      }
+      caller = resolved;
+    }
+
     let shareFilter: unknown = null;
     if (shareScope && route.shareLink === "forbidden") {
       writeJson(res, 403, { error: "Forbidden" });
       return;
+    }
+    if (shareScope && token && route.shareLinkLimit) {
+      const retryAfter = takeShareLinkRequest(token, route.path, route.shareLinkLimit);
+      if (retryAfter !== null) {
+        res.setHeader("Retry-After", String(retryAfter));
+        writeJson(res, 429, { error: "Too many requests from this shared link" });
+        return;
+      }
     }
     if (shareScope && route.shareLink === "scoped") {
       try {
@@ -175,7 +219,7 @@ export const createServer = (
       }
     }
 
-    await route.handle({ req, res, pathname, shareScope, shareFilter });
+    await route.handle({ req, res, pathname, shareScope, shareFilter, caller });
   };
 
   const server = http.createServer((req, res) => {
@@ -239,11 +283,11 @@ export const createServer = (
             writeJson(res, 400, { error: `Invalid filter: ${error.message}` });
             return;
           }
+          // The message stays in the log: it can name absolute paths, SQL or
+          // library internals. The response carries X-Request-Id to find it.
+          log.error({ err: error }, "Request failed");
           if (!res.headersSent) {
-            writeJson(res, 500, {
-              error: "Internal server error",
-              message: error instanceof Error ? error.message : String(error),
-            });
+            writeJson(res, 500, { error: "Internal server error" });
             return;
           }
           res.destroy(error instanceof Error ? error : undefined);
@@ -262,8 +306,16 @@ export const createServer = (
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 
-  server.listen(PORT, () => {
-    log.info({ port: PORT }, "HTTP server listening");
+  const { port } = config().server;
+  const host = listenHost();
+  if (host) {
+    log.warn(
+      { host },
+      "Sign-in is off, so the server only listens on this machine. Set AUTH_PASSWORD or PHOTRIX_ACCOUNTS, or PHOTRIX_ALLOW_UNAUTHENTICATED=true.",
+    );
+  }
+  server.listen(port, host, () => {
+    log.info({ port, host: host ?? "all interfaces" }, "HTTP server listening");
   });
   return server;
 };

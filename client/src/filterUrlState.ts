@@ -2,6 +2,7 @@ import {
   DEFAULT_SORT,
   FACE_ATTRIBUTE_KEYS,
   parseSort,
+  normalizeSearchSources as toSearchSourceKinds,
   SEARCH_SOURCES,
   serializeSort,
   type ClientFilterState,
@@ -14,7 +15,7 @@ import {
   type RatingFilter,
   type SearchSource,
   type SortOption,
-} from "../../shared/filter-contract/src";
+} from "@photrix/filter-contract";
 
 /**
  * Single serialize/deserialize layer between application state and the URL.
@@ -37,7 +38,7 @@ import {
  *   expand=1            expandToFolder
  *   people=Ann&people=Bo        repeated param, one value per person
  *   faces=person-3              repeated param, face-cluster ids
- *   faceMode=any                multiple selected face clusters use OR instead of AND
+ *   faceMode=any|only           any: selected face clusters use OR; only: nobody else in the photo
  *   camera=Pixel 8&camera=X-T5  repeated param
  *   lens=XF 35mm                repeated param
  *   rating=min3 | exact3        star rating
@@ -105,16 +106,16 @@ const normalizeSearchSources = (
   return orderedSources.length === SEARCH_SOURCES.length ? undefined : orderedSources;
 };
 
+/**
+ * `sources=` from the URL. Links from before the search kinds merged name the
+ * old ones (`image`, `transcript`, `caption`, …); each maps onto its kind, so
+ * `sources=image,audio` still means "semantic only".
+ */
 const parseSearchSources = (
   searchSourcesParam: string | null | undefined,
 ): SearchSource[] | undefined =>
   normalizeSearchSources(
-    searchSourcesParam
-      ?.split(",")
-      .map((source) => source.trim())
-      .filter((source): source is SearchSource =>
-        (SEARCH_SOURCES as readonly string[]).includes(source),
-      ),
+    searchSourcesParam ? toSearchSourceKinds(searchSourcesParam.split(",")) : undefined,
   );
 
 const isDefaultSort = (sort: SortOption | undefined): boolean =>
@@ -194,7 +195,7 @@ const parseFaceAttributes = (
 
 const parseFaceClusterMatchMode = (
   raw: string | null,
-): FaceClusterMatchMode | undefined => (raw === "any" ? "any" : undefined);
+): FaceClusterMatchMode | undefined => (raw === "any" || raw === "only" ? raw : undefined);
 
 const serializeRating = (
   rating: RatingFilter | null | undefined,
@@ -368,8 +369,11 @@ const buildAppSearchParams = (
 
   appendListParam(params, "people", filter.peopleInImageFilter);
   appendListParam(params, "faces", filter.faceClusterFilter);
-  if (filter.faceClusterMatchMode === "any" && (filter.faceClusterFilter?.length ?? 0) > 0) {
-    params.set("faceMode", "any");
+  if (
+    (filter.faceClusterMatchMode === "any" || filter.faceClusterMatchMode === "only") &&
+    (filter.faceClusterFilter?.length ?? 0) > 0
+  ) {
+    params.set("faceMode", filter.faceClusterMatchMode);
   }
   for (const attr of serializeFaceAttributes(filter.faceAttributeFilter) ?? []) {
     params.append("attr", attr);

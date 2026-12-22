@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { plural } from "../../plural";
 import type { PeopleSelection } from "../../filterUrlState";
-import type { FaceClusterPCAPoint, PersonCluster, PersonCentroid, PersonClusterWithFaces, PeopleClustersResult } from "../../api";
-import { fetchClusterDetail, fetchFaceClustersPCA, fetchPeopleClusters, mergeClusters, renameCluster, separateCluster, setPersonTags, fetchDefaultExclusionFilter, setDefaultExclusionFilter } from "../../api";
+import type { PersonCluster, PersonCentroid, PersonClusterWithFaces, PeopleClustersResult } from "../../api";
+import { fetchClusterDetail, fetchPeopleClusters, mergeClusters, renameCluster, separateCluster, setPersonTags } from "../../api";
 import { Spinner } from "../../Spinner";
 import { useFilter } from "../filter/FilterContext";
 import { useSelectionContext } from "../selection/SelectionContext";
@@ -10,8 +11,11 @@ import { TopRailPortal } from "../TopRailPortal";
 import { ViewToggle } from "../ViewToggle";
 import { isSharedView } from "../../hooks/useShareFilter";
 import css from "./PeopleView.module.css";
-import { PersonDetail, type SelectedFaceGroup } from "./PersonDetail";
+import { PersonDetail } from "./PersonDetail";
+import { useSelectedFaceGroup } from "./useSelectedFaceGroup";
 import { ClusterCard } from "./ClusterCard";
+import { useFaceClusterViz } from "./useFaceClusterViz";
+import { useDefaultExclusion } from "./useDefaultExclusion";
 import { applyOptimisticClusterMerge, applyOptimisticDetailMerge, chooseCanonicalMergeTarget } from "./peopleMerge";
 
 // Share-link viewers are read-only: they may browse people but never rename,
@@ -54,33 +58,13 @@ const PeopleViewComponent = ({
   const [mergingSuggestionId, setMergingSuggestionId] = useState<string | null>(null);
   const [separatingCentroidId, setSeparatingCentroidId] = useState<string | null>(null);
   const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<string>>(new Set());
-  const [selectedFaceGroup, setSelectedFaceGroup] = useState<SelectedFaceGroup | null>(null);
-  const [selectedFaceGroupLoading, setSelectedFaceGroupLoading] = useState(false);
-  const [vizPoints, setVizPoints] = useState<FaceClusterPCAPoint[] | null>(null);
-  const [vizLoading, setVizLoading] = useState(false);
+  const viz = useFaceClusterViz();
   // Only render this many cluster cards at once. The server lists up to 1000
   // clusters (a long tail of tiny noise groups), and each card loads a
   // server-generated face crop; rendering all of them floods the browser with
   // DOM nodes and crop requests. Reveal more on demand instead.
   const [visibleCount, setVisibleCount] = useState(PEOPLE_PAGE_SIZE);
-  // Feedback #95: which person (if any) is currently the standing default
-  // exclusion — `null` means none set, `undefined` means "not loaded yet".
-  // Loaded once; a numeric faceCluster id is the only shape this UI writes,
-  // even though the server-side setting can hold any FilterElement.
-  const [defaultExclusionPersonId, setDefaultExclusionPersonId] = useState<
-    number | null | undefined
-  >(undefined);
-  useEffect(() => {
-    if (READ_ONLY) return;
-    fetchDefaultExclusionFilter()
-      .then((f) => {
-        const id = f && typeof f.faceCluster === "number" ? f.faceCluster : null;
-        setDefaultExclusionPersonId(id);
-      })
-      .catch(() => setDefaultExclusionPersonId(null));
-  }, []);
-  const vizRequestRef = useRef<AbortController | null>(null);
-  const selectedFaceGroupRequestRef = useRef<AbortController | null>(null);
+  const defaultExclusion = useDefaultExclusion(READ_ONLY);
   // Tracks the post-merge refresh (detail + grid) kicked off by the most
   // recent suggested-merge action — see handleMergeSuggestion.
   const mergeSuggestionRefreshRef = useRef<AbortController | null>(null);
@@ -184,14 +168,6 @@ const PeopleViewComponent = ({
   }, [filter]);
 
   useEffect(() => () => {
-    vizRequestRef.current?.abort();
-  }, []);
-
-  useEffect(() => () => {
-    selectedFaceGroupRequestRef.current?.abort();
-  }, []);
-
-  useEffect(() => () => {
     mergeSuggestionRefreshRef.current?.abort();
   }, []);
 
@@ -224,60 +200,21 @@ const PeopleViewComponent = ({
     return () => abortController.abort();
   }, [personId, setItems]);
 
-  // Load the match group named by the URL. Re-runs on filter changes so the
-  // group's faces never outlive the filter they were fetched under.
-  useEffect(() => {
-    selectedFaceGroupRequestRef.current?.abort();
-    selectedFaceGroupRequestRef.current = null;
-
-    if (!personId || !groupId) {
-      setSelectedFaceGroup(null);
-      setSelectedFaceGroupLoading(false);
-      return;
-    }
-
-    const abortController = new AbortController();
-    selectedFaceGroupRequestRef.current = abortController;
-    setSelectedFaceGroup({ id: groupId, faces: [] });
-    setSelectedFaceGroupLoading(true);
-
-    fetchClusterDetail({
-      clusterId: groupId,
-      exactCluster: true,
-      signal: abortController.signal,
-      ...filter,
-    })
-      .then((result) => {
-        if (abortController.signal.aborted) return;
-        if (!result.cluster) {
-          onNavigateRef.current({ personId, groupId: null }, { replace: true });
-          return;
-        }
-        setSelectedFaceGroup({ id: groupId, faces: result.cluster.faces });
-      })
-      .catch((err) => {
-        if (err === "disposed" || (err as { name?: string })?.name === "AbortError") return;
-        console.error("Failed to load related group faces:", err);
-        onNavigateRef.current({ personId, groupId: null }, { replace: true });
-      })
-      .finally(() => {
-        if (selectedFaceGroupRequestRef.current === abortController) {
-          selectedFaceGroupRequestRef.current = null;
-          setSelectedFaceGroupLoading(false);
-        }
-      });
-
-    return () => abortController.abort();
-  }, [personId, groupId, filter]);
+  const { group: selectedFaceGroup, loading: selectedFaceGroupLoading } = useSelectedFaceGroup(
+    personId,
+    groupId,
+    filter,
+    onNavigateRef,
+  );
 
   // A deep link carries only ids, so the group's caption is derived from the
   // person rather than remembered from the click that opened it.
   const selectedFaceGroupLabel = useMemo(() => {
     if (!groupId || !personDetail) return "";
     const centroid = personDetail.centroids.find((entry) => entry.id === groupId);
-    if (centroid) return `${centroid.count} faces`;
+    if (centroid) return plural(centroid.count, "face");
     const suggestion = personDetail.mergeSuggestions.find((entry) => entry.id === groupId);
-    if (suggestion) return suggestion.name ?? `${suggestion.count} faces`;
+    if (suggestion) return suggestion.name ?? plural(suggestion.count, "face");
     return "";
   }, [groupId, personDetail]);
 
@@ -424,15 +361,7 @@ const PeopleViewComponent = ({
   // previous one, matching the settings row's one-value-at-a-time shape.
   const handleToggleDefaultExclusion = async () => {
     if (!personDetail) return;
-    const numericId = Number(personDetail.id.replace(/^person-/, ""));
-    if (!Number.isFinite(numericId)) return;
-    const currentlyExcluded = defaultExclusionPersonId === numericId;
-    try {
-      await setDefaultExclusionFilter(currentlyExcluded ? null : { faceCluster: numericId });
-      setDefaultExclusionPersonId(currentlyExcluded ? null : numericId);
-    } catch (err) {
-      console.error("Failed to toggle default exclusion:", err);
-    }
+    await defaultExclusion.toggle(personDetail.id);
   };
 
   const handleRenameInGrid = async (cluster: PersonCluster, name: string | null) => {
@@ -456,10 +385,7 @@ const PeopleViewComponent = ({
   };
 
   const openClusterDetail = (id: string) => {
-    vizRequestRef.current?.abort();
-    vizRequestRef.current = null;
-    setVizLoading(false);
-    setVizPoints(null);
+    viz.close();
     onNavigate({ personId: id, groupId: null });
   };
 
@@ -500,7 +426,7 @@ const PeopleViewComponent = ({
     // earlier merge's post-merge refresh resolve *after* a later one and
     // re-populate the suggestions list with stale data — that's the reported
     // flicker (disappear, reappear, then disappear again). Same discipline as
-    // loadViz/the related-group effect above: abort the previous in-flight
+    // useFaceClusterViz/the related-group effect above: abort the previous in-flight
     // refresh before starting this one's.
     mergeSuggestionRefreshRef.current?.abort();
     const refreshController = new AbortController();
@@ -550,42 +476,6 @@ const PeopleViewComponent = ({
     });
   };
 
-  const loadViz = (clusterId?: string) => {
-    vizRequestRef.current?.abort();
-    const abortController = new AbortController();
-    vizRequestRef.current = abortController;
-    setVizLoading(true);
-    fetchFaceClustersPCA({ clusterId, signal: abortController.signal })
-      .then((points) => {
-        if (!abortController.signal.aborted) setVizPoints(points);
-      })
-      .catch((err) => {
-        if (err.name === "AbortError") return;
-        console.error("Failed to load face PCA:", err);
-      })
-      .finally(() => {
-        if (vizRequestRef.current === abortController) {
-          vizRequestRef.current = null;
-          setVizLoading(false);
-        }
-      });
-  };
-
-  const handleShowViz = () => {
-    loadViz();
-  };
-
-  const handleVizFocusCluster = (id: string) => {
-    loadViz(id);
-  };
-
-  const handleCloseViz = () => {
-    vizRequestRef.current?.abort();
-    vizRequestRef.current = null;
-    setVizLoading(false);
-    setVizPoints(null);
-  };
-
   // Opening a person must not wait on the round trip. The card that was just
   // clicked already carries the name, count and face, so the page can be built
   // from it and only the face grid is left to fill in. A deep link has no card
@@ -632,9 +522,7 @@ const PeopleViewComponent = ({
           separatingCentroidId={separatingCentroidId}
           onRename={handleRenameInDetail}
           onSetTags={handleSetTagsInDetail}
-          isDefaultExcluded={
-            defaultExclusionPersonId === Number(visibleDetail.id.replace(/^person-/, ""))
-          }
+          isDefaultExcluded={defaultExclusion.isExcluded(visibleDetail.id)}
           onToggleDefaultExclusion={handleToggleDefaultExclusion}
           onReviewChanged={() => {
             void loadClusterDetail(visibleDetail.id, undefined, { showSpinner: false });
@@ -650,13 +538,13 @@ const PeopleViewComponent = ({
       <TopRailPortal>
         <ViewToggle view={view} onViewChange={onViewChange} />
       </TopRailPortal>
-      {vizPoints !== null && (
+      {viz.points !== null && (
         <FaceClusterViz
-          points={vizPoints}
-          onFocusCluster={handleVizFocusCluster}
-          onResetOverview={handleShowViz}
+          points={viz.points}
+          onFocusCluster={viz.show}
+          onResetOverview={() => viz.show()}
           onOpenCluster={openClusterDetail}
-          onClose={handleCloseViz}
+          onClose={viz.close}
         />
       )}
       <div className={css.summaryRow}>
@@ -683,21 +571,20 @@ const PeopleViewComponent = ({
           )}
           {data ? (
             <small>
-              {data.totalClusters} clusters • {data.totalFaces} faces
+              {plural(data.totalClusters, "person", "people")} • {plural(data.totalFaces, "face")}
               {data.pendingFaces > 0
-                ? ` • clustering ${data.pendingFaces.toLocaleString()} more…`
+                ? ` • grouping ${plural(data.pendingFaces, "more face", "more faces")}…`
                 : ""}
             </small>
           ) : null}
           <button
             type="button"
             className={css.vizButton}
-            onClick={handleShowViz}
-            disabled={vizLoading || !data || data.clusters.length < 2}
-            title="Explore face embedding space in 3D"
-            aria-label="Show 3D face embedding visualization"
+            onClick={() => viz.show()}
+            disabled={viz.loading || !data || data.clusters.length < 2}
+            title="See everyone laid out by how alike their faces look, in 3D"
           >
-            {vizLoading ? "…" : "✦"}
+            {viz.loading ? "…" : "✦ Face map"}
           </button>
         </div>
       </div>
@@ -711,7 +598,13 @@ const PeopleViewComponent = ({
       ) : null}
 
       {data && data.clusters.length === 0 ? (
-        <h3>No clustered faces for the current filter.</h3>
+        <div className={css.emptyState}>
+          <h3>
+            {data.pendingFaces > 0
+              ? "Still grouping faces. People show up here as they're found."
+              : "No people found in these photos."}
+          </h3>
+        </div>
       ) : null}
 
       {!READ_ONLY && selected.size === 0 && (

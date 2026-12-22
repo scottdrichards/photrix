@@ -17,6 +17,12 @@
   flex-wrap: wrap;
 }
 
+/* Only used in the narrow layout below; on a wide window sort floats in its
+   own dock (see .sortDock in App.module.css). */
+.sortSheetSlot {
+  display: none;
+}
+
 /* Feedback #130: hidden by default, shown only in the narrow layout below —
    on a wide window the icon row is always visible with no toggle at all. */
 .filterCollapseToggle {
@@ -38,7 +44,7 @@
   box-sizing: border-box;
   border-radius: var(--radius-full);
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   /* A ring in the page colour, so the bubble still reads on the toggle's own
      brand fill when the row is open. */
   box-shadow: 0 0 0 1.5px var(--bg1);
@@ -79,6 +85,27 @@
 
   .filterIconButton {
     flex-shrink: 0;
+  }
+
+  /* Its own full-width line under the filter icons. */
+  .sortSheetSlot {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: center;
+    padding-top: var(--space-xs);
+  }
+
+  .sortSheetSlot:empty {
+    display: none;
+  }
+
+  /* Inside the sheet the control no longer floats over photos, so it drops
+     the glass pill it wears in the dock. */
+  .sortSheetSlot > [role="group"] {
+    background-color: transparent;
+    backdrop-filter: none;
+    border: none;
+    box-shadow: none;
   }
 }
 

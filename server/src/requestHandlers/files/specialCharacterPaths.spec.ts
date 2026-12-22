@@ -55,11 +55,11 @@ const encodePathSegments = (p: string): string =>
   p.split("/").map(encodeURIComponent).join("/");
 
 const database = {
-  getFileRecord: async () => undefined,
   raiseConversionPriority: () => {},
   // Reached only when a request resolves to a folder listing rather than a file.
   queryFiles: async () => ({ items: [], total: 0, page: 1, pageSize: 200 }),
-  getDefaultExclusionFilter: async () => null,
+  files: { getFileRecord: async () => undefined },
+  maintenance: { getDefaultExclusionFilter: async () => null },
 } as unknown as IndexDatabase;
 
 const requestFile = async (storageRoot: string, requestUrl: string) => {
@@ -126,7 +126,10 @@ describe("special characters in file paths", () => {
 
   it("still rejects traversal in an encoded path", async () => {
     const { storageRoot } = seed("#2 ok.jpg");
-    const { status } = await requestFile(storageRoot, "/api/files/..%2F..%2Fetc%2Fpasswd");
+    const { status } = await requestFile(
+      storageRoot,
+      "/api/files/..%2F..%2Fetc%2Fpasswd",
+    );
     expect(status).toBe(403);
   });
 });

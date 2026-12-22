@@ -19,11 +19,12 @@ import {
   type ShareLink,
 } from "../../api/account";
 import { clearToken, isPasskeyAvailable, registerPasskey } from "../../auth";
-import { buildShareUrl } from "../../hooks/useShareFilter";
+import { buildShareUrl, isSelectionShareToken } from "../../hooks/useShareFilter";
 import css from "./AccountPanel.module.css";
 import type { Theme } from "../../theme";
 import { ThemeToggle } from "./ThemeToggle";
 import { InstallAppSection } from "./InstallAppSection";
+import { OnThisDaySection } from "./OnThisDaySection";
 import { syncDialogOpenState } from "../syncDialogOpenState";
 
 type Props = {
@@ -205,6 +206,13 @@ export const AccountPanel = ({ isOpen, onDismiss, theme, followsSystem, onThemeT
           hintClassName={css.hint}
         />
 
+        <OnThisDaySection
+          isOpen={isOpen}
+          sectionClassName={css.section}
+          titleClassName={css.sectionTitle}
+          hintClassName={css.hint}
+        />
+
         {/* --- MCP keys --- */}
         <section className={css.section}>
           <h3 className={css.sectionTitle}>MCP keys</h3>
@@ -335,7 +343,9 @@ export const AccountPanel = ({ isOpen, onDismiss, theme, followsSystem, onThemeT
         <section className={css.section}>
           <h3 className={css.sectionTitle}>Share links</h3>
           <p className={css.hint}>
-            Read-only links to a filtered view. Create them with the Share button.
+            Read-only links. A link to a view stays live: new photos that match appear in
+            it. A link to selected photos is fixed to exactly those. Create them with the
+            Share button.
           </p>
           {shareLinks.length === 0 ? (
             <p className={css.empty}>No share links yet.</p>
@@ -348,7 +358,10 @@ export const AccountPanel = ({ isOpen, onDismiss, theme, followsSystem, onThemeT
                 <li key={link.token} className={css.row}>
                   <div className={css.rowMain}>
                     <span className={css.rowName}>{link.label}</span>
-                    <span className={css.rowMeta}>Created {formatDate(link.createdAt)}</span>
+                    <span className={css.rowMeta}>
+                      {isSelectionShareToken(link.token) ? "Selected photos" : "Live view"} ·
+                      Created {formatDate(link.createdAt)}
+                    </span>
                   </div>
                   <div className={css.rowActions}>
                     <button

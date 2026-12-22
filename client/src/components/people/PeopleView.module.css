@@ -41,7 +41,7 @@
 
 .mergeButton {
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   border: none;
   border-radius: var(--radius-md);
   padding: var(--space-xs) var(--space-s);
@@ -584,7 +584,7 @@
 .relatedPersonMergeButton {
   border: none;
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
 }
 
 .relatedPersonMergeButton:disabled {
@@ -709,4 +709,15 @@
   border-color: var(--stroke3);
   background: var(--bg2);
   color: var(--fg1);
+}
+
+.emptyState {
+  color: var(--fg2);
+  padding-block: var(--space-xxl);
+  text-align: center;
+}
+
+.emptyState h3 {
+  font-weight: var(--fw-semi);
+  margin: 0;
 }

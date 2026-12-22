@@ -106,6 +106,18 @@ describe("summarizeShareFilter", () => {
     ).toEqual(["Ada or Grace"]);
   });
 
+  it("says nobody else is in the photo for an only-these-people filter", async () => {
+    expect(
+      await textOf(
+        {
+          operation: "and",
+          conditions: [{ faceCluster: [7, 9] }, { faceClusterOnly: [7, 9] }],
+        },
+        databaseWithNames({ 7: "Ada", 9: "Grace" }),
+      ),
+    ).toEqual(["Ada and Grace", "Nobody else in the photo"]);
+  });
+
   it("skips the mimeType nest produced by the 'other' media type", async () => {
     expect(
       await textOf({

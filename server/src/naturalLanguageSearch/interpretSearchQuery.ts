@@ -1,15 +1,15 @@
 import type {
   InterpretedFilterChip,
-  InterpretedPersonAlternative,
   InterpretedSearchFilter,
   SearchInterpretation,
-} from "../../../shared/filter-contract/src/index.ts";
+} from "@photrix/filter-contract";
 import { getLogger } from "../observability/logger.ts";
 import { ollamaGenerate } from "../shareDescription/ollamaGenerate.ts";
 import {
   extractDateIntent,
+  normalizeForMatch,
+  withSourceText,
   hasTemporalEvidence,
-  joinedPhrases,
   mediaTypeEvidence,
   queryMentions,
   ratingEvidence,
@@ -21,29 +21,25 @@ import {
   yearsInQuery,
 } from "./queryEvidence.ts";
 import { resolveDateIntent } from "./resolveDateIntent.ts";
-import type { SearchVocabulary, VocabularyPerson } from "./searchVocabulary.ts";
+import { resolveQueryPeople } from "./resolveQueryPeople.ts";
+import type { SearchVocabulary } from "./searchVocabulary.ts";
+import { config } from "../config/config.ts";
 
 const log = getLogger("interpretSearchQuery");
 
 /**
- * The interpretation runs *alongside* the plain search the user already
- * triggered, so missing this deadline costs nothing but the chips.
- *
- * 12s is measured, not arbitrary: the Ollama host answers a trivial prompt in
- * 4-11s depending on load, so a shorter deadline throws away most real answers
- * while a longer one leaves a stale request in flight after the user has moved
- * on. Raise it on a faster host; the client's own abort sits above it.
+ * The search waits for this answer (PHOTRIX_NL_SEARCH_TIMEOUT_MS, 3 s by
+ * default), so the deadline is short on purpose. A warm llama3.2:3b on a GPU
+ * answers this prompt in well under a second; on CPU the same prompt was
+ * measured at over 40 s, which no search should wait for. Past the deadline
+ * the query is searched as typed and the UI says the AI filters timed out.
  */
-const TIMEOUT_MS = Number(process.env.PHOTRIX_NL_SEARCH_TIMEOUT_MS) || 12_000;
 
 /** Enough tokens for the JSON object below; anything longer is a runaway answer. */
 const NUM_PREDICT = 120;
 
 /** Longest query worth sending — beyond this it is a paste, not a search. */
 const MAX_QUERY_LENGTH = 200;
-
-/** How many other people a person chip offers to swap to. */
-const MAX_PERSON_ALTERNATIVES = 8;
 
 /** Cap on the leftover free-text handed to CLIP. */
 const MAX_VISUAL_LENGTH = 120;
@@ -119,13 +115,6 @@ const parseJsonObject = (text: string): RawInterpretation | null => {
   }
 };
 
-/** Match loosely enough to survive case and punctuation, never loosely enough to guess. */
-const normalizeForMatch = (value: string) =>
-  value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "")
-    .trim();
-
 const asStringList = (value: unknown): string[] => {
   // The model is asked for an array, but a small model occasionally answers a
   // multi-person request with one comma-joined string instead (observed live:
@@ -145,18 +134,14 @@ const asStringList = (value: unknown): string[] => {
 
 const dedupe = (values: string[]) => [...new Set(values)];
 
-/** Attach the typed words behind a chip, when any can be pointed to. */
-const withSourceText = (
-  chip: InterpretedFilterChip,
-  sourceText: string,
-): InterpretedFilterChip => (sourceText ? { ...chip, sourceText } : chip);
-
 type InterpretOptions = {
   query: string;
   vocabulary: SearchVocabulary;
   /** Request time — relative dates resolve against this, never a build constant. */
   now?: number;
   generate?: GenerateFn;
+  /** Deadline for the model's answer. Default PHOTRIX_NL_SEARCH_TIMEOUT_MS. */
+  timeoutMs?: number;
 };
 
 /**
@@ -175,6 +160,7 @@ export const interpretSearchQuery = async ({
   vocabulary,
   now = Date.now(),
   generate = ollamaGenerate,
+  timeoutMs = config().search.naturalLanguageTimeoutMs,
 }: InterpretOptions): Promise<SearchInterpretation> => {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return { interpreted: false, reason: "empty-query" };
@@ -186,7 +172,7 @@ export const interpretSearchQuery = async ({
   try {
     answer = await generate(SYSTEM_PROMPT, buildPrompt(trimmedQuery, vocabulary), {
       numPredict: NUM_PREDICT,
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs,
       json: true,
     });
   } catch (error) {
@@ -216,162 +202,14 @@ export const interpretSearchQuery = async ({
   // lists: the model copies a name out of the query whether or not it was on
   // the list, and that name used to be reported as "ignored" (feedback #193).
   const knownPeople = vocabulary.knownPeople ?? vocabulary.people;
-  const peopleByName = new Map(
-    knownPeople.map((person) => [normalizeForMatch(person.name), person]),
-  );
-  // Fallback for a partial name: the model is told to "copy exactly from the
-  // People list", but a small local model routinely mangles a multi-word name
-  // instead of copying it — observed live against "Sarah Johnson Richards":
-  // "Sarah", and also "Sarah Johnson" (a plausible-looking but wrong
-  // *truncation*, dropping the last word entirely, not just a single missing
-  // word). Without this, either shape resolves to no person at all and the
-  // search silently falls back to a plain, person-blind CLIP query.
-  //
-  // A word-for-word candidate is any vocabulary person whose name contains
-  // *every* word the model returned — i.e. the model's answer is a subset of
-  // theirs, in any order/count. Trust it only when exactly one candidate
-  // qualifies; an ambiguous requested word (e.g. "Johnson" alone, shared by
-  // several people) must not guess.
-  const peopleWithWords = knownPeople.map((person) => ({
-    person,
-    words: new Set(person.name.split(/\s+/).map(normalizeForMatch).filter(Boolean)),
-  }));
-  const asAlternative = (person: VocabularyPerson): InterpretedPersonAlternative =>
-    person.clusterId
-      ? { field: "faceClusterFilter", label: person.name, value: person.clusterId }
-      : { field: "peopleInImageFilter", label: person.name, value: person.name };
-  // Feedback #170: "rachel" names every Rachel in the library, and the model
-  // picks one. Offer the others: everyone whose name has every word of the
-  // match that the query actually typed. A query that spells out the full name
-  // types every word, so it gets no alternatives.
-  const alternativesFor = (match: VocabularyPerson): InterpretedPersonAlternative[] => {
-    const typedWords = match.name
-      .split(/\s+/)
-      .filter((word) => normalizeForMatch(word) && queryMentions(trimmedQuery, word))
-      .map(normalizeForMatch);
-    if (typedWords.length === 0) return [];
-    const seen = new Set([normalizeForMatch(match.name)]);
-    const alternatives: InterpretedPersonAlternative[] = [];
-    for (const { person, words } of peopleWithWords) {
-      const key = normalizeForMatch(person.name);
-      if (seen.has(key) || !typedWords.every((word) => words.has(word))) continue;
-      seen.add(key);
-      alternatives.push(asAlternative(person));
-      if (alternatives.length >= MAX_PERSON_ALTERNATIVES) break;
-    }
-    return alternatives;
-  };
-  const clusterIds: string[] = [];
-  const taggedNames: string[] = [];
-  const chosenNames: string[] = [];
-  const addPerson = (match: VocabularyPerson) => {
-    const chip = asAlternative(match);
-    const chosen = chip.field === "faceClusterFilter" ? clusterIds : taggedNames;
-    if (chosen.includes(chip.value)) return;
-    chosen.push(chip.value);
-    chosenNames.push(match.name);
-    const alternatives = alternativesFor(match);
-    chips.push(
-      withSourceText(
-        alternatives.length > 0 ? { ...chip, alternatives } : chip,
-        typedWordsNaming(trimmedQuery, match.name),
-      ),
-    );
-  };
-  for (const requested of dedupe(asStringList(raw.people))) {
-    const normalizedRequested = normalizeForMatch(requested);
-    const requestedWords = requested
-      .split(/\s+/)
-      .map(normalizeForMatch)
-      .filter(Boolean);
-    const subsetCandidates =
-      requestedWords.length > 0
-        ? peopleWithWords.filter(({ words }) =>
-            requestedWords.every((word) => words.has(word)),
-          )
-        : [];
-    const match =
-      peopleByName.get(normalizedRequested) ??
-      (subsetCandidates.length === 1 ? subsetCandidates[0].person : undefined);
-    if (!match) {
-      // A name with no textual support at all is a pure hallucination — the
-      // People list primed the model even though the query never mentioned
-      // anyone. Only surface "ignored" for names the query actually names.
-      if (queryMentions(trimmedQuery, requested, { matchAnyWord: true })) {
-        ignored.push(requested);
-      }
-      continue;
-    }
-    // A real person the user never asked for is the worst case: the filter looks
-    // legitimate and quietly empties the grid. Require the name in the query.
-    if (!queryMentions(trimmedQuery, match.name, { matchAnyWord: true })) continue;
-    addPerson(match);
-  }
-
-  // Feedback #193: "Ana and Bo" came back from the model as Ana alone. Where
-  // the query joins two phrases and *both* sides name a known person, both
-  // were asked for, whatever the model returned. One side alone is not
-  // enough ("Rose with a dog", "sunset and May"): a lone name-like word is
-  // exactly what the model is there to judge.
-  //
-  // A side reads outward from the joiner. Its nearest word picks the people
-  // with that word in their name, and further words narrow them ("Ana Lee"
-  // over "Ana Cruz"). Still ambiguous, it is not guessed at, the same as an
-  // ambiguous name from the model.
-  const peopleNamedBy = (
-    tokens: string[],
-  ): { candidates: VocabularyPerson[]; meant: VocabularyPerson[] } => {
-    const asWord = (token: string) => normalizeForMatch(token.replace(/'s$/, ""));
-    const nearest = tokens[0] ? asWord(tokens[0]) : "";
-    if (nearest.length < 2) return { candidates: [], meant: [] };
-    let candidates = peopleWithWords.filter(({ words }) => words.has(nearest));
-    let matchedWords = 1;
-    for (const token of tokens.slice(1, 4)) {
-      if (candidates.length <= 1) break;
-      const narrowed = candidates.filter(({ words }) => words.has(asWord(token)));
-      if (narrowed.length === 0) break;
-      candidates = narrowed;
-      matchedWords += 1;
-    }
-    // "Sarah" typed alone means the person called just Sarah, not Sarah Connor.
-    const exact = candidates.filter(({ words }) => words.size === matchedWords);
-    return {
-      candidates: candidates.map(({ person }) => person),
-      meant: (exact.length === 1 ? exact : candidates).map(({ person }) => person),
-    };
-  };
-  const isChosen = (person: VocabularyPerson) => chosenNames.includes(person.name);
-  for (const { left, right } of joinedPhrases(trimmedQuery)) {
-    const sides = [
-      { tokens: left, ...peopleNamedBy(left) },
-      { tokens: right, ...peopleNamedBy(right) },
-    ];
-    if (sides.some(({ candidates }) => candidates.length === 0)) continue;
-    for (const { tokens, candidates, meant } of sides) {
-      // The model already picked someone these words could mean: its choice
-      // stands, with the others offered as alternatives (feedback #170).
-      if (candidates.some(isChosen)) continue;
-      if (meant.length === 1) addPerson(meant[0]);
-      else if (!ignored.some((entry) => normalizeForMatch(entry) === normalizeForMatch(tokens[0]))) {
-        ignored.push(tokens[0]);
-      }
-    }
-  }
-  // A name the model returned in a form that matched nobody, when the join
-  // has since found who it meant, was not ignored after all.
-  for (let index = ignored.length - 1; index >= 0; index -= 1) {
-    if (chosenNames.some((name) => typedWordsNaming(ignored[index], name))) {
-      ignored.splice(index, 1);
-    }
-  }
-  // Someone already filtered on is not an alternative to anyone else.
-  for (const chip of chips) {
-    if (!chip.alternatives) continue;
-    chip.alternatives = chip.alternatives.filter(
-      (alternative) => !clusterIds.includes(alternative.value) && !taggedNames.includes(alternative.value),
-    );
-    if (chip.alternatives.length === 0) delete chip.alternatives;
-  }
+  const people = resolveQueryPeople({
+    query: trimmedQuery,
+    requestedNames: dedupe(asStringList(raw.people)),
+    knownPeople,
+  });
+  const { clusterIds, taggedNames, chosenNames } = people;
+  chips.push(...people.chips);
+  ignored.push(...people.ignored);
   if (clusterIds.length > 0) filter.faceClusterFilter = clusterIds;
   if (taggedNames.length > 0) filter.peopleInImageFilter = taggedNames;
 

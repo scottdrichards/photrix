@@ -1,7 +1,7 @@
 import {
   FACE_ATTRIBUTE_KEYS,
   type FaceAttributeKey,
-} from "../../../shared/filter-contract/src/index.ts";
+} from "@photrix/filter-contract";
 import type { FaceAttributes } from "./faceDetector.type.ts";
 
 export { FACE_ATTRIBUTE_KEYS, type FaceAttributeKey };
@@ -37,6 +37,9 @@ const FACE_ATTRIBUTE_PREDICATES: Record<
   wellExposed: { column: "exposureScore", minimum: 0.4 },
 };
 
+/** The focus score at and above which a face counts as sharp ("In focus"). */
+export const IN_FOCUS_MINIMUM = FACE_ATTRIBUTE_PREDICATES.inFocus.minimum;
+
 export const isFaceAttributeKey = (value: unknown): value is FaceAttributeKey =>
   typeof value === "string" &&
   (FACE_ATTRIBUTE_KEYS as readonly string[]).includes(value);
@@ -50,7 +53,7 @@ export const isFaceAttributeKey = (value: unknown): value is FaceAttributeKey =>
  * most of the library while the backfill runs. Callers opt in to the stricter
  * reading, and the UI says which one is active.
  *
- * Every fragment references only columns carried by the `by_file_v4` index, so
+ * Every fragment references only columns carried by the `by_file_v5` index, so
  * adding them to the face EXISTS keeps it an index-only probe.
  */
 export const faceAttributeConditions = (

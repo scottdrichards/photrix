@@ -79,7 +79,7 @@
   padding: 2px 8px;
   border-radius: var(--radius-full);
   background-color: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   font-size: 0.72rem;
   font-weight: 600;
 }

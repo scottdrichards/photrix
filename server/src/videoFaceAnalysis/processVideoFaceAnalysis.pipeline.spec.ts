@@ -32,6 +32,13 @@ const removedSoon = async (dir: string) => {
   return !existsSync(dir);
 };
 
+/** Whether `started` reaches `count` extractions within a few seconds. */
+const startedSoon = async (started: string[], count: number) => {
+  for (let waited = 0; waited < 5_000 && started.length < count; waited += 10)
+    await sleep(10);
+  return started.length >= count;
+};
+
 /** Records which video each extraction was for, and where it put its frames. */
 const trackedExtraction = (times: number[] = [0]) => {
   const started: string[] = [];
@@ -124,7 +131,11 @@ describe("processVideoFaceAnalysis read-ahead", () => {
     await runner.onComplete();
 
     expect(fake.errors).toHaveLength(MAX_CONSECUTIVE_FAILURES);
-    // One read ahead of the last failure, never used and never stamped.
+    // One read ahead of the last failure, never used and never stamped. The run
+    // ends once that read is queued, not once ffmpeg has started on it: the
+    // read makes its scratch directory first, so on a slow disk the extraction
+    // itself can begin just after onComplete resolves.
+    expect(await startedSoon(tracked.started, MAX_CONSECUTIVE_FAILURES + 1)).toBe(true);
     expect(tracked.started).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1);
     const unused = tracked.started.at(-1)!;
     expect(fake.errors).not.toContain(`v/${unused}`);

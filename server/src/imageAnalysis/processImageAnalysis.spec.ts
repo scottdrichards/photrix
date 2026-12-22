@@ -43,11 +43,6 @@ const makeDb = (
 
   const db = {
     storagePath: path.join(os.tmpdir(), "photrix-analysis-test"),
-    addOrUpdateFileData: jest.fn(
-      async (relativePath: string, data: Record<string, unknown>) => {
-        calls.regionWrites.push({ relativePath, data });
-      },
-    ),
     ...overrides,
     analysis: {
       getImagesNeedingAnalysis: jest.fn(async () => {
@@ -56,9 +51,11 @@ const makeDb = (
         return rows;
       }),
       hasImagesPendingAnalysisPrerequisites: jest.fn(async () => false),
-      saveImageEmbedding: jest.fn(async (relativePath: string, embedding: Float32Array) => {
-        calls.embeddingSaves.push({ relativePath, embedding });
-      }),
+      saveImageEmbedding: jest.fn(
+        async (relativePath: string, embedding: Float32Array) => {
+          calls.embeddingSaves.push({ relativePath, embedding });
+        },
+      ),
       saveImageEmbeddingError: jest.fn(async (relativePath: string) => {
         calls.embeddingErrors.push(relativePath);
       }),
@@ -72,6 +69,13 @@ const makeDb = (
         calls.faceSaves.push({ relativePath, faces });
       }),
       ...(overrides.faces as object),
+    },
+    files: {
+      addOrUpdateFileData: jest.fn(
+        async (relativePath: string, data: Record<string, unknown>) => {
+          calls.regionWrites.push({ relativePath, data });
+        },
+      ),
     },
   } as unknown as IndexDatabase;
 
@@ -242,17 +246,19 @@ describe("processImageAnalysis", () => {
   it("describes which stages remain in its status", async () => {
     const analyze: AnalyzeImage = async () => ({});
     const { db } = makeDb([], {
-      getStatusCounts: async () => ({
-        allEntries: 10,
-        imageEntries: 8,
-        videoEntries: 2,
-        missingFileMetadata: 0,
-        missingMediaMetadata: 0,
-        missingThumbnails: 0,
-        missingFaceDetection: 3,
-      }),
       analysis: {
         getEmbeddingProgress: async () => [8, 8] as [number, number],
+      },
+      stats: {
+        getStatusCounts: async () => ({
+          allEntries: 10,
+          imageEntries: 8,
+          videoEntries: 2,
+          missingFileMetadata: 0,
+          missingMediaMetadata: 0,
+          missingThumbnails: 0,
+          missingFaceDetection: 3,
+        }),
       },
     });
 

@@ -67,6 +67,12 @@ Image.MAX_IMAGE_PIXELS = None
 # OOM the box. 2048px keeps ~3x headroom over the largest model input.
 MAX_DECODE_EDGE = int(os.environ.get("PHOTRIX_IMAGE_MAX_DECODE_EDGE") or 2048)
 
+# Camera raws Pillow can't open (or, for CR2, opens only as its embedded
+# preview). Same list as server/src/imageProcessing/process_image.py, which
+# decodes them with rawpy for thumbnails; decoding them the same way here keeps
+# face boxes in the same frame as the images they are drawn on.
+RAW_EXTENSIONS = {'.cr3', '.cr2', '.nef', '.arw', '.orf', '.raf', '.srw', '.rw2', '.dng', '.raw'}
+
 # Suppress pthread_setaffinity_np / onnx warnings logged by ORT's thread pool in
 # container/VM environments where CPU affinity doesn't cover all logical cores.
 import onnxruntime as ort
@@ -302,10 +308,21 @@ def _load_oriented_rgb(image_path: str) -> Image.Image:
     path = Path(image_path)
     if not path.exists():
         raise FileNotFoundError(f"Image not found: {image_path}")
-    with Image.open(path) as image:
-        # Must run before the pixels are loaded (exif_transpose loads them).
-        image.draft("RGB", (MAX_DECODE_EDGE, MAX_DECODE_EDGE))
-        rgb = ImageOps.exif_transpose(image).convert("RGB")
+    if path.suffix.lower() in RAW_EXTENSIONS:
+        import rawpy
+
+        with rawpy.imread(str(path)) as raw:
+            # half_size skips demosaicing and yields a quarter of the pixels,
+            # still well above MAX_DECODE_EDGE for any current camera.
+            # postprocess applies the camera's orientation itself.
+            rgb = Image.fromarray(
+                raw.postprocess(use_camera_wb=True, output_bps=8, half_size=True)
+            )
+    else:
+        with Image.open(path) as image:
+            # Must run before the pixels are loaded (exif_transpose loads them).
+            image.draft("RGB", (MAX_DECODE_EDGE, MAX_DECODE_EDGE))
+            rgb = ImageOps.exif_transpose(image).convert("RGB")
     if max(rgb.size) > MAX_DECODE_EDGE:
         rgb.thumbnail((MAX_DECODE_EDGE, MAX_DECODE_EDGE), Image.Resampling.LANCZOS)
     return rgb

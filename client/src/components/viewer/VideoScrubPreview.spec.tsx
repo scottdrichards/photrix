@@ -96,7 +96,7 @@ describe("VideoScrubPreview", () => {
   it("answers a drag on a video that has not played yet", async () => {
     const { video } = await setup();
     act(() => {
-      video.dispatchEvent(new Event("pointerdown"));
+      video.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     });
     act(() => seekTo(video, 12.5));
     expect(screen.getByTestId("video-scrub-preview")).toBeInTheDocument();

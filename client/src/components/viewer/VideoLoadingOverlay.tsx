@@ -19,8 +19,8 @@ export type PlaybackState = {
 
 /**
  * Says so when a video can't play, with a retry. Nothing while it loads or
- * buffers (feedback #175): the browser's own controls already show that, and
- * a second "Buffering…" on top told the viewer nothing new.
+ * buffers (feedback #175): the player's own spinner (VideoControls) shows
+ * that, and a second "Buffering…" on top told the viewer nothing new.
  */
 export const VideoLoadingOverlay = ({
   state,

@@ -33,11 +33,14 @@ export default defineConfig({
   globalSetup: "./globalSetup.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // No retries: a test that passes only on a second try is a bug to fix, and
+  // a retry would turn it green and hide it. The trace of the failed attempt
+  // is kept instead, so a failure can be read without re-running it.
+  retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: CLIENT_URL,
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },

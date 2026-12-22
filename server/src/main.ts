@@ -1,4 +1,6 @@
-import "dotenv/config";
+import "./config/serverEnv.ts";
+import { config } from "./config/config.ts";
+import { exportToChildProcesses, childProcessEnv } from "./config/childEnv.ts";
 import { initializeCacheDirectories } from "./common/cacheUtils.ts";
 import { startCacheEviction } from "./common/cacheEviction.ts";
 import { logger } from "./observability/logger.ts";
@@ -21,17 +23,19 @@ import { processImageAnalysis } from "./imageAnalysis/processImageAnalysis.ts";
 import { processFaceAttributes } from "./imageAnalysis/processFaceAttributes.ts";
 import { processVideoFaceAnalysis } from "./videoFaceAnalysis/processVideoFaceAnalysis.ts";
 import { extractAnalysisFrames } from "./videoProcessing/extractAnalysisFrames.ts";
-import { fileSystemScanFolder } from "./indexDatabase/fileSystemScanFolder.ts";
-import { fileSystemMonitorFolder } from "./indexDatabase/fileSystemMonitorFolder.ts";
-import { startPeriodicRescan } from "./indexDatabase/fileSystemRescanRecent.ts";
-import { processExifMetadata } from "./indexDatabase/processExifMetadata.ts";
-import { processFileInfoMetadata } from "./indexDatabase/processFileInfo.ts";
+import { fileSystemScanFolder } from "./pipeline/fileSystemScanFolder.ts";
+import { fileSystemMonitorFolder } from "./pipeline/fileSystemMonitorFolder.ts";
+import { startPeriodicRescan } from "./pipeline/fileSystemRescanRecent.ts";
+import { processExifMetadata } from "./pipeline/processExifMetadata.ts";
+import { processFileInfoMetadata } from "./pipeline/processFileInfo.ts";
 import { IndexDatabase } from "./indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "./indexDatabase/openIndexSqlite.ts";
 import { FeedbackStore } from "./feedback/feedbackStore.ts";
-import { processFaceClustering } from "./indexDatabase/processFaceClustering.ts";
-import { processPlaceNames } from "./indexDatabase/processPlaceNames.ts";
-import { processMomentClustering } from "./indexDatabase/processMomentClustering.ts";
+import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
+import { startOnThisDay } from "./onThisDay/startOnThisDay.ts";
+import { processFaceClustering } from "./pipeline/processFaceClustering.ts";
+import { processPlaceNames } from "./pipeline/processPlaceNames.ts";
+import { processMomentClustering } from "./pipeline/processMomentClustering.ts";
 import { initAuthService } from "./auth/authService.ts";
 import { initPasskeyService } from "./auth/passkeyService.ts";
 import { measureOperation } from "./observability/requestTrace.ts";
@@ -55,11 +59,10 @@ import { detectAccelerators } from "./accel/detectAccelerators.ts";
 import { registerBackgroundTasks } from "./backgroundTasks/registerBackgroundTasks.ts";
 import { setPlaybackLifecycleHooks } from "./videoProcessing/hlsSession.ts";
 import { resolveDetectedImageAnalysisEnv } from "./imageAnalysis/imageAnalysisRuntime.ts";
-import {
-  ensureImageConversionReady,
-  shutdownImageConversionWorkers,
-} from "./imageProcessing/convertImage.ts";
+import { ensureImageConversionReady } from "./imageProcessing/convertImage.ts";
+import { shutdownImageConversionWorkers } from "./imageProcessing/imageWorkerPool.ts";
 import { startMcpServer } from "./mcp/mcpServer.ts";
+import { renderPushImage } from "./requestHandlers/pushImageRequestHandler.ts";
 import {
   processThumbnailBackfill,
   readThumbnailBackfillLimits,
@@ -90,14 +93,16 @@ const startServer = async () => {
     process.exit(1);
   }
 
-  const mediaRoot = process.env.MEDIA_ROOT || "./exampleFolder";
+  const { root: mediaRoot } = config().media;
+  // serverEnv.ts has already refused to start without one.
+  if (mediaRoot === undefined) throw new Error("MEDIA_ROOT is not set");
   // One connection, handed to each module that owns tables in it. init()
   // creates every module's tables, so it runs before any of them reads.
   const indexSqlite = await openIndexSqlite();
   const { sqlite } = indexSqlite;
   const database = new IndexDatabase(mediaRoot, indexSqlite);
   await database.init();
-  const featureFlags = await FeatureFlagStore.load(sqlite, process.env);
+  const featureFlags = await FeatureFlagStore.load(sqlite, config().featureFlags);
   await initAuthService(sqlite);
   initPasskeyService(sqlite);
 
@@ -139,12 +144,20 @@ const startServer = async () => {
   // take several seconds. Everything after this line runs with the socket already
   // accepting requests, so existing photos load immediately and the rest warms in
   // behind it.
+  const pushSubscriptions = new PushSubscriptionStore(sqlite);
   const server = createServer(database, mediaRoot, {
     featureFlags,
     feedback: new FeedbackStore(sqlite),
+    pushSubscriptions,
     taskOrchestrator,
   });
-  logger.info({ mediaRoot, port: process.env.PORT ?? 3000 }, "Server started");
+  logger.info({ mediaRoot, port: config().server.port }, "Server started");
+
+  const stopOnThisDay = startOnThisDay(
+    database,
+    pushSubscriptions,
+    renderPushImage(mediaRoot),
+  );
 
   // Start the MCP server in-process alongside the main app by default, so AI
   // agents wired to it don't depend on a second process (`npm run mcp`) being
@@ -154,7 +167,7 @@ const startServer = async () => {
   // effort: a failure here (e.g. MCP_PORT already bound by a standalone
   // instance) is logged, not fatal — it never blocks serving photos.
   let mcpServer: Awaited<ReturnType<typeof startMcpServer>> | undefined;
-  if (process.env.MCP_AUTOSTART !== "false") {
+  if (config().mcp.autostart) {
     try {
       mcpServer = await startMcpServer();
     } catch (err) {
@@ -187,15 +200,15 @@ const startServer = async () => {
   // gets a no-op runner for each instead of the real one). Meant to be
   // temporary on hardware with tight VRAM if this class of bug recurs, not a
   // permanent config knob.
-  const audioDisabled = process.env.PHOTRIX_DISABLE_AUDIO === "1";
+  const audioDisabled = config().python.audioDisabled;
   if (audioDisabled) {
     logger.warn(
       "PHOTRIX_DISABLE_AUDIO=1: audio transcription and embedding are disabled for this run",
     );
   }
-  Object.assign(
-    process.env,
-    resolveDetectedImageAnalysisEnv(process.env, accelerators),
+  // The ML workers read their device from the environment they are spawned with.
+  exportToChildProcesses(
+    resolveDetectedImageAnalysisEnv(childProcessEnv(), accelerators),
   );
   // Prime semantic search before the background backlog starts churning, so the
   // first query after a restart is fast instead of timing out. Three independent
@@ -217,7 +230,9 @@ const startServer = async () => {
   // empty library because the file-system scan is background work too. Hold
   // background work at most this long; the models keep loading either way.
   const warmupHoldTimer = setTimeout(() => {
-    logger.warn("Search models still loading after 60 s; starting background work alongside");
+    logger.warn(
+      "Search models still loading after 60 s; starting background work alongside",
+    );
     warmupLease.release();
   }, 60_000);
   warmupHoldTimer.unref();
@@ -250,14 +265,22 @@ const startServer = async () => {
   // (passive autocheckpoints get starved while background readers are busy). The
   // periodic timer in IndexDatabase covers the steady-state; this covers the gaps.
   taskOrchestrator.onQueueExhausted(() => {
-    void database.checkpointWal();
+    void database.maintenance.checkpointWal();
+  });
+
+  // Keep the index live: a watcher tracks creates, deletes, moves, and in-place
+  // edits, re-queueing the processing pipeline so changes on disk are reflected
+  // without a restart. Started before the scan, which waits for it: whatever
+  // changes after the scan has looked is then reported by the watcher.
+  const fileSystemMonitor = fileSystemMonitorFolder(database, {
+    onChange: () => notifyFilesChanged(),
   });
 
   const thumbnailBackfillConfig = readThumbnailBackfillLimits();
   const { notifyFilesChanged } = registerBackgroundTasks(taskOrchestrator, {
     fileSystemScan: {
       name: "File system scan",
-      start: () => fileSystemScanFolder(database),
+      start: () => fileSystemScanFolder(database, undefined, fileSystemMonitor.ready),
       type: "diskInfo",
       // Discovering files is foundational for everything else, so it keeps
       // running under load and only yields to in-flight user requests.
@@ -266,12 +289,12 @@ const startServer = async () => {
     fileMetadata: {
       name: "File metadata processing",
       start: () => processFileInfoMetadata(database),
-      type: "mediaMedatadata",
+      type: "mediaMetadata",
     },
     exifMetadata: {
       name: "EXIF metadata processing",
       start: () => processExifMetadata(database),
-      type: "mediaMedatadata",
+      type: "mediaMetadata",
     },
     imageAnalysis: {
       name: "Image analysis (faces + CLIP)",
@@ -280,7 +303,8 @@ const startServer = async () => {
     },
     videoFaceAnalysis: {
       name: "Video faces",
-      start: () => processVideoFaceAnalysis(database, analyzeImage, extractAnalysisFrames),
+      start: () =>
+        processVideoFaceAnalysis(database, analyzeImage, extractAnalysisFrames),
       // Same shared Python worker as image analysis, plus a CPU ffmpeg decode,
       // so it books the same budget and the two never run at once.
       type: "imageAnalysis",
@@ -342,13 +366,6 @@ const startServer = async () => {
     },
   });
 
-  // Keep the index live: after the initial scan, a recursive watcher tracks
-  // creates, deletes, moves, and in-place edits, re-queueing the processing
-  // pipeline so changes on disk are reflected without a restart.
-  const stopFileSystemMonitor = fileSystemMonitorFolder(database, {
-    onChange: notifyFilesChanged,
-  });
-
   // Complements the watcher above: inotify never sees writes made directly to
   // the NAS over CIFS from another client, so a periodic scoped rescan (dir
   // mtimes only, not a full recursive file scan) catches what the watcher
@@ -369,8 +386,9 @@ const startServer = async () => {
     }, 10_000);
     forceExit.unref();
 
-    stopFileSystemMonitor();
+    fileSystemMonitor.stop();
     stopPeriodicRescan();
+    stopOnThisDay();
     // Free the GPU on the way out so the next instance isn't starved by our
     // orphaned, still-VRAM-resident workers.
     shutdownComputeWorkers();

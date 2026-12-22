@@ -109,3 +109,10 @@
   justify-content: center;
   margin-block-start: var(--space-xs);
 }
+
+.note {
+  font-size: 0.85rem;
+  color: var(--fg2);
+  text-align: center;
+  margin: 0;
+}

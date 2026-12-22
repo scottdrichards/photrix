@@ -8,6 +8,7 @@
 }
 
 .iconButton {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -71,6 +72,21 @@
   stroke: var(--brand, #2563eb);
 }
 
+/* No search running: the kinds of matching a new search will use. */
+.segment[data-phase="ready"] {
+  stroke: var(--fg2, #555);
+}
+
+/* Switched off: a faint gap in the ring, so a partial search reads as one. */
+.segment[data-phase="off"] {
+  stroke-opacity: 0.35;
+}
+
+/* A finished search that left some kinds of matching out. */
+.innerCheck {
+  stroke: var(--success, #15803d);
+}
+
 .segment[data-phase="failed"] {
   stroke: var(--warning, #b45309);
 }
@@ -88,15 +104,17 @@
 @media (prefers-reduced-motion: reduce) {
   .ring[data-spinning],
   .segment[data-phase="pending"],
-  .iconButton[data-ready] {
+  .iconButton[data-ready],
+  .parseGlyph {
     animation: none;
   }
 }
 
+/* The control sits at the start of the bar, so its details open rightwards. */
 .popover {
   position: absolute;
   top: calc(100% + var(--space-s, 8px));
-  right: 0;
+  left: 0;
   z-index: 1000;
   min-width: 240px;
   max-width: min(320px, 90vw);
@@ -125,9 +143,57 @@
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs, 4px);
+  column-gap: var(--space-xs, 4px);
   white-space: nowrap;
+}
+
+/* What a row covers, or the timings of the searches behind it. */
+.detail {
+  flex-basis: 100%;
+  padding-inline-start: 26px;
+  color: var(--fg3);
+  font-size: 0.75em;
+  white-space: normal;
+}
+
+.aiRow {
+  margin-block-start: var(--space-xxs, 2px);
+  padding-block-start: var(--space-xs, 4px);
+  border-block-start: 1px solid var(--stroke1, rgba(127, 127, 127, 0.25));
+}
+
+.idleGlyph {
+  color: var(--fg2, #555);
+}
+
+/* The AI filters are being worked out: the sparkle pulses, amber once slow. */
+.parseGlyph {
+  color: var(--brand, #2563eb);
+  animation: parse-pulse 1s ease-in-out infinite;
+}
+
+.iconButton[data-parse-slow] .parseGlyph {
+  color: var(--warning, #b45309);
+}
+
+@keyframes parse-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The AI filters were not used (failed, timed out, skipped). */
+.troubleBadge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning, #b45309);
+  box-shadow: 0 0 0 1.5px var(--fill2, #f4f4f4);
 }
 
 .name {
@@ -138,6 +204,58 @@
   color: var(--fg2);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.row[data-phase="off"] .name,
+.row[data-phase="off"] .text {
+  color: var(--fg3);
+}
+
+.sourceSwitch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
+  background: none;
+  color: var(--fg2);
+  cursor: pointer;
+}
+
+.sourceSwitch:hover:not(:disabled) {
+  border-color: var(--stroke1, rgba(127, 127, 127, 0.25));
+  color: var(--fg1);
+}
+
+.sourceSwitch[aria-checked="false"] {
+  color: var(--brand, #2563eb);
+}
+
+.sourceSwitch:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sourceSwitch:focus-visible {
+  outline: 2px solid var(--brand, #2563eb);
+  outline-offset: 1px;
+}
+
+.linkButton {
+  margin-block-start: var(--space-xs, 4px);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--brand, #2563eb);
+  font: inherit;
+  font-size: 0.8em;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .row[data-phase="failed"] .text {

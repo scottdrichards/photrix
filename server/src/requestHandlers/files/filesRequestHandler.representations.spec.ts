@@ -300,7 +300,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: false,
         complete: false,
@@ -325,7 +328,7 @@ describe("filesRequestHandler representation paths", () => {
     const addTask = jest.fn();
     const orchestrator = { ...baseOrchestrator, addTask };
     const database = {
-      getFileRecord: jest.fn(async () => ({ duration: 30 })),
+      files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
     } as unknown as IndexDatabase;
 
     // 1) Master request prepares the structure and serves the master playlist, no encode.
@@ -387,7 +390,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
         complete: false,
@@ -421,7 +427,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 5 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 5 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -452,7 +458,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
         complete: true,
@@ -493,7 +502,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({})),
+          files: { getFileRecord: jest.fn(async () => ({})) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -517,7 +526,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: false,
         complete: false,
@@ -541,7 +553,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -565,7 +577,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
         complete: false,
@@ -589,7 +604,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
@@ -620,7 +635,10 @@ describe("filesRequestHandler representation paths", () => {
 
     jest.unstable_mockModule("../../videoProcessing/generateMultibitrateHLS.ts", () => ({
       generateVariantHLS: jest.fn(),
+    }));
+    jest.unstable_mockModule("../../videoProcessing/hlsLayout.ts", () => ({
       clampToSupportedHeight: jest.fn((h: number, _size: unknown) => h),
+      variantForHeight: jest.fn(() => ({ bitrate: 2_500_000 })),
       getMultibitrateHLSInfo: jest.fn(async () => ({
         initialized: true,
         complete: true,
@@ -644,7 +662,7 @@ describe("filesRequestHandler representation paths", () => {
       res,
       {
         database: {
-          getFileRecord: jest.fn(async () => ({ duration: 30 })),
+          files: { getFileRecord: jest.fn(async () => ({ duration: 30 })) },
         } as unknown as IndexDatabase,
         storageRoot,
         taskOrchestrator: baseOrchestrator,
