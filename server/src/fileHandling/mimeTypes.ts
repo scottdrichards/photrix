@@ -11,13 +11,16 @@ const MIME_TYPE_BY_EXTENSION = new Map<string, string>([
   ["avif", "image/avif"],
   ["heic", "image/heic"],
   ["heif", "image/heif"],
+  // Canon's name for the HEIF its cameras write (HEVC, 10-bit 4:2:2).
+  ["hif", "image/heif"],
   ["tif", "image/tiff"],
   ["tiff", "image/tiff"],
   ["svg", "image/svg+xml"],
   ["ico", "image/x-icon"],
   ["raw", "image/x-raw"],
   ["dng", "image/x-adobe-dng"],
-  // ["cr2", "image/x-canon-cr2"], // can't read these yet
+  // Decoded by rawpy in the Python converter, like the other raw formats.
+  ["cr2", "image/x-canon-cr2"],
   ["cr3", "image/x-canon-cr3"],
   ["nef", "image/x-nikon-nef"],
   ["arw", "image/x-sony-arw"],
@@ -67,6 +70,26 @@ const MIME_TYPE_BY_EXTENSION = new Map<string, string>([
   ["tar.bz2", "application/x-bzip2"],
 ]);
 
+/**
+ * Image types a browser can't display, which `representation=webSafe` re-encodes
+ * through the Python converter: HEIF (pillow-heif) and camera raws (rawpy). The
+ * client's share dialog keeps a copy of this list (`ShareOptionsModal.tsx`).
+ */
+export const NON_WEB_SAFE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/heic",
+  "image/heif",
+  "image/x-raw",
+  "image/x-adobe-dng",
+  "image/x-canon-cr2",
+  "image/x-canon-cr3",
+  "image/x-nikon-nef",
+  "image/x-sony-arw",
+  "image/x-olympus-orf",
+  "image/x-fujifilm-raf",
+  "image/x-samsung-srw",
+  "image/x-panasonic-rw2",
+]);
+
 export const mimeTypeForFilename = (filename: string): string | null => {
   const baseName = path.basename(filename);
   const [_base, ...exts] = baseName.toLowerCase().split(".");
@@ -79,3 +102,34 @@ export const mimeTypeForFilename = (filename: string): string | null => {
   }
   return null;
 };
+
+/**
+ * Extensions of files that sit beside a photo or video but are not one: editor
+ * sidecars (Lightroom/darktable `.xmp`, RawTherapee `.pp3`), camera side files
+ * (Canon `.thm` thumbnails, GoPro `.lrv` low-res proxies). They stay indexed
+ * (the scan still sees them) but never appear in a file listing.
+ */
+const SIDECAR_EXTENSIONS = ["xmp", "pp3", "thm", "lrv"] as const;
+
+/** Whole file names that are filesystem junk rather than media. */
+const JUNK_FILE_NAMES = [".DS_Store"] as const;
+
+export const isSidecarOrJunkFile = (filename: string): boolean => {
+  const baseName = path.basename(filename);
+  if ((JUNK_FILE_NAMES as readonly string[]).includes(baseName)) return true;
+  const dot = baseName.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const ext = baseName.slice(dot + 1).toLowerCase();
+  return (SIDECAR_EXTENSIONS as readonly string[]).includes(ext);
+};
+
+/**
+ * SQL predicate over the `files` table's `fileName` column that is true for a
+ * row a listing should show, i.e. the SQL form of `!isSidecarOrJunkFile`.
+ * SQLite's LIKE is case-insensitive for ASCII, so `IMG_1.XMP` matches too. The
+ * values are constants, so they are inlined rather than bound.
+ */
+export const NOT_SIDECAR_OR_JUNK_SQL = `NOT (${[
+  ...SIDECAR_EXTENSIONS.map((ext) => `fileName LIKE '%.${ext}'`),
+  ...JUNK_FILE_NAMES.map((name) => `fileName = '${name}'`),
+].join(" OR ")})`;

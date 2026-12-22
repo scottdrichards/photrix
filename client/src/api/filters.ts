@@ -1,9 +1,10 @@
 import {
   FACE_ATTRIBUTE_KEYS,
+  normalizeSearchSources as toSearchSourceKinds,
   SEARCH_SOURCES,
   type FaceAttributeKey,
   type FaceClusterMatchMode,
-} from "../../../shared/filter-contract/src";
+} from "@photrix/filter-contract";
 import type {
   ApiFilterOptions,
   DateRangeFilter,
@@ -14,7 +15,7 @@ import type {
   SearchSource,
   ShareScope,
   SortOption,
-} from "./types";
+} from "./api.type";
 
 const clampNumber = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
@@ -241,6 +242,12 @@ export const buildFilters = ({
     }
   }
 
+  // "Only these people": each of them is in the photo (the condition above,
+  // built as for `all`) and nobody else is.
+  if (clusterIds && faceClusterMatchMode === "only") {
+    filters.push({ faceClusterOnly: clusterIds });
+  }
+
   if (locationBounds) {
     filters.push(locationBoundsToFilter(locationBounds));
   }
@@ -332,7 +339,7 @@ export const buildShareScope = (
 ): ShareScope<unknown> => {
   const semanticQuery = filter.semanticQuery?.trim();
   const normalizedSearchSources = filter.searchSources
-    ? SEARCH_SOURCES.filter((source) => filter.searchSources?.includes(source))
+    ? toSearchSourceKinds(filter.searchSources)
     : undefined;
 
   return {

@@ -10,7 +10,16 @@ type Props = {
   onClose: () => void;
   /** Where to render; defaults to document.body. The fullscreen viewer passes its own. */
   portalRoot?: Element | DocumentFragment | null;
+  /** Defaults to "Share this view". */
+  title?: string;
+  /**
+   * What the recipient will see: whether the link stays live (a view) or is
+   * fixed (a selection). Defaults to the live wording.
+   */
+  note?: string;
 };
+
+const LIVE_LINK_NOTE = "New photos that match this view will appear in it.";
 
 /**
  * Feedback #156: the link is minted after two network round-trips, so the copy
@@ -19,7 +28,14 @@ type Props = {
  */
 const canNativeShare = () => typeof navigator.share === "function";
 
-export const ShareLinkModal = ({ url, copied, onClose, portalRoot }: Props) => {
+export const ShareLinkModal = ({
+  url,
+  copied,
+  onClose,
+  portalRoot,
+  title = "Share this view",
+  note = LIVE_LINK_NOTE,
+}: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isCopied, setIsCopied] = useState(copied);
 
@@ -74,10 +90,11 @@ export const ShareLinkModal = ({ url, copied, onClose, portalRoot }: Props) => {
         className={css.sheet}
         role="dialog"
         aria-modal="true"
-        aria-label="Share this view"
+        aria-label={title}
       >
         <div className={css.handle} />
-        <h3 className={css.title}>Share this view</h3>
+        <h3 className={css.title}>{title}</h3>
+        <p className={css.note}>{note}</p>
 
         <div className={css.urlRow}>
           <input

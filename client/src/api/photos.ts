@@ -1,4 +1,4 @@
-import { serializeSort } from "../../../shared/filter-contract/src";
+import { serializeSort } from "@photrix/filter-contract";
 import { buildFilters, filtersToParam } from "./filters";
 import { fetchJsonOrThrow, fetchWithDiagnostics } from "./http";
 import { SearchUnavailableError, type SearchSourceStatus } from "./searchStatus";
@@ -6,7 +6,6 @@ import { buildFilesQueryUrl, buildFileUrl, createPhotoItem, DEFAULT_METADATA_KEY
 import type {
   ApiPhotoResponse,
   FetchDateHistogramOptions,
-  FetchDateRangeOptions,
   FetchGeotaggedPhotosOptions,
   FetchPhotosOptions,
   FetchPhotosResult,
@@ -14,7 +13,8 @@ import type {
   FolderSummary,
   DateHistogramResult,
   GeoPoint,
-} from "./types";
+  PhotoItem,
+} from "./api.type";
 
 export const fetchFolders = async ({
   path = "",
@@ -79,6 +79,7 @@ export const fetchPhotos = async ({
   lensFilter,
   expandToFolder,
   sortBy,
+  collapseMomentClusters,
 }: FetchPhotosOptions = {}): Promise<FetchPhotosResult> => {
   const params = new URLSearchParams();
   params.set("metadata", Array.from(metadata).join(","));
@@ -87,6 +88,7 @@ export const fetchPhotos = async ({
   if (includeSubfolders) params.set("includeSubfolders", "true");
   if (expandToFolder) params.set("expandToFolder", "true");
   if (sortBy) params.set("sort", serializeSort(sortBy));
+  if (collapseMomentClusters === false) params.set("collapseMomentClusters", "false");
 
   const filterParam = filtersToParam(buildFilters({
     ratingFilter,
@@ -110,6 +112,35 @@ export const fetchPhotos = async ({
     page: payload.page,
     pageSize: payload.pageSize,
   };
+};
+
+/**
+ * One photo by its relativePath (`/2024/trip/a.jpg`), with the metadata the
+ * viewer needs. A deep link (`?preview=`, e.g. from the Home Assistant wall)
+ * opens from this instead of waiting for the grid, where the photo may sit
+ * past the first page or inside a collapsed burst stack. Stacks and the default
+ * exclusion are off so the exact file always resolves; a share's scope is still
+ * enforced by the server. `null` when the index has no such file.
+ */
+export const fetchPhotoByPath = async (
+  relativePath: string,
+  signal?: AbortSignal,
+): Promise<PhotoItem | null> => {
+  const slash = relativePath.lastIndexOf("/");
+  const folder = relativePath.slice(0, slash + 1).replace(/^\/+/, "");
+  const params = new URLSearchParams();
+  params.set("metadata", DEFAULT_METADATA_KEYS.join(","));
+  params.set("pageSize", "1");
+  params.set("filter", JSON.stringify({ fileName: relativePath.slice(slash + 1) }));
+  params.set("collapseMomentClusters", "false");
+  params.set("includeExcluded", "true");
+  const payload = await fetchJsonOrThrow<ApiPhotoResponse>(
+    buildFilesQueryUrl(folder, params),
+    "fetch photo",
+    { signal },
+  );
+  const item = payload.items[0];
+  return item ? createPhotoItem(item) : null;
 };
 
 /**
@@ -208,49 +239,6 @@ export const fetchGeotaggedPhotos = async ({
   return { points, total: payload.total, truncated: payload.total > coveredCount };
 };
 
-export const fetchDateRange = async ({
-  includeSubfolders = false,
-  path = "",
-  ratingFilter,
-  mediaTypeFilter = "all",
-  locationBounds,
-  peopleInImageFilter,
-  faceClusterFilter,
-  faceClusterMatchMode,
-  faceAttributeFilter,
-  cameraModelFilter,
-  lensFilter,
-  signal,
-}: FetchDateRangeOptions = {}): Promise<{
-  minDate: number | null;
-  maxDate: number | null;
-}> => {
-  const params = new URLSearchParams();
-  params.set("aggregate", "dateRange");
-  if (includeSubfolders) params.set("includeSubfolders", "true");
-
-  const filterParam = filtersToParam(buildFilters({
-    ratingFilter,
-    mediaTypeFilter,
-    locationBounds,
-    dateRange: null,
-    peopleInImageFilter,
-    faceClusterFilter,
-    faceClusterMatchMode,
-    faceAttributeFilter,
-    cameraModelFilter,
-    lensFilter,
-  }));
-  if (filterParam) params.set("filter", filterParam);
-
-  const url = buildFilesQueryUrl(path, params);
-  return await fetchJsonOrThrow<{ minDate: number | null; maxDate: number | null }>(
-    url,
-    "fetch date range",
-    { signal },
-  );
-};
-
 export const fetchDateHistogram = async ({
   includeSubfolders = false,
   path = "",
@@ -311,6 +299,7 @@ export const fetchSemanticSearch = async ({
   cameraModelFilter,
   lensFilter,
   sortBy,
+  allMatches = false,
 }: FetchSemanticSearchOptions): Promise<
   FetchPhotosResult & { query: string; sourceStatus?: SearchSourceStatus }
 > => {
@@ -323,6 +312,7 @@ export const fetchSemanticSearch = async ({
   // Only send `sources` when a subset is selected; absent means "all sources".
   if (searchSources) params.set("sources", searchSources.join(","));
   if (sortBy) params.set("sort", serializeSort(sortBy));
+  if (allMatches) params.set("all", "1");
 
   const filterParam = filtersToParam(buildFilters({
     ratingFilter,
@@ -339,13 +329,16 @@ export const fetchSemanticSearch = async ({
   if (filterParam) params.set("filter", filterParam);
 
   type SemanticSearchResult = {
-    items: (import("./types").ApiPhotoItem & {
+    items: (import("./api.type").ApiPhotoItem & {
       similarity: number;
-      sources?: import("./types").SearchSource[];
+      sources?: import("./api.type").SearchSource[];
+      matchedBy?: import("@photrix/filter-contract").SearchSubSource[];
       matchTimeMs?: number;
     })[];
     total: number;
     totalIsLowerBound?: boolean;
+    noGoodMatch?: boolean;
+    closestOnly?: boolean;
     query: string;
     sourceStatus?: SearchSourceStatus;
   };
@@ -371,10 +364,14 @@ export const fetchSemanticSearch = async ({
     items: payload.items.map((item) => ({
       ...createPhotoItem(item),
       searchSources: item.sources,
+      ...(item.matchedBy ? { searchMatchedBy: item.matchedBy } : {}),
       ...(typeof item.matchTimeMs === "number" ? { searchMatchMs: item.matchTimeMs } : {}),
     })),
     total: payload.total,
     totalIsLowerBound: payload.totalIsLowerBound === true,
+    ...(payload.noGoodMatch
+      ? { noGoodMatch: true, closestOnly: payload.closestOnly === true }
+      : {}),
     page: 1,
     pageSize: limit,
     query: payload.query,

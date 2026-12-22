@@ -1,3 +1,5 @@
+import { haversineKm } from "../common/geo.ts";
+
 /**
  * A small, deliberately static list of major world cities used only to name
  * the *region* a map-bounding-box view covers (feedback #86) — never fed to
@@ -119,22 +121,6 @@ const MAJOR_CITIES: MajorCity[] = [
   { name: "Santiago", region: "Chile", latitude: -33.4489, longitude: -70.6693 },
 ];
 
-const haversineKm = (
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number,
-): number => {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
 
 /** Max distance a bounding box's center may be from a listed city to name it. */
 const MAX_MATCH_DISTANCE_KM = 120;

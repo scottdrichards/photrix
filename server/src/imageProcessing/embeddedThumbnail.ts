@@ -1,10 +1,14 @@
-import exifr from "exifr";
 import sharp from "sharp";
-import { access, mkdir } from "fs/promises";
+import { access, mkdir, writeFile } from "fs/promises";
 import { dirname } from "path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import { IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { getLogger } from "../observability/logger.ts";
+import {
+  parseExifFile,
+  readExifRotation,
+  readExifThumbnail,
+} from "../common/exifrFile.ts";
 
 const log = getLogger("embeddedThumbnail");
 
@@ -74,7 +78,7 @@ export const convertEmbeddedThumbnail = async (
 
   let thumb: Uint8Array | undefined;
   try {
-    thumb = await exifr.thumbnail(filePath);
+    thumb = await readExifThumbnail(filePath);
   } catch (error) {
     // A malformed EXIF block is not fatal — fall back to a full decode.
     log.debug({ filePath, err: error }, "Embedded thumbnail extraction failed");
@@ -87,18 +91,16 @@ export const convertEmbeddedThumbnail = async (
 
   // Orientation + sensor dimensions come from separate header-only reads.
   const [rotation, sourceDims, thumbMeta] = await Promise.all([
-    exifr.rotation(filePath).then(
+    readExifRotation(filePath).then(
       (r): Rotation | null => r as Rotation | null,
       () => null,
     ),
-    exifr
-      .parse(filePath, {
-        pick: ["ExifImageWidth", "ExifImageHeight", "ImageWidth", "ImageHeight"],
-      })
-      .then(
-        (d): SourceDims | null => d as SourceDims | null,
-        () => null,
-      ),
+    parseExifFile(filePath, {
+      pick: ["ExifImageWidth", "ExifImageHeight", "ImageWidth", "ImageHeight"],
+    }).then(
+      (d): SourceDims | null => d as SourceDims | null,
+      () => null,
+    ),
     sharp(thumbBuffer)
       .metadata()
       .then(
@@ -151,30 +153,38 @@ export const convertEmbeddedThumbnail = async (
     thumbAspect !== null &&
     Math.abs(thumbAspect - targetAspect) > ASPECT_TOLERANCE;
 
-  if (needsCrop && targetAspect !== null) {
-    // Cap the long side to maxHeight, derive the short side from targetAspect.
-    // Landscape (aspect ≥ 1): long side = width → width=maxHeight, height=maxHeight/aspect.
-    // Portrait  (aspect < 1): long side = height → height=maxHeight, width=maxHeight*aspect.
-    const resizeW = targetAspect >= 1 ? maxHeight : Math.round(maxHeight * targetAspect);
-    const resizeH = targetAspect >= 1 ? Math.round(maxHeight / targetAspect) : maxHeight;
-    pipeline = pipeline.resize({
-      width: resizeW,
-      height: resizeH,
-      fit: "cover",
-      position: "centre",
-      withoutEnlargement: true,
-    });
-  } else {
-    pipeline = pipeline.resize({
-      height: maxHeight,
-      width: maxHeight,
-      fit: "inside",
-      withoutEnlargement: true,
-    });
+  let webp: Buffer;
+  try {
+    if (needsCrop && targetAspect !== null) {
+      // Cap the long side to maxHeight, derive the short side from targetAspect.
+      // Landscape (aspect ≥ 1): long side = width → width=maxHeight, height=maxHeight/aspect.
+      // Portrait  (aspect < 1): long side = height → height=maxHeight, width=maxHeight*aspect.
+      const resizeW = targetAspect >= 1 ? maxHeight : Math.round(maxHeight * targetAspect);
+      const resizeH = targetAspect >= 1 ? Math.round(maxHeight / targetAspect) : maxHeight;
+      pipeline = pipeline.resize({
+        width: resizeW,
+        height: resizeH,
+        fit: "cover",
+        position: "centre",
+        withoutEnlargement: true,
+      });
+    } else {
+      pipeline = pipeline.resize({
+        height: maxHeight,
+        width: maxHeight,
+        fit: "inside",
+        withoutEnlargement: true,
+      });
+    }
+    webp = await pipeline.webp({ quality: 80 }).toBuffer();
+  } catch (error) {
+    // A damaged thumbnail says nothing about the photo it is embedded in.
+    log.debug({ filePath, err: error }, "Embedded thumbnail could not be decoded");
+    return null;
   }
 
   await mkdir(dirname(cachedPath), { recursive: true });
-  await pipeline.webp({ quality: 80 }).toFile(cachedPath);
+  await writeFile(cachedPath, webp);
 
   return cachedPath;
 };

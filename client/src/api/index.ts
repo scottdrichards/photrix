@@ -47,9 +47,9 @@ export type {
   MomentClusterDetail,
   TaskHoldup,
   FaceAppearance,
-} from "./types";
+} from "./api.type";
 
-export { buildFullShareFilter, buildShareScope } from "./filters";
+export { buildShareScope } from "./filters";
 export { fetchShareScopeCount, LARGE_SHARE_THRESHOLD } from "./share";
 
 export { subscribeStatusStream, fetchStatus, setBackgroundTasksEnabled, clearHlsSessions } from "./status";
@@ -57,15 +57,15 @@ export { subscribeStatusStream, fetchStatus, setBackgroundTasksEnabled, clearHls
 export {
   fetchFolders,
   fetchPhotos,
+  fetchPhotoByPath,
   fetchGeotaggedPhotos,
   buildGeoPointThumbnailUrl,
-  fetchDateRange,
   fetchDateHistogram,
   fetchSemanticSearch,
   updatePhotoMetadata,
 } from "./photos";
 
-export type { CapChange } from "./people";
+export type { CapChange } from "./personReview";
 
 export type { PhotoMetadataPatch } from "./photos";
 
@@ -79,23 +79,21 @@ export {
   fetchNamedPeople,
   fetchClusterFacePreview,
   buildFaceCropUrl,
-  faceCropRegion,
   renameCluster,
   mergeClusters,
   assignFaceToPerson,
   separateCluster,
   setPersonTags,
-  fetchAllPersonTags,
   excludeFaceFromCluster,
+} from "./people";
+
+export {
   fetchPersonReview,
   applyPersonCutoff,
   setFaceVerdicts,
-  fetchOptimizePlan,
   refitCluster,
   shrinkToExcludeFace,
-  growToIncludeFace,
-  startClusterForFace,
-} from "./people";
+} from "./personReview";
 
 export {
   fetchMomentClusterDetail,
@@ -106,8 +104,6 @@ export {
 export { fetchSuggestions, fetchSuggestionsWithCounts } from "./suggestions";
 
 export { negotiateVideoPlayback, fetchTranscriptSegments } from "./video";
-
-export { interpretSearchQuery } from "./naturalLanguageSearch";
 
 export type {
   SearchModelLoad,
@@ -131,3 +127,4 @@ export type { DefaultExclusionFilter } from "./settings";
 export { fetchDefaultExclusionFilter, setDefaultExclusionFilter } from "./settings";
 
 export { fetchFeatureFlags, setFeatureFlagOverride } from "./featureFlags";
+export { fetchUnreadableFiles, retryUnreadableFiles } from "./unreadableFiles";

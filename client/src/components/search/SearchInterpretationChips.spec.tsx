@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import type { InterpretedFilterChip } from "../../../../shared/filter-contract/src";
+import type { InterpretedFilterChip } from "@photrix/filter-contract";
 import { SearchInterpretationChips } from "./SearchInterpretationChips";
 
 vi.mock("../../storage", () => ({
@@ -58,5 +58,24 @@ describe("SearchInterpretationChips", () => {
     renderChips([{ field: "mediaTypeFilter", label: "Videos only" }]);
     const video = within(chipFor("Videos only")).getByRole("img").innerHTML;
     expect(video).not.toBe(photo);
+  });
+
+  it("quotes the text still searched beside the chips", () => {
+    render(
+      <SearchInterpretationChips
+        query="Scott 2019 gingerbread"
+        chips={[
+          { field: "faceClusterFilter", label: "Scott", value: "person-1" },
+          { field: "dateRange", label: "2019" },
+        ]}
+        remainingText=" gingerbread "
+        ignored={[]}
+        onRemoveChip={() => {}}
+        onUndo={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("search-remaining-text")).toHaveTextContent(
+      "searching “gingerbread”",
+    );
   });
 });

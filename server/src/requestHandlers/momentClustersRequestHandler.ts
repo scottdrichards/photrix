@@ -1,7 +1,8 @@
 import type * as http from "http";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { writeJson } from "../common/writeJson.ts";
-import { readJsonRequest } from "../common/readBody.ts";
+import { readValidatedJson } from "../common/readValidatedJson.ts";
+import { z } from "zod";
 
 /**
  * Mutating endpoints for moment clusters (burst/near-duplicate stacks) — the
@@ -12,6 +13,22 @@ import { readJsonRequest } from "../common/readBody.ts";
  * regular /api/files query endpoint's `aggregate=momentClusterDetail`, same
  * as face clusters' `aggregate=peopleClusterDetail`.
  */
+const MAX_ID_LENGTH = 64;
+const MAX_PATH_LENGTH = 4096;
+
+const REPRESENTATIVE = "Missing clusterId or path";
+const representativeBody = z.object(
+  {
+    clusterId: z.string({ error: REPRESENTATIVE }).min(1).max(MAX_ID_LENGTH),
+    path: z.string({ error: REPRESENTATIVE }).min(1).max(MAX_PATH_LENGTH),
+  },
+  { error: REPRESENTATIVE },
+);
+const dissolveBody = z.object(
+  { clusterId: z.string({ error: "Missing clusterId" }).min(1).max(MAX_ID_LENGTH) },
+  { error: "Missing clusterId" },
+);
+
 export const momentClustersRequestHandler = async (
   req: http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
   res: http.ServerResponse,
@@ -23,14 +40,14 @@ export const momentClustersRequestHandler = async (
   // representative and pin the choice so background re-scoring never
   // overwrites it.
   if (url.pathname === "/api/moment-clusters/representative" && req.method === "POST") {
-    const body = await readJsonRequest<unknown>(req, res);
+    const body = await readValidatedJson(req, res, representativeBody, {
+      withPath: false,
+    });
     if (!body) return;
-    const b = body as Record<string, unknown>;
-    if (typeof b.clusterId !== "string" || typeof b.path !== "string") {
-      writeJson(res, 400, { error: "Missing clusterId or path" });
-      return;
-    }
-    const ok = await database.moments.setMomentClusterRepresentative(b.clusterId, b.path);
+    const ok = await database.moments.setMomentClusterRepresentative(
+      body.clusterId,
+      body.path,
+    );
     if (!ok) {
       writeJson(res, 404, { error: "Cluster or member not found" });
       return;
@@ -44,14 +61,9 @@ export const momentClustersRequestHandler = async (
   // (the background task never re-clusters an already-processed file). The
   // client-only "temporary" unstack never calls this.
   if (url.pathname === "/api/moment-clusters/dissolve" && req.method === "POST") {
-    const body = await readJsonRequest<unknown>(req, res);
+    const body = await readValidatedJson(req, res, dissolveBody, { withPath: false });
     if (!body) return;
-    const b = body as Record<string, unknown>;
-    if (typeof b.clusterId !== "string") {
-      writeJson(res, 400, { error: "Missing clusterId" });
-      return;
-    }
-    const ok = await database.moments.dissolveMomentCluster(b.clusterId);
+    const ok = await database.moments.dissolveMomentCluster(body.clusterId);
     if (!ok) {
       writeJson(res, 404, { error: "Cluster not found" });
       return;

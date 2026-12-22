@@ -1,37 +1,57 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  Add12Regular,
   ArrowClockwise16Regular,
   CheckmarkCircle16Regular,
-  ClosedCaption24Regular,
-  Image24Regular,
-  MusicNote224Regular,
-  Tag24Regular,
+  Dismiss12Regular,
+  ImageSparkle24Regular,
+  Search20Regular,
+  Sparkle16Filled,
+  Sparkle24Regular,
+  TextDescription24Regular,
   Warning16Filled,
 } from "@fluentui/react-icons";
+import { SEARCH_SOURCES } from "@photrix/filter-contract";
 import {
   fetchSearchStatus,
   type SearchModelState,
   type SearchSource,
-  type SearchSourceOutcome,
 } from "../../api";
+import { useFilter } from "../filter/FilterContext";
 import { useSearchActivity } from "./searchActivity";
+import {
+  toFilterSources,
+  toggleSearchSource,
+  useDefaultSearchSources,
+  writeDefaultSearchSources,
+} from "./searchSourcePreferences";
 import { logFailure } from "../../logFailure";
+import {
+  isParseTrouble,
+  parsePhase,
+  parseRowText,
+  rowAfterSearch,
+  rowWhileSearching,
+  type QueryParseStatus,
+  type Row,
+} from "./searchStatusRows";
+import { SourceRing } from "./SourceRing";
 import css from "./SearchStatus.module.css";
 
-const SOURCE_ORDER: SearchSource[] = ["image", "audio", "transcript", "metadata"];
-
 const SOURCE_NAMES: Record<SearchSource, string> = {
-  image: "Images",
-  audio: "Audio",
-  transcript: "Transcripts",
-  metadata: "Names & tags",
+  semantic: "Semantic",
+  text: "Text",
+};
+
+/** What each kind covers, under its name in the popover. */
+const SOURCE_DESCRIPTIONS: Record<SearchSource, string> = {
+  semantic: "what the picture and sound look like",
+  text: "names, tags, captions, transcripts, folders",
 };
 
 const SOURCE_ICONS: Record<SearchSource, React.ReactNode> = {
-  image: <Image24Regular fontSize={14} />,
-  audio: <MusicNote224Regular fontSize={14} />,
-  transcript: <ClosedCaption24Regular fontSize={14} />,
-  metadata: <Tag24Regular fontSize={14} />,
+  semantic: <ImageSparkle24Regular fontSize={14} />,
+  text: <TextDescription24Regular fontSize={14} />,
 };
 
 const POLL_MS = 1_000;
@@ -77,112 +97,54 @@ const useSearchModelStates = (
   return states;
 };
 
-/** How one ring segment / popover row looks. */
-type Phase = "done" | "active" | "pending" | "failed" | "off";
-
-type Row = { source: SearchSource; phase: Phase; text: string };
-
-const FAILURE_TEXT = {
-  loading: "left out: model still loading",
-  timeout: "left out: too slow to answer",
-  error: "left out: failed",
-} as const;
-
-/** A source while the search is in flight, from its model's readiness. */
-const rowWhileSearching = (source: SearchSource, state: SearchModelState | undefined): Row => {
-  // Transcript and name/tag search are plain SQL: there is no model to wait for.
-  if (source === "transcript" || source === "metadata" || state === "ready") {
-    return { source, phase: "active", text: "searching…" };
-  }
-  if (state === "unavailable") return { source, phase: "off", text: "off on this server" };
-  if (state === "loading" || state === "cold") {
-    return { source, phase: "pending", text: "loading model…" };
-  }
-  return { source, phase: "pending", text: "starting…" };
-};
-
 /**
- * A source after the search answered, from its reported outcome. With no
- * per-source report at all (an API that predates it), the search still
- * finished: say "done" rather than claim nothing was searched.
+ * The search bar's one control (feedback #143, reworked): status, switches and
+ * the AI filter step, behind a single icon at the start of the bar.
+ *
+ * The icon summarises the current search: a magnifier when idle with
+ * everything on, a ring that fills while it runs, a check when every kind of
+ * matching answered, a warning when one was left out. When a kind is switched
+ * off it shows a ring with a gap instead (a tick inside once finished), so a
+ * narrowed search never looks like a full one. While the AI filters are being
+ * worked out it shows a pulsing sparkle, amber once the model is slow; when the
+ * AI filters failed it carries an amber badge.
+ *
+ * Hovering, focusing or tapping it lists both kinds with their state, time,
+ * match count and the searches behind them, plus the AI filter step. Each has
+ * a switch: a kind's switch changes the running search only (and re-runs it),
+ * or with no search running sets what every new search uses; the AI switch is
+ * always a lasting preference.
  */
-const rowAfterSearch = (
-  source: SearchSource,
-  outcome: SearchSourceOutcome | undefined,
-  reported: boolean,
-): Row => {
-  if (!reported) return { source, phase: "done", text: "done" };
-  if (!outcome || outcome.status === "skipped") {
-    return { source, phase: "off", text: "not searched" };
-  }
-  if (outcome.status === "failed") {
-    return { source, phase: "failed", text: FAILURE_TEXT[outcome.reason] };
-  }
-  return {
-    source,
-    phase: "done",
-    text: outcome.ms === undefined ? "done" : `done in ${formatMs(outcome.ms)}`,
-  };
-};
-
-const formatMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
-
-const RING_SIZE = 20;
-const RING_RADIUS = 8;
-const RING_GAP_DEG = 18;
-
-/** One arc per source, so the icon itself shows how far along the search is. */
-const ProgressRing = ({ rows, spinning }: { rows: Row[]; spinning: boolean }) => {
-  const count = Math.max(rows.length, 1);
-  const sweep = 360 / count;
-  const circumference = 2 * Math.PI * RING_RADIUS;
-  const arcLength = (circumference * (sweep - RING_GAP_DEG)) / 360;
-  return (
-    <svg
-      className={css.ring}
-      data-spinning={spinning || undefined}
-      width={RING_SIZE}
-      height={RING_SIZE}
-      viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-      aria-hidden="true"
-    >
-      {rows.map((row, i) => (
-        <circle
-          key={row.source}
-          className={css.segment}
-          data-phase={row.phase}
-          cx={RING_SIZE / 2}
-          cy={RING_SIZE / 2}
-          r={RING_RADIUS}
-          fill="none"
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          strokeDasharray={`${arcLength} ${circumference}`}
-          transform={`rotate(${-90 + i * sweep + RING_GAP_DEG / 2} ${RING_SIZE / 2} ${RING_SIZE / 2})`}
-        />
-      ))}
-    </svg>
-  );
-};
-
-/**
- * The search bar's status icon (feedback #143). While a search runs it is a
- * ring with one arc per source that fills as each source gets going; after it
- * answers it is a check, or a warning when a source was left out. Hovering,
- * focusing or tapping it lists every source and its status, with Retry when
- * something is missing (highlighted once the missing model is ready).
- */
-export const SearchStatusIcon = () => {
-  const { active, searching, outcome, enabledSources, retry } = useSearchActivity();
+export const SearchStatusIcon = ({
+  parse = { state: "idle" },
+  aiEnabled = true,
+  onToggleAi,
+}: {
+  parse?: QueryParseStatus;
+  /** Whether new searches ask the model for filters. */
+  aiEnabled?: boolean;
+  /** Flip the AI filter preference. Without it the AI row has no switch. */
+  onToggleAi?: () => void;
+}) => {
+  const { active, searching, outcome, retry } = useSearchActivity();
+  const { filter, setFilter } = useFilter();
+  const defaults = useDefaultSearchSources();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const popoverId = useId();
 
-  const visibleSources = SOURCE_ORDER.filter((source) => enabledSources.includes(source));
-  const failed = searching
-    ? []
-    : visibleSources.filter((source) => outcome?.[source]?.status === "failed");
+  // A running search is edited for itself only; otherwise the defaults are.
+  const editingSearch = active;
+  const enabled: readonly SearchSource[] = editingSearch
+    ? (filter.searchSources ?? SEARCH_SOURCES)
+    : defaults;
+  const partial = enabled.length < SEARCH_SOURCES.length;
+
+  const failed =
+    !active || searching
+      ? []
+      : enabled.filter((source) => outcome?.[source]?.status === "failed");
   const awaitingModel = failed.filter((source) => {
     const o = outcome?.[source];
     return o?.status === "failed" && o.reason === "loading";
@@ -218,27 +180,74 @@ export const SearchStatusIcon = () => {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  if (!active || visibleSources.length === 0) return null;
-
-  const rows = visibleSources.map((source) =>
-    searching
+  const rows: Row[] = SEARCH_SOURCES.map((source) => {
+    if (!enabled.includes(source)) {
+      const text = !editingSearch
+        ? "off for every search"
+        : defaults.includes(source)
+          ? "off for this search"
+          : "off (your default)";
+      return { source, phase: "off", text };
+    }
+    if (!active) return { source, phase: "ready", text: "on" };
+    return searching
       ? rowWhileSearching(source, states?.[source])
-      : rowAfterSearch(source, outcome?.[source], outcome !== null),
-  );
-  const anyLoadingModel = searching && rows.some((row) => row.text === "loading model…");
+      : rowAfterSearch(source, outcome?.[source], outcome !== null);
+  });
+  const anyLoadingModel = active && searching && rows.some((row) => row.text === "loading model…");
+  const parsing = aiEnabled && parse.state === "running";
+  const parseTrouble = aiEnabled && isParseTrouble(parse);
+  const parseText = parseRowText(parse, aiEnabled);
 
-  const summary = searching
-    ? "Searching"
-    : failed.length > 0
-      ? `${failed.length === 1 ? "1 source" : `${failed.length} sources`} left out`
-      : outcome
-        ? "All sources answered"
-        : "Search finished";
+  const onCount = `${enabled.length} of ${SEARCH_SOURCES.length} kinds of matching on`;
+  const summary = parsing
+    ? parse.slow
+      ? "AI filters are slow to answer"
+      : "Working out filters"
+    : !active
+      ? partial
+        ? `Search uses ${onCount}`
+        : "Search uses every kind of matching"
+      : searching
+        ? "Searching"
+        : failed.length > 0
+          ? `${failed.length === 1 ? "1 kind" : `${failed.length} kinds`} of matching left out`
+          : outcome
+            ? partial
+              ? `Done, ${onCount}`
+              : "Every kind of matching answered"
+            : "Search finished";
+  // The AI trouble is said in the label too, so it is never only a colour.
+  const label = parseTrouble && !parsing ? `${summary}; AI filters not used` : summary;
 
   let glyph: React.ReactNode;
-  if (searching) glyph = <ProgressRing rows={rows} spinning />;
+  if (parsing) glyph = <Sparkle16Filled className={css.parseGlyph} />;
+  else if (active && searching) glyph = <SourceRing phases={rows} spinning={!partial} />;
   else if (failed.length > 0) glyph = <Warning16Filled className={css.warning} />;
-  else glyph = <CheckmarkCircle16Regular className={css.ok} />;
+  else if (active && !partial) glyph = <CheckmarkCircle16Regular className={css.ok} />;
+  else if (!active && !partial) glyph = <Search20Regular className={css.idleGlyph} />;
+  else glyph = <SourceRing phases={rows} spinning={false} check={active} />;
+
+  const state = parsing
+    ? "parsing"
+    : !active
+      ? "idle"
+      : searching
+        ? "searching"
+        : failed.length > 0
+          ? "failed"
+          : "done";
+
+  const toggle = (source: SearchSource) => {
+    const next = toggleSearchSource(enabled, source);
+    if (!next) return;
+    if (editingSearch) setFilter({ searchSources: toFilterSources(next) });
+    else writeDefaultSearchSources(next);
+  };
+
+  const differsFromDefault =
+    editingSearch &&
+    (enabled.length !== defaults.length || enabled.some((source) => !defaults.includes(source)));
 
   const close = () => {
     setOpen(false);
@@ -261,9 +270,12 @@ export const SearchStatusIcon = () => {
       <button
         type="button"
         className={css.iconButton}
-        data-state={searching ? "searching" : failed.length > 0 ? "failed" : "done"}
+        data-state={state}
+        data-partial={partial || undefined}
         data-ready={nowReady || undefined}
-        aria-label={`Search status: ${summary}`}
+        data-parse-slow={(parsing && parse.slow) || undefined}
+        data-parse-trouble={(parseTrouble && !parsing) || undefined}
+        aria-label={`Search status: ${label}`}
         aria-expanded={open}
         aria-controls={popoverId}
         onClick={() => {
@@ -281,22 +293,98 @@ export const SearchStatusIcon = () => {
         }}
       >
         {glyph}
+        {parseTrouble && !parsing && <span className={css.troubleBadge} aria-hidden="true" />}
       </button>
       {open && (
-        <div id={popoverId} className={css.popover} role="status" aria-live="polite">
-          <div className={css.title}>{summary}</div>
+        <div
+          id={popoverId}
+          className={css.popover}
+          onBlur={(event) => {
+            if (!pinned && !wrapperRef.current?.contains(event.relatedTarget as Node)) {
+              setOpen(false);
+            }
+          }}
+        >
+          <div className={css.title} role="status" aria-live="polite">
+            {summary}
+          </div>
           <ul className={css.rows}>
-            {rows.map((row) => (
-              <li key={row.source} className={css.row} data-phase={row.phase}>
-                <span className={css.dot} data-phase={row.phase} aria-hidden="true" />
-                {SOURCE_ICONS[row.source]}
-                <span className={css.name}>{SOURCE_NAMES[row.source]}</span>
-                <span className={css.text}>{row.text}</span>
-              </li>
-            ))}
+            {rows.map((row) => {
+              const isOn = enabled.includes(row.source);
+              const isLast = isOn && enabled.length === 1;
+              const name = SOURCE_NAMES[row.source];
+              const scope = editingSearch ? "for this search" : "for every search";
+              return (
+                <li key={row.source} className={css.row} data-phase={row.phase}>
+                  <span className={css.dot} data-phase={row.phase} aria-hidden="true" />
+                  {SOURCE_ICONS[row.source]}
+                  <span className={css.name} title={SOURCE_DESCRIPTIONS[row.source]}>
+                    {name}
+                  </span>
+                  <span className={css.text}>{row.text}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    className={css.sourceSwitch}
+                    disabled={isLast}
+                    aria-label={`${name} matching ${scope}`}
+                    title={
+                      isLast
+                        ? "One kind of matching has to stay on"
+                        : `${isOn ? "Turn off" : "Turn on"} ${scope}`
+                    }
+                    onClick={() => toggle(row.source)}
+                  >
+                    {isOn ? <Dismiss12Regular /> : <Add12Regular />}
+                  </button>
+                  <span className={css.detail}>{row.detail ?? SOURCE_DESCRIPTIONS[row.source]}</span>
+                </li>
+              );
+            })}
+            <li className={`${css.row} ${css.aiRow}`} data-phase={parsePhase(parse, aiEnabled)}>
+              <span
+                className={css.dot}
+                data-phase={parsePhase(parse, aiEnabled)}
+                aria-hidden="true"
+              />
+              <Sparkle24Regular fontSize={14} />
+              <span className={css.name}>AI filters</span>
+              <span className={css.text}>{parseText}</span>
+              {onToggleAi && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={aiEnabled}
+                  className={css.sourceSwitch}
+                  aria-label="AI filters for every search"
+                  title={`${aiEnabled ? "Turn off" : "Turn on"} AI filters for every search`}
+                  onClick={onToggleAi}
+                >
+                  {aiEnabled ? <Dismiss12Regular /> : <Add12Regular />}
+                </button>
+              )}
+              <span className={css.detail}>
+                people, places, dates and folders read from what you type
+              </span>
+            </li>
           </ul>
           {anyLoadingModel && (
             <div className={css.hint}>A model that isn&apos;t loaded can take up to 15 s.</div>
+          )}
+          <div className={css.hint}>
+            {editingSearch
+              ? "Switching a kind off changes this search only."
+              : "Changes here apply to every search."}
+          </div>
+          {differsFromDefault && (
+            <button
+              type="button"
+              className={css.linkButton}
+              onClick={() => writeDefaultSearchSources(enabled)}
+            >
+              Use these for every search
+            </button>
           )}
           {failed.length > 0 && retry && (
             <div className={css.retryRow}>

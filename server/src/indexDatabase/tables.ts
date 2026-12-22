@@ -27,21 +27,27 @@ export const tables = {
       { name: "created", type: "INTEGER" },
       { name: "modified", type: "INTEGER" },
       { name: "dateTaken", type: "INTEGER" },
+      // Minutes east of UTC at capture, when the file records it. dateTaken is
+      // local wall-clock time stored as if UTC; minus this it is the true instant.
+      { name: "dateTakenOffset", type: "INTEGER" },
       { name: "dimensionsWidth", type: "INTEGER" },
       { name: "dimensionsHeight", type: "INTEGER" },
       { name: "locationLatitude", type: "REAL" },
       { name: "locationLongitude", type: "REAL" },
+      { name: "locationAltitude", type: "REAL" },
       // indexExpression on cameraMake/cameraModel/lens: the filter panel's
       // suggestions dropdown runs SELECT DISTINCT .../GROUP BY over these
       // columns, and without an index that's a full `files` scan — every row
       // fetched drags its ~4-32 KB imageEmbedding/audioEmbedding BLOB pages
-      // along (same drag pattern as dateTaken_range/by_file_v4). Measured
+      // along (same drag pattern as dateTaken_range/by_file_v5). Measured
       // ~29s -> a few ms over 191k rows. A single-column index still lets
       // SQLite answer the DISTINCT/GROUP BY as an index-only scan even though
       // the `LIKE '%term%'` predicate itself can't seek the index (leading
       // wildcard) — it just avoids ever touching the main table row.
       { name: "cameraMake", type: "TEXT", indexExpression: true },
       { name: "cameraModel", type: "TEXT", indexExpression: true },
+      // Camera firmware, OS version, editor or encoder that wrote the file.
+      { name: "software", type: "TEXT" },
       { name: "exposureTime", type: "REAL" },
       { name: "aperture", type: "REAL" },
       { name: "iso", type: "INTEGER" },
@@ -70,6 +76,11 @@ export const tables = {
       { name: "orientation", type: "INTEGER" },
       { name: "livePhotoVideoFileName", type: "TEXT" },
       { name: "embeddedVideoLength", type: "INTEGER" },
+      // 1 = a screenshot or screen recording, 0 = not; NULL = never classified
+      // (treat as 0). Set by the EXIF pass from the file name and iOS's
+      // "Screenshot" marker (fileHandling/screenCapture.ts). Indexed because
+      // the screensaver and day-photo pickers filter on it.
+      { name: "isScreenCapture", type: "INTEGER", indexExpression: true },
       // Human-authored caption. Seeded from the file's embedded caption (EXIF
       // ImageDescription / IPTC Caption-Abstract / XMP dc:description) on first
       // EXIF scan; editable in-app thereafter via PATCH /api/files (same
@@ -305,12 +316,16 @@ export const tables = {
         // embedding-BLOB drag this index exists to avoid. They cost ~1 byte per
         // face while NULL and 8 once scored.
         //
-        // Renamed from `by_file_v3` (itself from `by_file_v2`) so prepareTables
-        // drops the old index and rebuilds this wider one — CREATE INDEX IF NOT
-        // EXISTS won't widen an index that already exists under the same name.
-        name: "by_file_v4",
+        // boxHeight is there for the people filter's Only mode, which lets a
+        // much smaller face than the picked people's pass as background.
+        //
+        // Renamed from `by_file_v4` (itself from `by_file_v3` and `by_file_v2`)
+        // so prepareTables drops the old index and rebuilds this wider one —
+        // CREATE INDEX IF NOT EXISTS won't widen an index that already exists
+        // under the same name.
+        name: "by_file_v5",
         expression:
-          "folder, fileName, clusterId, clusterSimilarity, id, smileScore, eyesOpenScore, focusScore, exposureScore",
+          "folder, fileName, clusterId, clusterSimilarity, id, smileScore, eyesOpenScore, focusScore, exposureScore, boxHeight",
       },
       {
         // Drives the attribute backfill's "next files with unscored faces"
@@ -332,7 +347,7 @@ export const tables = {
         // UNCLUSTERABLE_CLUSTER_ID, and detectFaces does the same for new ones,
         // so "clusterId IS NULL" already excludes them.
         //
-        // Renamed from `needing_cluster` (same reason as `by_file_v4` above):
+        // Renamed from `needing_cluster` (same reason as `by_file_v5` above):
         // CREATE INDEX IF NOT EXISTS won't rebuild an index that already exists
         // under the same name, so the old `LENGTH(embedding) > 0` predicate
         // would survive on disk and block the later DROP COLUMN embedding.
@@ -410,6 +425,22 @@ export const tables = {
       // A video's sampled frames, each with its time, so CLIP search finds the
       // moment that matches (feedback #150). See videoFrameEmbeddingCodec.ts.
       { name: "videoFrameEmbeddings", type: "BLOB" },
+    ],
+    compositeIndexes: [],
+  },
+  /**
+   * Files that can't be decoded, with the size and mtime they had then. Its own
+   * table because it must survive a rollback; see unreadableFileStore.ts.
+   */
+  unreadableFiles: {
+    columns: [
+      { name: "folder", type: "TEXT", isPrimaryKey: true },
+      { name: "fileName", type: "TEXT", isPrimaryKey: true },
+      { name: "sizeInBytes", type: "INTEGER" },
+      { name: "mtimeMs", type: "INTEGER" },
+      { name: "reason", type: "TEXT" },
+      { name: "contains", type: "TEXT" },
+      { name: "failedAt", type: "INTEGER" },
     ],
     compositeIndexes: [],
   },
@@ -614,6 +645,17 @@ export const tables = {
     ],
     compositeIndexes: [],
   },
+  // The files a selection link grants, one row per link (its share_links token).
+  // A selection link is fixed: it sees exactly these paths and nothing added
+  // later, unlike a filter link, whose scope is re-evaluated on every request.
+  // `paths` is a JSON array of relativePaths. Revoking goes through share_links.
+  share_link_selections: {
+    columns: [
+      { name: "token", type: "TEXT", isPrimaryKey: true },
+      { name: "paths", type: "TEXT" },
+    ],
+    compositeIndexes: [],
+  },
   /**
    * Single-user key/value app settings (feedback #95's default exclusion
    * filter and future preferences). One row per key; `value` is a JSON
@@ -624,6 +666,19 @@ export const tables = {
     columns: [
       { name: "key", type: "TEXT", isPrimaryKey: true },
       { name: "value", type: "TEXT" },
+    ],
+    compositeIndexes: [],
+  },
+  // Devices subscribed to the daily "on this day" notification (onThisDay/).
+  push_subscriptions: {
+    columns: [
+      { name: "endpoint", type: "TEXT", isPrimaryKey: true },
+      { name: "p256dh", type: "TEXT" },
+      { name: "auth", type: "TEXT" },
+      // The sign-in that subscribed; the subscription ends with it.
+      { name: "sessionToken", type: "TEXT" },
+      // Local date (2026-03-09) of the last notification, claimed before sending.
+      { name: "lastSentOn", type: "TEXT" },
     ],
     compositeIndexes: [],
   },

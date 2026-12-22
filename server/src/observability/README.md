@@ -21,3 +21,14 @@ logs and spans carry a request id (honoring an inbound `x-request-id`). The
 server echoes it back as `X-Request-Id` and logs request completion exactly once
 on `finish`/`close`. `measureOperation` wraps a named async block as a span (also
 used for bootstrap).
+
+## Library paths never reach a log line
+
+`logger.ts` runs every line through `logScrub.ts` (policy in `privacy.ts`).
+Values under path-like keys (`path`, `subPath`, `folder`, `fileName`, `frame`,
+...) become `p:<hash>` tokens, also inside the message. Any string that holds
+the media root or cache directory (an `err.message`, a stack, subprocess
+stderr) has the whole path replaced; errors, their `cause` and fs fields are
+walked too. Search text keys are dropped. Tokens are keyed per process and
+cannot be mapped back to a file, by design. A relative path inside free text
+cannot be recognised: log it under a path key.

@@ -28,6 +28,7 @@ vi.mock("../../auth", () => ({
 
 vi.mock("../../hooks/useShareFilter", () => ({
   buildShareUrl: (token: string) => `https://photrix.test/?token=${token}`,
+  isSelectionShareToken: (token: string) => token.startsWith("photrix-sel-v1."),
 }));
 
 const themeProps = { theme: "light" as const, followsSystem: true, onThemeToggle: vi.fn() };

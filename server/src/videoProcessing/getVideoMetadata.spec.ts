@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { EventEmitter } from "node:events";
+import { gps5Payload } from "./gpmf.fixture.ts";
 
 const createFakeSpawnProcess = () => {
   const proc = new EventEmitter() as EventEmitter & {
@@ -148,5 +149,184 @@ describe("probes reused across a playback", () => {
     await expect(getCachedVideoSourceProfile("flaky.mp4")).rejects.toThrow();
     await expect(getCachedVideoSourceProfile("flaky.mp4")).rejects.toThrow();
     expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Landmark coordinates only (Golden Gate Bridge, Sydney Opera House, Eiffel Tower).
+describe("videoMetadataFromProbe", () => {
+  const load = async () => (await import("./getVideoMetadata.ts")).videoMetadataFromProbe;
+  const video = { codec_type: "video", codec_name: "hevc", width: 1920, height: 1080 };
+
+  it("reads an iPhone clip's location, camera, software and local capture time", async () => {
+    const fromProbe = await load();
+    const metadata = fromProbe({
+      format: {
+        tags: {
+          creation_time: "2024-07-04T19:34:56.000000Z",
+          "com.apple.quicktime.creationdate": "2024-07-04T12:34:56-0700",
+          "com.apple.quicktime.location.ISO6709": "+37.8199-122.4783+067.000/",
+          location: "+48.8584+002.2945/",
+          "com.apple.quicktime.make": "Apple",
+          "com.apple.quicktime.model": "iPhone 15 Pro",
+          "com.apple.quicktime.software": "17.5.1",
+        },
+      },
+      streams: [{ ...video, avg_frame_rate: "2997/100", r_frame_rate: "600/1" }],
+    });
+    expect(metadata).toMatchObject({
+      dateTaken: new Date("2024-07-04T12:34:56.000Z"),
+      dateTakenOffset: -420,
+      locationLatitude: 37.8199,
+      locationLongitude: -122.4783,
+      locationAltitude: 67,
+      cameraMake: "Apple",
+      cameraModel: "iPhone 15 Pro",
+      software: "17.5.1",
+    });
+    expect(metadata.framerate).toBeCloseTo(29.97, 2);
+  });
+
+  it("falls back from location to location-eng and converts a Samsung UTC time to local", async () => {
+    const fromProbe = await load();
+    const metadata = fromProbe({
+      format: {
+        tags: {
+          creation_time: "2024-07-04T09:00:00.000000Z",
+          "location-eng": "-33.8568+151.2153/",
+          "com.samsung.android.utc_offset": "+1000",
+        },
+      },
+      streams: [video],
+    });
+    expect(metadata).toMatchObject({
+      dateTaken: new Date("2024-07-04T19:00:00.000Z"),
+      dateTakenOffset: 600,
+      locationLatitude: -33.8568,
+      locationLongitude: 151.2153,
+    });
+    expect(metadata.cameraMake).toBeUndefined();
+  });
+
+  it("keeps a phone's UTC creation time when it has no offset, and rejects 0,0", async () => {
+    const fromProbe = await load();
+    const metadata = fromProbe({
+      format: {
+        tags: {
+          creation_time: "2024-07-04T09:00:00.000000Z",
+          location: "+00.0000+000.0000/",
+        },
+      },
+      streams: [video],
+    });
+    expect(metadata.dateTaken).toEqual(new Date("2024-07-04T09:00:00.000Z"));
+    expect(metadata.dateTakenOffset).toBeUndefined();
+    expect(metadata.locationLatitude).toBeUndefined();
+  });
+
+  it("treats a GoPro's and a zone-less creation time as wall-clock time", async () => {
+    const fromProbe = await load();
+    const gopro = fromProbe({
+      format: {
+        tags: {
+          creation_time: "2024-07-04T12:34:56.000000Z",
+          firmware: "HD9.01.01.72.00",
+        },
+      },
+      streams: [video, { index: 3, codec_type: "data", codec_tag_string: "gpmd" }],
+    });
+    expect(gopro).toMatchObject({
+      dateTaken: new Date("2024-07-04T12:34:56.000Z"),
+      cameraMake: "GoPro",
+      software: "HD9.01.01.72.00",
+    });
+    expect(gopro.dateTakenOffset).toBeUndefined();
+
+    const avi = fromProbe({
+      format: { tags: { creation_time: "2009-11-07 18:34:43" } },
+      streams: [video],
+    });
+    expect(avi.dateTaken).toEqual(new Date("2009-11-07T18:34:43.000Z"));
+  });
+
+  it("ignores placeholder epochs and blank camera tags", async () => {
+    const fromProbe = await load();
+    const metadata = fromProbe({
+      format: {
+        tags: { creation_time: "1904-01-01T00:00:00.000000Z", make: "", model: " " },
+      },
+      streams: [{ ...video, avg_frame_rate: "0/0", r_frame_rate: "30000/1001" }],
+    });
+    expect(metadata.dateTaken).toBeUndefined();
+    expect(metadata.cameraMake).toBeUndefined();
+    expect(metadata.cameraModel).toBeUndefined();
+    expect(metadata.framerate).toBeCloseTo(29.97, 2);
+  });
+});
+
+describe("getVideoCaptureMetadata on a GoPro clip", () => {
+  // ffprobe answers with the container; ffmpeg streams the GPMF track: one
+  // payload without a fix, then one at the Golden Gate Bridge.
+  const mockTools = (firmware: string) => {
+    const spawnMock = jest.fn((command: string) => {
+      const proc = Object.assign(createFakeSpawnProcess(), { kill: jest.fn() });
+      queueMicrotask(() => {
+        const out =
+          command === "ffprobe"
+            ? Buffer.from(
+                JSON.stringify({
+                  format: {
+                    tags: { creation_time: "2024-07-04T12:34:56.000000Z", firmware },
+                  },
+                  streams: [
+                    {
+                      index: 0,
+                      codec_type: "video",
+                      codec_name: "hevc",
+                      width: 3840,
+                      height: 2160,
+                    },
+                    { index: 3, codec_type: "data", codec_tag_string: "gpmd" },
+                  ],
+                }),
+              )
+            : Buffer.concat([
+                gps5Payload(0, 9999, 1, 1),
+                gps5Payload(3, 150, 37.8199, -122.4783, "240704163456.000"),
+              ]);
+        proc.stdout.emit("data", out);
+        proc.emit("close", 0);
+      });
+      return proc;
+    });
+    jest.unstable_mockModule("child_process", () => ({ spawn: spawnMock }));
+    return spawnMock;
+  };
+
+  it("adds the first GPS fix, the camera name and, for a local-clock HERO9, the UTC offset", async () => {
+    const spawnMock = mockTools("HD9.01.01.72.00");
+    const { getVideoCaptureMetadata } = await import("./getVideoMetadata.ts");
+    const metadata = await getVideoCaptureMetadata("GX010001.MP4");
+
+    expect(spawnMock.mock.calls.map(([command]) => command)).toEqual([
+      "ffprobe",
+      "ffmpeg",
+    ]);
+    expect(metadata).toMatchObject({
+      dateTaken: new Date("2024-07-04T12:34:56.000Z"),
+      dateTakenOffset: -240,
+      cameraMake: "GoPro",
+      cameraModel: "HERO9 Black",
+      locationAltitude: 67,
+    });
+    expect(metadata.locationLatitude).toBeCloseTo(37.8199, 6);
+    expect(metadata.locationLongitude).toBeCloseTo(-122.4783, 6);
+  });
+
+  it("derives no offset from a HERO11, whose creation time is UTC", async () => {
+    mockTools("H22.01.02.32.00");
+    const { getVideoCaptureMetadata } = await import("./getVideoMetadata.ts");
+    const metadata = await getVideoCaptureMetadata("GX010002.MP4");
+    expect(metadata.dateTakenOffset).toBeUndefined();
+    expect(metadata.locationLatitude).toBeCloseTo(37.8199, 6);
   });
 });

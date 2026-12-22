@@ -1,26 +1,22 @@
 import {
+  normalizeSearchSources,
   SEARCH_SOURCES,
+  toSearchSource,
   type SearchSource,
   type ShareScope,
-} from "../../../shared/filter-contract/src/index.ts";
+} from "@photrix/filter-contract";
 import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts";
 import { embedText } from "../imageAnalysis/imageAnalysisWorker.ts";
 import { embedTextWithClap } from "../audioProcessing/clapWorker.ts";
+import { config } from "../config/config.ts";
 
-const CLIP_MIN_SIMILARITY = Number(
-  process.env.PHOTRIX_SEARCH_CLIP_MIN_SIMILARITY ?? 0.18,
-);
-const CLAP_MIN_SIMILARITY = Number(
-  process.env.PHOTRIX_SEARCH_CLAP_MIN_SIMILARITY ?? 0.45,
-);
-const SEARCH_TIMEOUT_MS = Number(process.env.PHOTRIX_SEARCH_TIMEOUT_MS) || 15_000;
 // Resolving a semantic share embeds its query text, which gives the same
 // vector every time, so the result can live a while. It used to expire after
 // 5 s, and every request in a cold window ran its own embed: a grid's ~100
 // concurrent tile requests each queued an ML-worker job behind background work
-// and 503'd on SEARCH_TIMEOUT_MS. Concurrent callers now share one in-flight
+// and 503'd on PHOTRIX_SEARCH_TIMEOUT_MS. Concurrent callers now share one in-flight
 // resolution.
 const SHARE_FILTER_CACHE_TTL_MS = 10 * 60_000;
 
@@ -49,8 +45,11 @@ export class ShareScopeError extends Error {
 const withTimeout = <T>(p: Promise<T>, label: string): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error(`${label} search timed out after ${SEARCH_TIMEOUT_MS}ms`)),
-      SEARCH_TIMEOUT_MS,
+      () =>
+        reject(
+          new Error(`${label} search timed out after ${config().search.timeoutMs}ms`),
+        ),
+      config().search.timeoutMs,
     );
     p.then(
       (value) => {
@@ -72,7 +71,8 @@ export const normalizeShareSearchSources = (raw: unknown): SearchSource[] | null
     return null;
   }
 
-  const normalized = SEARCH_SOURCES.filter((source) => raw.includes(source));
+  // Older clients name the five sources from before they merged into two.
+  const normalized = normalizeSearchSources(raw);
   return normalized.length > 0 ? normalized : null;
 };
 
@@ -129,19 +129,26 @@ export const assertShareFilterIsScoped = (
  */
 export const resolveShareFilter = async (
   shareScope: ShareScope<unknown>,
-  database: Pick<IndexDatabase, "getDefaultExclusionFilter">,
+  database: {
+    maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
+  },
   cacheKey?: string,
 ): Promise<FilterElement> => {
   const filter = await resolveUncheckedShareFilter(shareScope, cacheKey);
-  assertShareFilterIsScoped(filter, { allowWholeLibrary: isWholeLibraryShare(shareScope) });
-  const exclusion = await database.getDefaultExclusionFilter();
+  assertShareFilterIsScoped(filter, {
+    allowWholeLibrary: isWholeLibraryShare(shareScope),
+  });
+  const exclusion = await database.maintenance.getDefaultExclusionFilter();
   return exclusion
-    ? { operation: "and", conditions: [filter, { operation: "not", conditions: [exclusion] }] }
+    ? {
+        operation: "and",
+        conditions: [filter, { operation: "not", conditions: [exclusion] }],
+      }
     : filter;
 };
 
 /** Only a plain share can be whole-library; a semantic share is scoped by its query. */
-export const isWholeLibraryShare = (shareScope: ShareScope<unknown>): boolean =>
+const isWholeLibraryShare = (shareScope: ShareScope<unknown>): boolean =>
   shareScope.wholeLibrary === true && !shareScope.semanticQuery?.trim();
 
 const resolveUncheckedShareFilter = async (
@@ -149,7 +156,7 @@ const resolveUncheckedShareFilter = async (
   cacheKey?: string,
 ): Promise<FilterElement> => {
   if (!shareScope.semanticQuery?.trim()) {
-    return (shareScope.filter ?? {});
+    return shareScope.filter ?? {};
   }
   if (!cacheKey) {
     return resolveSemanticShareFilter(shareScope);
@@ -166,7 +173,8 @@ const resolveUncheckedShareFilter = async (
   resolvedShareFilters.set(cacheKey, entry);
   // A failure isn't cached: the next request retries.
   filter.catch(() => {
-    if (resolvedShareFilters.get(cacheKey) === entry) resolvedShareFilters.delete(cacheKey);
+    if (resolvedShareFilters.get(cacheKey) === entry)
+      resolvedShareFilters.delete(cacheKey);
   });
   return filter;
 };
@@ -174,29 +182,43 @@ const resolveUncheckedShareFilter = async (
 const resolveSemanticShareFilter = async (
   shareScope: ShareScope<unknown>,
 ): Promise<FilterElement> => {
-  const baseFilter = (shareScope.filter ?? {});
+  const baseFilter = shareScope.filter ?? {};
   const semanticQuery = shareScope.semanticQuery?.trim() ?? "";
-  const searchSources = shareScope.searchSources ?? [...SEARCH_SOURCES];
+  // A share's text matching stays on transcripts: widening it to captions,
+  // tags and paths would silently grant existing links more photos. Tokens
+  // minted before the two kinds merged name the old sources; those keep
+  // exactly the searches they named rather than gaining the rest of the kind.
+  const partsFor = (source: string): Array<"image" | "audio" | "transcript"> => {
+    if (source === "image" || source === "audio" || source === "transcript")
+      return [source];
+    if (toSearchSource(source) === "semantic") return ["image", "audio"];
+    return toSearchSource(source) === "text" ? ["transcript"] : [];
+  };
+  const named = [
+    ...new Set((shareScope.searchSources ?? [...SEARCH_SOURCES]).flatMap(partsFor)),
+  ];
+  // Nothing recognisable still has to narrow by the query, never drop it.
+  const parts = named.length > 0 ? named : SEARCH_SOURCES.flatMap(partsFor);
 
   try {
     const semanticFilters = await Promise.all(
-      searchSources.map(async (source): Promise<FilterElement> => {
-        if (source === "image") {
+      parts.map(async (part): Promise<FilterElement> => {
+        if (part === "image") {
           const queryVector = await withTimeout(embedText(semanticQuery), "clip");
           return {
             semanticImage: {
               queryVector: Array.from(queryVector),
-              minSimilarity: CLIP_MIN_SIMILARITY,
+              minSimilarity: config().search.clipMinSimilarity,
             },
           };
         }
 
-        if (source === "audio") {
+        if (part === "audio") {
           const queryVector = await withTimeout(embedTextWithClap(semanticQuery), "clap");
           return {
             semanticAudio: {
               queryVector: Array.from(queryVector),
-              minSimilarity: CLAP_MIN_SIMILARITY,
+              minSimilarity: config().shareScope.clapMinSimilarity,
             },
           };
         }

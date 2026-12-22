@@ -11,18 +11,24 @@ Selection criteria (in order, each breaking ties from the previous):
   4. Highest photoQualityScore (worst-face-wins quality aggregate)
   5. Deterministic fallback: folder/fileName sort
 
-Only considers images (mimeType LIKE 'image/%'), not videos.
+Only considers images (mimeType LIKE 'image/%'), not videos, and skips screen
+captures (files.isScreenCapture) and no-camera images with no named person
+(pick_rules.py).
 
 Usage: day_photo_pick.py 2026-08-01 2026-08-03
        day_photo_pick.py 2026-08-01   (single day)
 Prints one JSON line per day to stdout.
 """
+import os
 import sqlite3
 import sys
 import json
 from datetime import datetime, timedelta, timezone
 
-DB_PATH = "/home/dev/photrix/server/.cache/index.db"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pick_rules import NO_CAMERA_SQL, is_unattributed_saved_image  # noqa: E402
+
+DB_PATH = os.environ.get("PHOTRIX_INDEX_DB", "/home/dev/photrix/server/.cache/index.db")
 TARGET_NAMES = ["Scott", "Sarah", "Alice", "Amelia"]
 SMILE_THRESHOLD = 0.5
 
@@ -60,11 +66,12 @@ def pick_for_day(conn, date_str, target_person_ids):
     start_ms, end_ms = day_bounds_ms(date_str)
 
     files = conn.execute(
-        """
-        SELECT folder, fileName, rating, photoQualityScore
+        f"""
+        SELECT folder, fileName, rating, photoQualityScore, {NO_CAMERA_SQL} AS noCamera
         FROM files
         WHERE dateTaken >= ? AND dateTaken < ?
           AND mimeType LIKE 'image/%'
+          AND COALESCE(isScreenCapture, 0) = 0
         """,
         (start_ms, end_ms),
     ).fetchall()
@@ -93,6 +100,9 @@ def pick_for_day(conn, date_str, target_person_ids):
                 if fr["personId"] == pid:
                     present_targets.add(name)
 
+        if is_unattributed_saved_image(f["noCamera"], len(present_targets)):
+            continue
+
         smiling_count = sum(
             1 for fr in face_rows if fr["smileScore"] is not None and fr["smileScore"] >= SMILE_THRESHOLD
         )
@@ -109,6 +119,9 @@ def pick_for_day(conn, date_str, target_person_ids):
                 "photoQualityScore": f["photoQualityScore"] if f["photoQualityScore"] is not None else -1,
             }
         )
+
+    if not candidates:
+        return None
 
     candidates.sort(
         key=lambda c: (

@@ -1,8 +1,12 @@
+import { jest } from "@jest/globals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AsyncSqlite } from "./asyncSqlite.ts";
 import { runWithRequestAbortSignal } from "./requestAbort.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "../indexDatabase/withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 // Scopes a signal to one query, mirroring how createServer binds a signal per
 // HTTP request.

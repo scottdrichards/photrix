@@ -11,9 +11,15 @@ export const rowToFileRecord = (
   const date = (v: string | number | null) =>
     v === null || v === undefined ? undefined : new Date(v);
   const json = (v: string): unknown => JSON.parse(v);
+  // Rows indexed before one-item XMP lists were normalized hold a bare string.
+  const jsonList = (v: string): unknown => {
+    const parsed: unknown = JSON.parse(v);
+    if (typeof parsed === "string") return parsed.trim() ? [parsed] : undefined;
+    return parsed;
+  };
   const processedAtToIso = (v: string | number | null) =>
     v === null || v === undefined ? undefined : new Date(v).toISOString();
-  // `flash` is stored as INTEGER 0/1 (see fileRecordToColumnNamesAndValues).
+  // `flash` and `isScreenCapture` are stored as INTEGER 0/1 (see fileRecordToColumnNamesAndValues).
   const boolFromInt = (v: string | number) => Number(v) === 1;
 
   // folder and fileName come from the row
@@ -28,11 +34,13 @@ export const rowToFileRecord = (
     ["created", date],
     ["modified", date],
     ["dateTaken", date],
+    "dateTakenOffset",
     ["regions", json],
-    ["personInImage", json],
+    ["personInImage", jsonList],
     "description",
     "cameraMake",
     "cameraModel",
+    "software",
     "exposureTime",
     "aperture",
     "iso",
@@ -46,10 +54,11 @@ export const rowToFileRecord = (
     "videoCodec",
     "audioCodec",
     "rating",
-    ["tags", json],
+    ["tags", jsonList],
     "orientation",
     "livePhotoVideoFileName",
     "embeddedVideoLength",
+    ["isScreenCapture", boolFromInt],
     "aiDescription",
     ["aiTags", json],
     "photoQualityScore",
@@ -59,6 +68,7 @@ export const rowToFileRecord = (
     ["momentClusterPreviewPaths", json],
     "locationLatitude",
     "locationLongitude",
+    "locationAltitude",
     ["infoProcessedAt", processedAtToIso],
     ["exifProcessedAt", processedAtToIso],
     ["imageVariantsGeneratedAt", processedAtToIso],
@@ -150,6 +160,7 @@ export const fileRecordToColumnNamesAndValues = (
       "dateTaken",
       entry.dateTaken instanceof Date ? entry.dateTaken.getTime() : entry.dateTaken,
     );
+    addColumn("dateTakenOffset", entry.dateTakenOffset);
     addColumn("regions", JSON.stringify(entry.regions));
     addColumn("personInImage", JSON.stringify(entry.personInImage));
     addColumn("description", entry.description);
@@ -157,8 +168,10 @@ export const fileRecordToColumnNamesAndValues = (
     addColumn("dimensionsHeight", entry.dimensionHeight);
     addColumn("locationLatitude", entry.locationLatitude);
     addColumn("locationLongitude", entry.locationLongitude);
+    addColumn("locationAltitude", entry.locationAltitude);
     addColumn("cameraMake", entry.cameraMake);
     addColumn("cameraModel", entry.cameraModel);
+    addColumn("software", entry.software);
     addColumn("exposureTime", entry.exposureTime);
     addColumn("aperture", entry.aperture);
     addColumn("iso", entry.iso);
@@ -176,6 +189,10 @@ export const fileRecordToColumnNamesAndValues = (
     addColumn("orientation", entry.orientation);
     addColumn("livePhotoVideoFileName", entry.livePhotoVideoFileName);
     addColumn("embeddedVideoLength", entry.embeddedVideoLength);
+    addColumn(
+      "isScreenCapture",
+      entry.isScreenCapture === undefined ? undefined : entry.isScreenCapture ? 1 : 0,
+    );
   }
 
   // AI Metadata

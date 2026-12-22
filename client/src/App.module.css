@@ -143,14 +143,9 @@
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-/* On phones the centered view toggle and this right-anchored sort bar are
-   together wider than the viewport, so they overlapped and the People tab was
-   hidden behind the sort segments. Stack the sort bar above the toggle. */
-@media (max-width: 720px) {
-  .sortDock {
-    bottom: calc(var(--space-m) + 56px);
-  }
-}
+/* On phones the sort control moves into the Filters sheet (see
+   SortDockPortal), so this dock is empty there and only the view switch
+   floats. */
 
 .sortDockHidden {
   opacity: 0;
@@ -168,7 +163,17 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: var(--space-xs);
+  /* Same gap and 36px control size as the filter icon row below
+     (Filter.module.css), so the two rows read as one grid. */
+  gap: var(--space-s);
+}
+
+.headerActions > :global(.btn) {
+  box-sizing: border-box;
+  min-width: 36px;
+  height: 36px;
+  padding-block: 0;
+  justify-content: center;
 }
 
 .searchRow {
@@ -177,6 +182,7 @@
   align-items: center;
   gap: var(--space-m);
   min-width: 0;
+  /* Filter icons right-align under the utility buttons (see .iconBar). */
 }
 
 /* Transparent wrapper so the Filter icon bar is a direct flex child of
@@ -189,6 +195,11 @@
 @media (max-width: 1100px) {
   .btnLabel {
     display: none;
+  }
+
+  .headerActions > :global(.btn) {
+    width: 36px;
+    padding: 0;
   }
 }
 
@@ -210,11 +221,7 @@
   }
 
   .headerActions {
-    gap: 0;
-  }
-
-  .headerActions > :global(.btn) {
-    padding: 7px;
+    gap: var(--space-xs);
   }
 
   .headerActions .headerThemeToggle {
@@ -251,8 +258,14 @@
     font-size: 1.25rem;
   }
 
+  .headerActions {
+    gap: 2px;
+  }
+
   .headerActions > :global(.btn) {
-    padding: 5px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
   }
 }
 

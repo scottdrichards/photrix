@@ -22,7 +22,8 @@
   /* Foreground */
   --fg1: #242424;
   --fg2: #616161;
-  --fg3: #9e9e9e;
+  /* #707070 keeps secondary text at 4.5:1 on white (WCAG AA); #9e9e9e was 2.7:1. */
+  --fg3: #707070;
   --fg-inv: #fff;
   --text1: var(--fg1);
   --text2: #555;
@@ -184,6 +185,10 @@ button {
 .btn:hover {
   background: var(--bg1-hover);
 }
+.btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
@@ -191,7 +196,7 @@ button {
 }
 .btn-primary {
   background: var(--brand);
-  color: #fff;
+  color: var(--fg-inv);
   border-color: var(--brand);
 }
 .btn-primary:hover {
@@ -411,6 +416,28 @@ dialog::backdrop {
 :root[data-theme-switching] *:not([data-theme-toggle], [data-theme-toggle] *)::before,
 :root[data-theme-switching] *:not([data-theme-toggle], [data-theme-toggle] *)::after {
   transition: none !important;
+}
+
+/* ── Low-effects mode (lowEffects.ts) ── */
+/* Set when the app is framed (a dashboard), asked for with ?lowfx=1, or the
+   user prefers reduced transparency. Blurring what scrolls under the header
+   and the floating pills costs a small GPU half its frame rate, so every
+   backdrop-filter goes, and the glass behind them turns near-opaque so the
+   bars read as solid surfaces rather than see-through ones. A top-level page
+   without the preference never matches. */
+:root[data-lowfx] {
+  --surface-glass: rgba(255, 255, 255, 0.95);
+  --surface-overlay: rgba(255, 255, 255, 0.95);
+}
+:root[data-lowfx][data-theme="dark"] {
+  --surface-glass: rgba(12, 16, 22, 0.95);
+  --surface-overlay: rgba(12, 16, 22, 0.95);
+}
+:root[data-lowfx] *,
+:root[data-lowfx] *::before,
+:root[data-lowfx] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* ── View Transitions (photo grid stack toggle) ── */

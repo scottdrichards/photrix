@@ -1,0 +1,67 @@
+# Tells the owner when master itself is broken, and only then.
+#
+# GitHub emails a failed run to whoever triggered it, for every branch alike:
+# a PR caught before merge, or a throwaway branch, emails just as loudly as a
+# broken master. With the owner's Actions emails turned off (GitHub Settings →
+# Notifications → System → Actions), this is the one alert left: a failed CI
+# run on master opens an issue ("Master is failing") that mentions the owner,
+# and the next green master run closes it.
+#
+# It aims for two emails per break: one when the issue opens and one when it
+# closes. Nothing else notifies: the issue is not assigned (assigning sends an
+# email of its own), and further failures while it is open, and the green run
+# that ends it, are added to the issue's text by editing it, which sends no
+# email, rather than as comments, which each send one.
+name: Master alert
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: master-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    # Only pushes to master count: a PR whose head branch is named master
+    # (from a fork) also reports branch master.
+    if: github.event.workflow_run.event == 'push' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Master is failing
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - name: Open, update or close the alert issue
+        run: |
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          short=${SHA:0:7}
+          # Editing an issue's text sends no email; a comment would.
+          append() {
+            body=$(gh issue view "$open" --json body --jq .body)
+            gh issue edit "$open" --body "$body
+          $1"
+          }
+          if [ "$CONCLUSION" = failure ]; then
+            if [ -n "$open" ]; then
+              append "- Still failing at $short: $RUN_URL"
+            else
+              gh issue create --title "$TITLE" \
+                --body "@$OWNER CI failed on master at $short: $RUN_URL"
+            fi
+          elif [ -n "$open" ]; then
+            append "- Green again at $short: $RUN_URL"
+            gh issue close "$open"
+          fi

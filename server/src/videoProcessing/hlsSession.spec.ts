@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
+import { overrideConfig } from "../config/config.fixture.ts";
+import { config } from "../config/config.ts";
 
 // A minimal fake ffmpeg process: an EventEmitter with a spy-able kill().
 const makeChild = () => {
@@ -12,13 +14,16 @@ const makeChild = () => {
 // Fresh module state (and a controllable variant-idle window) per test.
 const loadSession = async (idleMs = 10_000) => {
   jest.resetModules();
-  process.env.PHOTRIX_HLS_VARIANT_IDLE_MS = String(idleMs);
+  overrideConfig({ PHOTRIX_HLS_VARIANT_IDLE_MS: String(idleMs) });
   return import("./hlsSession.ts");
 };
 
 afterEach(() => {
   jest.useRealTimers();
-  delete process.env.PHOTRIX_HLS_VARIANT_IDLE_MS;
+  overrideConfig({
+    PHOTRIX_HLS_VARIANT_IDLE_MS: undefined,
+    PHOTRIX_HLS_MAX_ENCODES: undefined,
+  });
 });
 
 describe("claimVariantEncode", () => {
@@ -96,12 +101,14 @@ describe("claiming an encode at the player's position", () => {
     const { claimVariantEncode } = await loadSession();
     // An ABR switch to 1080p five minutes in asks for segment 300 first. An
     // encode from 0 would make the player wait for 300 s of video to encode.
-    expect(claimVariantEncode("/hls/abr", 1080, 300)).toMatchObject({ startSegment: 300 });
+    expect(claimVariantEncode("/hls/abr", 1080, 300)).toMatchObject({
+      startSegment: 300,
+    });
   });
 
   it("waits for the running encode while the request is within the gap past its head", async () => {
-    const { claimVariantEncode, registerHlsProcess, SEEK_RESTART_GAP_SEGMENTS } =
-      await loadSession();
+    const { claimVariantEncode, registerHlsProcess } = await loadSession();
+    const SEEK_RESTART_GAP_SEGMENTS = config().hls.seekRestartGapSegments;
     const dir = "/hls/fill";
     const claim = claimVariantEncode(dir, 720, 0)!;
     const child = makeChild();
@@ -121,8 +128,8 @@ describe("claiming an encode at the player's position", () => {
   });
 
   it("starts an encode at a far seek, then serves the following segments from it", async () => {
-    const { claimVariantEncode, registerHlsProcess, SEEK_RESTART_GAP_SEGMENTS } =
-      await loadSession();
+    const { claimVariantEncode, registerHlsProcess } = await loadSession();
+    const SEEK_RESTART_GAP_SEGMENTS = config().hls.seekRestartGapSegments;
     const dir = "/hls/seek-follow";
     const fromZero = claimVariantEncode(dir, 720, 0)!;
     registerHlsProcess(dir, 720, makeChild(), fromZero.runId);
@@ -202,7 +209,10 @@ describe("claiming an encode at the player's position", () => {
 
   it("drops the least recently used encode past the per-variant cap", async () => {
     jest.useFakeTimers();
-    const { claimVariantEncode, registerHlsProcess, touchVariant } = await loadSession(60_000);
+    const { claimVariantEncode, registerHlsProcess, touchVariant } =
+      await loadSession(60_000);
+    // Room for every encode overall, so only the per-variant cap is in play.
+    overrideConfig({ PHOTRIX_HLS_MAX_ENCODES: "10" });
     const dir = "/hls/cap";
     const children = [0, 100, 200].map((start) => {
       const claim = claimVariantEncode(dir, 720, start, produced())!;
@@ -299,7 +309,8 @@ describe("the variant idle reaper and waiting requests", () => {
 describe("pacing an encode to the player", () => {
   it("freezes an encode far ahead of the player and thaws it as the player catches up", async () => {
     jest.useFakeTimers();
-    const { claimVariantEncode, registerHlsProcess, touchVariant } = await loadSession(60_000);
+    const { claimVariantEncode, registerHlsProcess, touchVariant } =
+      await loadSession(60_000);
     const dir = "/hls/pace";
     let written = 40; // segments 0..40 on disk
     const isProduced = (i: number) => i <= written;
@@ -347,7 +358,7 @@ describe("pacing an encode to the player", () => {
 describe("playback lifecycle hooks", () => {
   it("brackets a session from first touch to tree reap, once per session", async () => {
     jest.useFakeTimers();
-    process.env.PHOTRIX_HLS_IDLE_MS = "100";
+    overrideConfig({ PHOTRIX_HLS_IDLE_MS: "100" });
     const { touchHlsSession, touchVariant, setPlaybackLifecycleHooks } =
       await loadSession(50);
     const onSessionEnd = jest.fn();
@@ -375,13 +386,14 @@ describe("playback lifecycle hooks", () => {
     // A fresh playback after the reap opens a new bracket.
     touchHlsSession(dir);
     expect(onSessionStart).toHaveBeenCalledTimes(2);
-    delete process.env.PHOTRIX_HLS_IDLE_MS;
+    overrideConfig({ PHOTRIX_HLS_IDLE_MS: undefined });
   });
 });
 
 describe("measuring encode speed (feedback #178)", () => {
   it("reads the live speed from the write times of the encode's own last segments", async () => {
-    const { claimVariantEncode, registerHlsProcess, recentEncodeSpeed } = await loadSession();
+    const { claimVariantEncode, registerHlsProcess, recentEncodeSpeed } =
+      await loadSession();
     const dir = "/hls/speed";
     claimVariantEncode(dir, 2160, 100, (i) => i <= 110);
     registerHlsProcess(dir, 2160, makeChild());
@@ -399,8 +411,10 @@ describe("measuring encode speed (feedback #178)", () => {
 
   it("reports each finished encode's speed without the time pacing kept it frozen", async () => {
     jest.useFakeTimers();
-    const { claimVariantEncode, registerHlsProcess, touchVariant } = await loadSession(60_000);
-    const { listDiagnosticsEvents } = await import("../observability/diagnosticsStore.ts");
+    const { claimVariantEncode, registerHlsProcess, touchVariant } =
+      await loadSession(60_000);
+    const { listDiagnosticsEvents } =
+      await import("../observability/diagnosticsStore.ts");
     const dir = "/hls/speed-run";
     let written = -1;
     claimVariantEncode(dir, 720, 0, (i) => i <= written);
@@ -420,9 +434,111 @@ describe("measuring encode speed (feedback #178)", () => {
       (event) => event.event === "video.hls.encode.run",
     );
     expect(runs).toHaveLength(1);
-    expect(runs[0].data).toMatchObject({ variantHeight: 720, segments: 40, reason: "exited" });
+    expect(runs[0].data).toMatchObject({
+      variantHeight: 720,
+      segments: 40,
+      reason: "exited",
+    });
     // Frozen from the first pacing tick past 20 s to the thaw at 50 s.
     expect(runs[0].data?.speed).toBeGreaterThan(1.9);
     expect(runs[0].data?.speed).toBeLessThan(2.1);
+  });
+});
+
+describe("the cap on encodes running at once (PHOTRIX_HLS_MAX_ENCODES)", () => {
+  const loadCapped = async (max: number, idleMs = 10_000) => {
+    const session = await loadSession(idleMs);
+    overrideConfig({ PHOTRIX_HLS_MAX_ENCODES: String(max) });
+    return session;
+  };
+
+  it("makes a third viewer's encode wait while two others are in use", async () => {
+    jest.useFakeTimers();
+    const { claimVariantEncode, registerHlsProcess, touchVariant, encodeSlots } =
+      await loadCapped(2);
+    expect(claimVariantEncode("/hls/one", 720, 0)).not.toBeNull();
+    registerHlsProcess("/hls/one", 720, makeChild());
+    expect(claimVariantEncode("/hls/two", 720, 0)).not.toBeNull();
+    registerHlsProcess("/hls/two", 720, makeChild());
+
+    // Both viewers keep fetching: neither encode is abandoned.
+    jest.advanceTimersByTime(1_000);
+    touchVariant("/hls/one", 720, 1);
+    touchVariant("/hls/two", 720, 1);
+    expect(claimVariantEncode("/hls/three", 720, 0)).toBeNull();
+    expect(encodeSlots()).toEqual({ running: 2, max: 2 });
+  });
+
+  it("gives the slot to the waiting viewer once an encode ends", async () => {
+    const { claimVariantEncode, registerHlsProcess } = await loadCapped(1);
+    expect(claimVariantEncode("/hls/one", 720, 0)).not.toBeNull();
+    const first = makeChild();
+    registerHlsProcess("/hls/one", 720, first);
+    expect(claimVariantEncode("/hls/two", 720, 0)).toBeNull();
+
+    first.emit("exit", 0, null);
+    expect(claimVariantEncode("/hls/two", 720, 0)).not.toBeNull();
+  });
+
+  it("takes the slot of an encode nobody has asked anything of for a while", async () => {
+    jest.useFakeTimers();
+    const { claimVariantEncode, registerHlsProcess } = await loadCapped(1, 8_000);
+    expect(claimVariantEncode("/hls/left", 720, 0)).not.toBeNull();
+    const left = makeChild();
+    registerHlsProcess("/hls/left", 720, left);
+
+    // Half the idle window without a request: its viewer seeked or switched away.
+    jest.advanceTimersByTime(4_000);
+    expect(claimVariantEncode("/hls/new", 720, 0)).not.toBeNull();
+    expect(left.kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("never takes the slot of an encode a request is waiting on", async () => {
+    jest.useFakeTimers();
+    const { claimVariantEncode, registerHlsProcess, keepVariantAlive } = await loadCapped(
+      1,
+      8_000,
+    );
+    expect(claimVariantEncode("/hls/busy", 720, 0)).not.toBeNull();
+    const busy = makeChild();
+    registerHlsProcess("/hls/busy", 720, busy);
+    keepVariantAlive("/hls/busy", 720, 0);
+
+    jest.advanceTimersByTime(5_000);
+    expect(claimVariantEncode("/hls/new", 720, 0)).toBeNull();
+    expect(busy.kill).not.toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("doesn't count an encode paused well ahead of its viewer", async () => {
+    jest.useFakeTimers();
+    const { claimVariantEncode, registerHlsProcess } = await loadCapped(1, 60_000);
+    // Segments 0..40 written, the player has only asked for 0: pacing freezes it.
+    claimVariantEncode("/hls/ahead", 720, 0, (i) => i <= 40);
+    const ahead = makeChild();
+    registerHlsProcess("/hls/ahead", 720, ahead);
+    jest.advanceTimersByTime(600);
+    expect(ahead.kill).toHaveBeenCalledWith("SIGSTOP");
+
+    expect(claimVariantEncode("/hls/other", 720, 0)).not.toBeNull();
+    expect(ahead.kill).not.toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("doesn't drop a viewer's older encode when the new one can't start anyway", async () => {
+    jest.useFakeTimers();
+    overrideConfig({ PHOTRIX_HLS_MAX_RUNS_PER_VARIANT: "1" });
+    try {
+      const { claimVariantEncode, registerHlsProcess, touchVariant } =
+        await loadCapped(1);
+      expect(claimVariantEncode("/hls/a", 720, 0)).not.toBeNull();
+      const a = makeChild();
+      registerHlsProcess("/hls/a", 720, a);
+      expect(claimVariantEncode("/hls/b", 720, 0)).toBeNull();
+      // The same video's other variant would replace nothing, and there's no slot.
+      touchVariant("/hls/a", 720, 1);
+      expect(claimVariantEncode("/hls/b", 360, 0)).toBeNull();
+      expect(a.kill).not.toHaveBeenCalledWith("SIGKILL");
+    } finally {
+      overrideConfig({ PHOTRIX_HLS_MAX_RUNS_PER_VARIANT: undefined });
+    }
   });
 });

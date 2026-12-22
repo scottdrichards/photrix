@@ -3,6 +3,15 @@ import { dotProducts } from "./dotProducts.ts";
 
 export type ScoredFile = { folder: string; fileName: string; similarity: number };
 
+/**
+ * How the query scored across every file it was compared with, not just the
+ * top few: the baseline a top hit has to stand out from before it counts as a
+ * real match (see searchMatchStrength.ts).
+ */
+export type ScoreStats = { count: number; mean: number; std: number };
+
+const EMPTY_STATS: ScoreStats = { count: 0, mean: 0, std: 0 };
+
 const separator = "\u0000";
 const keyOf = (folder: string, fileName: string) => `${folder}${separator}${fileName}`;
 const splitKey = (key: string) => {
@@ -85,13 +94,25 @@ export class VectorSet {
     limit: number,
     allowedFiles?: ReadonlyArray<readonly [folder: string, fileName: string]>,
   ): ScoredFile[] {
-    if (this.size === 0 || limit <= 0) return [];
+    return this.searchWithStats(encodedQuery, limit, allowedFiles).hits;
+  }
+
+  /**
+   * `search`, plus the mean and spread of every score it computed along the
+   * way. Gathered in the same pass, so it costs no second scan.
+   */
+  searchWithStats(
+    encodedQuery: Uint8Array,
+    limit: number,
+    allowedFiles?: ReadonlyArray<readonly [folder: string, fileName: string]>,
+  ): { hits: ScoredFile[]; stats: ScoreStats } {
+    if (this.size === 0 || limit <= 0) return { hits: [], stats: EMPTY_STATS };
     const allowed = allowedFiles && new Set(allowedFiles.map(([folder, fileName]) => keyOf(folder, fileName)));
     const query = this.components(encodedQuery);
     let querySquared = 0;
     for (let i = 0; i < query.length; i++) querySquared += query[i] * query[i];
     const queryNorm = Math.sqrt(querySquared);
-    if (queryNorm === 0) return [];
+    if (queryNorm === 0) return { hits: [], stats: EMPTY_STATS };
 
     const rows = this.slotKeys.length;
     const dots = new Int32Array(rows);
@@ -111,11 +132,17 @@ export class VectorSet {
       [heapSlots[i], heapSlots[j]] = [heapSlots[j], heapSlots[i]];
     };
 
+    let scored = 0;
+    let sum = 0;
+    let sumSquares = 0;
     for (let slot = 0; slot < rows; slot++) {
       const norm = this.norms[slot];
       if (norm === 0) continue;
       if (allowed && !allowed.has(this.slotKeys[slot] as string)) continue;
       const score = dots[slot] / (norm * queryNorm);
+      scored++;
+      sum += score;
+      sumSquares += score * score;
       if (heapSize < limit) {
         let i = heapSize++;
         heapScores[i] = score;
@@ -143,9 +170,12 @@ export class VectorSet {
 
     // Ties (the same photo in several folders scores identically) break by
     // slot, so the order is the same whatever `limit` is — paging relies on it.
-    return Array.from({ length: heapSize }, (_, i) => i)
+    const hits = Array.from({ length: heapSize }, (_, i) => i)
       .sort((a, b) => heapScores[b] - heapScores[a] || heapSlots[a] - heapSlots[b])
       .map((i) => ({ ...splitKey(this.slotKeys[heapSlots[i]] as string), similarity: heapScores[i] }));
+    const mean = scored > 0 ? sum / scored : 0;
+    const variance = scored > 0 ? Math.max(0, sumSquares / scored - mean * mean) : 0;
+    return { hits, stats: { count: scored, mean, std: Math.sqrt(variance) } };
   }
 
   private components(encoded: Uint8Array): Int8Array {

@@ -1,6 +1,6 @@
 import { parentPort } from "node:worker_threads";
 import Database from "better-sqlite3";
-import { VectorSet, type ScoredFile } from "./vectorSet.ts";
+import { VectorSet, type ScoredFile, type ScoreStats } from "./vectorSet.ts";
 import { FrameVectorSet, type ScoredFrameFile } from "./frameVectorSet.ts";
 import { decodeVideoFrameEmbeddings } from "../videoFrameEmbeddingCodec.ts";
 import type { VectorIndexRequest } from "./vectorIndexProtocol.ts";
@@ -46,7 +46,11 @@ const load = (dbPath: string): LoadCounts => {
 
 const handle = (
   request: VectorIndexRequest,
-): ScoredFile[] | ScoredFrameFile[] | LoadCounts | null => {
+):
+  | { hits: ScoredFile[]; stats: ScoreStats }
+  | ScoredFrameFile[]
+  | LoadCounts
+  | null => {
   switch (request.op) {
     case "load":
       return load(request.dbPath);
@@ -73,7 +77,7 @@ const handle = (
       videoFrames.upsert(request.folder, request.fileName, request.frames);
       return null;
     case "search":
-      return sets[request.kind].search(request.query, request.limit, request.allowed);
+      return sets[request.kind].searchWithStats(request.query, request.limit, request.allowed);
     case "searchFrames":
       return videoFrames.search(request.query, request.limit, request.allowed);
   }

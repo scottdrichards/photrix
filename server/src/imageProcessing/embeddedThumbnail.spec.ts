@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
+import { overrideConfig } from "../config/config.fixture.ts";
 
 const EXAMPLE_DIR = path.join(process.cwd(), "exampleFolder");
 // Canon DSLR JPEG: carries a 160x120 embedded EXIF thumbnail, EXIF orientation 8
@@ -21,8 +22,7 @@ let convertEmbeddedThumbnail: (
 
 beforeAll(async () => {
   tempCacheDir = mkdtempSync(path.join(os.tmpdir(), "photrix-micro-test-"));
-  // cacheUtils reads CACHE_DIR at import time, so set it before importing.
-  process.env.CACHE_DIR = tempCacheDir;
+  overrideConfig({ CACHE_DIR: tempCacheDir });
   ({ convertEmbeddedThumbnail } = await import("./embeddedThumbnail.ts"));
 });
 
@@ -56,6 +56,18 @@ describe("convertEmbeddedThumbnail", () => {
 
   it("returns null for a JPEG without an embedded thumbnail", async () => {
     expect(await convertEmbeddedThumbnail(JPEG_WITHOUT_THUMB, 160)).toBeNull();
+  });
+
+  it("returns null, caching nothing, when the embedded thumbnail is damaged", async () => {
+    // Overwrite the thumbnail's data after its own SOI marker, which follows the
+    // photo's; the photo itself is untouched.
+    const bytes = readFileSync(JPEG_WITH_THUMB);
+    const thumbnailStart = bytes.indexOf(Buffer.from([0xff, 0xd8, 0xff]), 2);
+    bytes.fill(0x55, thumbnailStart + 4, thumbnailStart + 2000);
+    const damaged = path.join(tempCacheDir, "damaged.jpg");
+    writeFileSync(damaged, bytes);
+    expect(await convertEmbeddedThumbnail(damaged, 160)).toBeNull();
+    expect(await convertEmbeddedThumbnail(damaged, 160)).toBeNull();
   });
 
   it("returns null for HEIC (no EXIF thumbnail to extract)", async () => {

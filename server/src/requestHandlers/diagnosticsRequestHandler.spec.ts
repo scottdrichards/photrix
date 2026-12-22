@@ -105,4 +105,65 @@ describe("diagnosticsEventsRequestHandler", () => {
       events: [expect.objectContaining({ event: "video.negotiation.completed" })],
     });
   });
+
+  // Share-link viewers can post here, and every event stays in memory, so a
+  // batch is bounded field by field.
+  const post = async (body: unknown) => {
+    const { res, getBody } = createMockResponse();
+    await diagnosticsEventsRequestHandler(
+      createMockRequest({
+        method: "POST",
+        url: "/api/diagnostics/events",
+        body: JSON.stringify(body),
+      }),
+      res,
+    );
+    return {
+      status: res.statusCode,
+      body: JSON.parse(getBody()) as Record<string, unknown>,
+    };
+  };
+  const listed = async () => {
+    const { res, getBody } = createMockResponse();
+    await diagnosticsEventsRequestHandler(
+      createMockRequest({ method: "GET", url: "/api/diagnostics/events" }),
+      res,
+    );
+    return (JSON.parse(getBody()) as { events: Array<Record<string, unknown>> }).events;
+  };
+
+  it.each([
+    [{}, "'events' must be a non-empty array"],
+    [{ events: [] }, "'events' must be a non-empty array"],
+    [{ events: ["x"] }, "Each event must be an object"],
+    [{ events: [{ level: "warn" }] }, "Each event requires a string 'event'"],
+    [{ events: Array(101).fill({ event: "e" }) }, "At most 100 events per batch"],
+  ])("refuses %j", async (body, error) => {
+    expect(await post(body)).toEqual({ status: 400, body: { error } });
+  });
+
+  it("cuts long fields, drops oversized data and defaults a bad level", async () => {
+    const response = await post({
+      events: [
+        {
+          event: "e".repeat(500),
+          level: "panic",
+          message: "m".repeat(5000),
+          statusCode: "500",
+          data: { blob: "x".repeat(10_000) },
+        },
+      ],
+    });
+    expect(response).toEqual({ status: 202, body: { accepted: 1 } });
+    const [event] = await listed();
+    expect(event).toEqual(
+      expect.objectContaining({
+        event: "e".repeat(200),
+        level: "info",
+        message: "m".repeat(2000),
+        data: { truncated: true },
+      }),
+    );
+    expect(event).not.toHaveProperty("statusCode");
+  });
 });

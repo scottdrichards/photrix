@@ -39,7 +39,7 @@ const SyncHarness = ({ initialView = "library" as ViewMode } = {}) => {
         onClick={() =>
           setFilter({
             semanticQuery: "  sunset beach  ",
-            searchSources: ["transcript", "image", "transcript"],
+            searchSources: ["text", "text"],
           })
         }
       >
@@ -84,7 +84,7 @@ describe("useSyncUrlWithFilter", () => {
     window.history.pushState(
       null,
       "",
-      "/travel/italy?includeSubfolders=false&q=sunset&sources=transcript,image",
+      "/travel/italy?includeSubfolders=false&q=sunset&sources=semantic",
     );
     fireEvent.popState(window);
 
@@ -92,7 +92,7 @@ describe("useSyncUrlWithFilter", () => {
       expect(screen.getByTestId("path")).toHaveTextContent("travel/italy/");
       expect(screen.getByTestId("include")).toHaveTextContent("false");
       expect(screen.getByTestId("semantic-query")).toHaveTextContent("sunset");
-      expect(screen.getByTestId("search-sources")).toHaveTextContent("image,transcript");
+      expect(screen.getByTestId("search-sources")).toHaveTextContent("semantic");
     });
   });
 
@@ -130,7 +130,7 @@ describe("useSyncUrlWithFilter", () => {
       const params = new URLSearchParams(window.location.search);
       expect(params.get("token")).toBe("share-token");
       expect(params.get("q")).toBe("sunset beach");
-      expect(params.get("sources")).toBe("image,transcript");
+      expect(params.get("sources")).toBe("text");
     });
   });
 });

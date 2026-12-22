@@ -5,6 +5,9 @@
 }
 
 .textFilterInput {
+  /* Without this the field's padding and border sit outside its 100% width
+     and it ran past the right edge of the People in image panel. */
+  box-sizing: border-box;
   width: 100%;
 }
 

@@ -10,7 +10,8 @@ import {
 import type { AsyncSqlite } from "../common/asyncSqlite.ts";
 import { logFailure } from "../common/logFailure.ts";
 import { getLogger } from "../observability/logger.ts";
-import type { ShareScope } from "../../../shared/filter-contract/src/index.ts";
+import type { ShareScope } from "@photrix/filter-contract";
+import { config } from "../config/config.ts";
 
 type TokenData = {
   createdAt: number;
@@ -37,8 +38,6 @@ const log = getLogger("auth");
 //   write has succeeded, and a failure propagates to the caller. Otherwise a
 //   revoked credential would come back to life at the next restart, silently.
 
-type AccountConfig = { username: string; password: string };
-
 const PASSWORD_SALT = "photrix-account-v1";
 const PASSWORD_KEY_LENGTH = 32;
 
@@ -54,50 +53,103 @@ const hashPasswordAsync = (password: string): Promise<Buffer> =>
     );
   });
 
-const loadAccounts = (): Map<string, Buffer> => {
-  const map = new Map<string, Buffer>();
-  const raw = process.env.PHOTRIX_ACCOUNTS;
-  if (raw) {
-    let parsed: AccountConfig[];
-    try {
-      parsed = JSON.parse(raw) as AccountConfig[];
-    } catch {
-      throw new Error("PHOTRIX_ACCOUNTS must be a valid JSON array");
-    }
-    for (const { username, password } of parsed) {
-      map.set(username.toLowerCase(), hashPassword(password));
-    }
-    return map;
-  }
-  // Fall back to single-account mode using AUTH_PASSWORD with username "admin".
-  if (process.env.AUTH_PASSWORD) {
-    map.set("admin", hashPassword(process.env.AUTH_PASSWORD));
-  }
+// Password hashes by account, made once per configuration.
+let accountHashes: { from: ReturnType<typeof config>["auth"]; map: Map<string, Buffer> } | null =
+  null;
+
+const getAccounts = (): Map<string, Buffer> => {
+  const { auth } = config();
+  if (accountHashes?.from === auth) return accountHashes.map;
+  // PHOTRIX_ACCOUNTS, else single-account mode: AUTH_PASSWORD for "admin".
+  const list = auth.accounts ?? (auth.password ? [{ username: "admin", password: auth.password }] : []);
+  const map = new Map(list.map(({ username, password }) => [username.toLowerCase(), hashPassword(password)]));
+  accountHashes = { from: auth, map };
   return map;
 };
 
-const accounts = loadAccounts();
+// Accounts are looked up case-insensitively, so every stored username (session,
+// API key, share link, passkey) must use one canonical form or a login typed as
+// "Admin" would create rows the "admin" account never sees. The canonical key is
+// the lower-cased account name.
+const canonicalUsername = (username: string): string => username.toLowerCase();
 
 // Sessions expire after this many ms of inactivity. Configurable so a home
 // server that restarts infrequently can pick a longer window without forking
-// the code; 30 days is the default.
-const SESSION_EXPIRY_DAYS = Number(process.env.PHOTRIX_SESSION_EXPIRY_DAYS ?? 30);
-export const SESSION_EXPIRY_MS = SESSION_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
+// the code (PHOTRIX_SESSION_EXPIRY_DAYS).
+export const sessionExpiryMs = (): number => config().auth.sessionExpiryDays * 24 * 60 * 60 * 1000;
 
 // In-memory session store — seeded from DB on startup, kept in sync on writes.
+// Keyed by storedKey(token), never the raw token: see storedKey.
 const tokens = new Map<string, TokenData>();
-// Long-lived personal API tokens ("MCP keys"), same seed-from-DB pattern.
+// Long-lived personal API tokens ("MCP keys"), same seed-from-DB pattern and keys.
 const apiTokens = new Map<string, ApiTokenData>();
 const revokedShareTokens = new Set<string>();
 const SHARE_TOKEN_PREFIX = "photrix-share-v1";
 
+// A selection link: a short random id whose files live in the database
+// (share_link_selections), not in the URL. A filter link encrypts its whole
+// scope into the token, so a link to N chosen files grew with N. The id is all
+// the URL carries; the list is loaded into memory at startup and on minting, so
+// checking a request costs no query. Revoking drops it from the map.
+const SELECTION_TOKEN_PREFIX = "photrix-sel-v1";
+type SelectionLink = { paths: string[]; label: string };
+const selectionLinks = new Map<string, SelectionLink>();
+
 let db: AsyncSqlite | null = null;
 
+const USERNAME_TABLES = [
+  "auth_sessions",
+  "api_tokens",
+  "share_links",
+  "webauthn_credentials",
+] as const;
+
+// Earlier versions stored the username as typed at login. Rewrite those rows to
+// the canonical key so sessions, keys and links that were hidden from their
+// owner become visible and revocable. Idempotent: a no-op once everything is
+// canonical.
+const normalizeStoredUsernames = async (database: AsyncSqlite): Promise<void> => {
+  for (const table of USERNAME_TABLES) {
+    const rows = await database.all<{ username: string | null }>(
+      `SELECT DISTINCT username FROM ${table}`,
+    );
+    for (const { username } of rows) {
+      if (typeof username !== "string") continue;
+      const canonical = canonicalUsername(username);
+      if (canonical === username) continue;
+      await database.run(`UPDATE ${table} SET username = ? WHERE username = ?`, [
+        canonical,
+        username,
+      ]);
+    }
+  }
+};
+
+// Earlier versions stored raw tokens. Replace each with its digest; rows that
+// are already digests are left alone, so this is a no-op after the first run.
+const hashStoredTokens = async (database: AsyncSqlite): Promise<void> => {
+  for (const table of ["auth_sessions", "api_tokens"] as const) {
+    const rows = await database.all<{ token: string }>(
+      `SELECT token FROM ${table} WHERE token NOT LIKE '${STORED_PREFIX}%'`,
+    );
+    for (const { token } of rows) {
+      await database.run(`UPDATE ${table} SET token = ? WHERE token = ?`, [
+        storedKey(token),
+        token,
+      ]);
+    }
+  }
+};
+
 export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
-  // Fail at startup, not on the first share link.
+  // Fail at startup, not on the first share link, and hash the account
+  // passwords now rather than on the first login.
   if (isAuthEnabled()) getShareTokenKey();
+  getAccounts();
   db = database;
-  const cutoff = Date.now() - SESSION_EXPIRY_MS;
+  await normalizeStoredUsernames(database);
+  await hashStoredTokens(database);
+  const cutoff = Date.now() - sessionExpiryMs();
   // Hard-delete expired sessions so the DB doesn't grow unboundedly.
   await db.run("DELETE FROM auth_sessions WHERE lastSeenAt < ?", [cutoff]);
 
@@ -138,6 +190,27 @@ export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
   for (const row of revokedRows) {
     revokedShareTokens.add(tokenDigest(row.token));
   }
+
+  // Live selection links. A revoked one is never loaded, so it can't come back.
+  const selectionRows = await db.all<{ token: string; paths: string; label: string | null }>(
+    `SELECT s.token, s.paths, l.label FROM share_link_selections s
+       JOIN share_links l ON l.token = s.token
+      WHERE l.revokedAt IS NULL`,
+  );
+  selectionLinks.clear();
+  for (const row of selectionRows) {
+    const paths = parseSelectionPaths(row.paths);
+    if (paths.length > 0) selectionLinks.set(row.token, { paths, label: row.label ?? "" });
+  }
+};
+
+const parseSelectionPaths = (raw: string): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
 };
 
 // scrypt is deliberately slow (~50 ms) and synchronous, and every request
@@ -146,17 +219,14 @@ export const initAuthService = async (database: AsyncSqlite): Promise<void> => {
 // server by sending made-up `photrix-share-v1.*` tokens. Derive once per secret.
 let shareTokenKeyCache: { secret: string; key: Buffer } | null = null;
 
-//
 // Its own random secret, never the account password: every share link carries
 // ciphertext under this key, so a password-derived key let anyone holding a
 // link test password guesses offline.
-const MIN_SHARE_TOKEN_SECRET_LENGTH = 32;
-
 const getShareTokenKey = (): Buffer => {
-  const secret = process.env.PHOTRIX_SHARE_TOKEN_SECRET;
-  if (!secret || secret.length < MIN_SHARE_TOKEN_SECRET_LENGTH) {
+  const { shareTokenSecret: secret, minShareTokenSecretLength } = config().auth;
+  if (!secret) {
     throw new Error(
-      `PHOTRIX_SHARE_TOKEN_SECRET must be set to a random string of at least ${MIN_SHARE_TOKEN_SECRET_LENGTH} characters (e.g. \`openssl rand -base64 32\`)`,
+      `PHOTRIX_SHARE_TOKEN_SECRET must be set to a random string of at least ${minShareTokenSecretLength} characters (e.g. \`openssl rand -base64 32\`)`,
     );
   }
   if (shareTokenKeyCache?.secret !== secret) {
@@ -170,6 +240,18 @@ const isStatelessShareToken = (token: string): boolean =>
 
 const tokenDigest = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
+
+// Sessions and API keys are stored as a digest, so a copy of the database (a
+// backup, a NAS snapshot) holds nothing that signs in. The tokens are 256-bit
+// random values, so a plain SHA-256 is enough. The prefix marks a row as
+// already hashed, which is what lets the startup migration run every time.
+const STORED_PREFIX = "sha256:";
+const storedKey = (token: string): string => STORED_PREFIX + tokenDigest(token);
+
+/** A short, stable public id for a session or API key: safe to list and to revoke by. */
+export const tokenId = (token: string): string => tokenDigest(token).slice(0, 16);
+const idOfStoredKey = (key: string): string =>
+  key.slice(STORED_PREFIX.length, STORED_PREFIX.length + 16);
 
 const decodeShareScopePayload = (token: string): ShareScope<unknown> | null => {
   if (!isStatelessShareToken(token) || revokedShareTokens.has(tokenDigest(token))) {
@@ -199,16 +281,17 @@ const decodeShareScopePayload = (token: string): ShareScope<unknown> | null => {
   }
 };
 
-export const isAuthEnabled = () =>
-  !!(process.env.PHOTRIX_ACCOUNTS || process.env.AUTH_PASSWORD);
+export const isAuthEnabled = () => config().auth.enabled;
 
 export const issueToken = (username = "_test_", ip: string | null = null): string => {
+  username = canonicalUsername(username);
   const token = randomBytes(32).toString("hex");
   const createdAt = Date.now();
-  tokens.set(token, { createdAt, username, ip, lastSeenAt: createdAt });
+  const key = storedKey(token);
+  tokens.set(key, { createdAt, username, ip, lastSeenAt: createdAt });
   db?.run(
     "INSERT INTO auth_sessions (token, username, createdAt, ip, lastSeenAt) VALUES (?, ?, ?, ?, ?)",
-    [token, username, createdAt, ip, createdAt],
+    [key, username, createdAt, ip, createdAt],
   ).catch(logFailure(log, "Could not persist a new session; it will end at the next restart"));
   return token;
 };
@@ -227,33 +310,86 @@ export const issueShareToken = (shareScope: ShareScope<unknown>): string => {
   ].join(".");
 };
 
-export const getShareScope = (token: string): ShareScope<unknown> | null =>
-  decodeShareScopePayload(token);
+const isSelectionToken = (token: string): boolean =>
+  token.startsWith(`${SELECTION_TOKEN_PREFIX}.`);
 
-export const isShareToken = (token: string): boolean => isStatelessShareToken(token);
+/**
+ * Mints a selection link: a fixed list of files, stored server-side under a
+ * short random id. Persisted before it is returned, because unlike a stateless
+ * filter token the row *is* the link: a link whose row failed to write would
+ * work until the next restart and then silently die.
+ */
+export const issueSelectionLink = async (
+  username: string,
+  paths: string[],
+  label: string,
+): Promise<string> => {
+  const token = `${SELECTION_TOKEN_PREFIX}.${randomBytes(16).toString("base64url")}`;
+  const owner = canonicalUsername(username);
+  if (db) {
+    await db.run("INSERT INTO share_link_selections (token, paths) VALUES (?, ?)", [
+      token,
+      JSON.stringify(paths),
+    ]);
+    await db.run(
+      "INSERT INTO share_links (token, username, label, createdAt, revokedAt) VALUES (?, ?, ?, ?, NULL)",
+      [token, owner, label, Date.now()],
+    );
+  }
+  selectionLinks.set(token, { paths: [...paths], label });
+  return token;
+};
+
+/**
+ * What a share token may see, or null when it isn't a live share token.
+ * A selection link resolves to exactly its stored files (`selection: true`);
+ * a filter link decodes its encrypted scope.
+ */
+export const getShareScope = (token: string): ShareScope<unknown> | null => {
+  if (isSelectionToken(token)) {
+    if (revokedShareTokens.has(tokenDigest(token))) return null;
+    const link = selectionLinks.get(token);
+    if (!link) return null;
+    return {
+      filter: { relativePath: link.paths },
+      selection: true,
+      ...(link.label ? { description: link.label } : {}),
+    };
+  }
+  return decodeShareScopePayload(token);
+};
+
+export const isShareToken = (token: string): boolean =>
+  isStatelessShareToken(token) || isSelectionToken(token);
+
+const forgetRevokedShareToken = (token: string): void => {
+  revokedShareTokens.add(tokenDigest(token));
+  selectionLinks.delete(token);
+};
 
 export const validateCredentials = async (
   username: string,
   password: string,
   ip: string | null = null,
 ): Promise<string | null> => {
-  const storedHash = accounts.get(username.toLowerCase());
-  if (!storedHash) return null;
+  const storedHash = getAccounts().get(username.toLowerCase());
+  // Hash even for an unknown username: returning before the ~50 ms hash told
+  // anyone timing the response which usernames exist.
   const inputHash = await hashPasswordAsync(password);
-  if (!timingSafeEqual(storedHash, inputHash)) return null;
-  return issueToken(username, ip);
+  if (!storedHash || !timingSafeEqual(storedHash, inputHash)) return null;
+  return issueToken(canonicalUsername(username), ip);
 };
 
 // Throttle lastUsedAt writes so a chatty agent doesn't cause a DB write per call.
 const API_TOKEN_TOUCH_INTERVAL_MS = 60_000;
 const apiTokenLastTouched = new Map<string, number>();
 
-const touchApiToken = (token: string): void => {
+const touchApiToken = (key: string): void => {
   const now = Date.now();
-  const last = apiTokenLastTouched.get(token) ?? 0;
+  const last = apiTokenLastTouched.get(key) ?? 0;
   if (now - last < API_TOKEN_TOUCH_INTERVAL_MS) return;
-  apiTokenLastTouched.set(token, now);
-  db?.runBookkeeping("UPDATE api_tokens SET lastUsedAt = ? WHERE token = ?", [now, token]).catch(
+  apiTokenLastTouched.set(key, now);
+  db?.runBookkeeping("UPDATE api_tokens SET lastUsedAt = ? WHERE token = ?", [now, key]).catch(
     logFailure(log, "Could not record API token use"),
   );
 };
@@ -264,52 +400,67 @@ const touchApiToken = (token: string): void => {
 const SESSION_TOUCH_INTERVAL_MS = 60_000;
 const sessionLastTouched = new Map<string, number>();
 
-const touchSession = (token: string): void => {
-  const data = tokens.get(token);
+const touchSession = (key: string): void => {
+  const data = tokens.get(key);
   if (!data) return;
   const now = Date.now();
-  const last = sessionLastTouched.get(token) ?? 0;
+  const last = sessionLastTouched.get(key) ?? 0;
   if (now - last < SESSION_TOUCH_INTERVAL_MS) return;
-  sessionLastTouched.set(token, now);
+  sessionLastTouched.set(key, now);
   data.lastSeenAt = now;
-  db?.runBookkeeping("UPDATE auth_sessions SET lastSeenAt = ? WHERE token = ?", [now, token]).catch(
+  db?.runBookkeeping("UPDATE auth_sessions SET lastSeenAt = ? WHERE token = ?", [now, key]).catch(
     logFailure(log, "Could not record session activity"),
   );
 };
 
 export const validateToken = (token: string): boolean => {
-  const session = tokens.get(token);
+  const key = storedKey(token);
+  const session = tokens.get(key);
   if (session) {
-    if (Date.now() - session.lastSeenAt > SESSION_EXPIRY_MS) {
+    if (Date.now() - session.lastSeenAt > sessionExpiryMs()) {
       // Expired — evict eagerly so the Map doesn't grow with dead entries. The
       // row needs no care: startup deletes expired rows before loading.
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
-      db?.run("DELETE FROM auth_sessions WHERE token = ?", [token]).catch(
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
+      db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]).catch(
         logFailure(log, "Could not delete an expired session"),
       );
       return false;
     }
-    touchSession(token);
+    touchSession(key);
     return true;
   }
-  if (apiTokens.has(token)) {
-    touchApiToken(token);
+  if (apiTokens.has(key)) {
+    touchApiToken(key);
     return true;
   }
-  return decodeShareScopePayload(token) !== null;
+  return getShareScope(token) !== null;
 };
 
 // Resolves the username for an *interactive* login session only — API tokens and
 // share tokens deliberately do not resolve, so account-management endpoints
 // require a real logged-in session.
 export const getSessionUsername = (token: string): string | null =>
-  tokens.get(token)?.username ?? null;
+  tokens.get(storedKey(token))?.username ?? null;
+
+/** Whether a login session still exists and hasn't expired. Unlike validateToken, doesn't extend it. */
+export const isSessionActive = (token: string): boolean => {
+  const session = tokens.get(storedKey(token));
+  return session !== undefined && Date.now() - session.lastSeenAt <= sessionExpiryMs();
+};
+
+// Resolves the account that owns a session OR an API key. Share tokens carry no
+// owner. Used where a credential acts for its owner (minting share links) but
+// must not reach account management, which stays session-only.
+export const getTokenOwner = (token: string): string | null => {
+  const key = storedKey(token);
+  return tokens.get(key)?.username ?? apiTokens.get(key)?.username ?? null;
+};
 
 // --- API tokens ("MCP keys") ---
 
 type ApiTokenInfo = {
-  token: string;
+  id: string;
   name: string;
   createdAt: number;
   lastUsedAt: number | null;
@@ -321,25 +472,27 @@ export const issueApiToken = (
 ): { token: string; createdAt: number } => {
   const token = `${API_TOKEN_PREFIX}.${randomBytes(32).toString("hex")}`;
   const createdAt = Date.now();
-  apiTokens.set(token, { createdAt, username, name });
+  const key = storedKey(token);
+  apiTokens.set(key, { createdAt, username, name });
   db?.run(
     "INSERT INTO api_tokens (token, username, name, createdAt, lastUsedAt) VALUES (?, ?, ?, ?, ?)",
-    [token, username, name, createdAt, null],
+    [key, username, name, createdAt, null],
   ).catch(logFailure(log, "Could not persist a new API token; it will stop working at the next restart"));
   return { token, createdAt };
 };
 
 export const listApiTokens = async (username: string): Promise<ApiTokenInfo[]> => {
   if (db) {
-    return db.all<ApiTokenInfo>(
+    const rows = await db.all<Omit<ApiTokenInfo, "id"> & { token: string }>(
       "SELECT token, name, createdAt, lastUsedAt FROM api_tokens WHERE username = ? ORDER BY createdAt DESC",
       [username],
     );
+    return rows.map(({ token, ...rest }) => ({ id: idOfStoredKey(token), ...rest }));
   }
   return [...apiTokens.entries()]
     .filter(([, data]) => data.username === username)
-    .map(([token, data]) => ({
-      token,
+    .map(([key, data]) => ({
+      id: idOfStoredKey(key),
       name: data.name,
       createdAt: data.createdAt,
       lastUsedAt: null as number | null,
@@ -347,14 +500,24 @@ export const listApiTokens = async (username: string): Promise<ApiTokenInfo[]> =
     .sort((a, b) => b.createdAt - a.createdAt);
 };
 
-export const revokeApiToken = async (username: string, token: string): Promise<boolean> => {
-  const data = apiTokens.get(token);
-  if (!data || data.username !== username) return false;
-  await db?.run("DELETE FROM api_tokens WHERE token = ?", [token]);
-  apiTokens.delete(token);
-  apiTokenLastTouched.delete(token);
+/** Revokes one of the user's API keys by its id (see tokenId). */
+export const revokeApiToken = async (username: string, id: string): Promise<boolean> => {
+  const key = findStoredKey(apiTokens, username, id);
+  if (!key) return false;
+  await db?.run("DELETE FROM api_tokens WHERE token = ?", [key]);
+  apiTokens.delete(key);
+  apiTokenLastTouched.delete(key);
   return true;
 };
+
+const findStoredKey = (
+  store: Map<string, { username: string }>,
+  username: string,
+  id: string,
+): string | undefined =>
+  [...store.entries()].find(
+    ([key, data]) => data.username === username && idOfStoredKey(key) === id,
+  )?.[0];
 
 // --- Share-link tracking ---
 
@@ -399,7 +562,7 @@ export const revokeShareLink = async (
   token: string,
 ): Promise<boolean> => {
   if (!db) {
-    revokedShareTokens.add(tokenDigest(token));
+    forgetRevokedShareToken(token);
     return true;
   }
   const rows = await db.all<{ token: string }>(
@@ -412,7 +575,7 @@ export const revokeShareLink = async (
     token,
     username,
   ]);
-  revokedShareTokens.add(tokenDigest(token));
+  forgetRevokedShareToken(token);
   return true;
 };
 
@@ -428,7 +591,7 @@ export const revokeAllShareLinksForUser = async (username: string): Promise<numb
     [now, username],
   );
   for (const row of active) {
-    revokedShareTokens.add(tokenDigest(row.token));
+    forgetRevokedShareToken(row.token);
   }
   return active.length;
 };
@@ -436,7 +599,7 @@ export const revokeAllShareLinksForUser = async (username: string): Promise<numb
 // --- Sessions ---
 
 type SessionInfo = {
-  token: string;
+  id: string;
   createdAt: number;
   ip: string | null;
   lastSeenAt: number;
@@ -445,8 +608,8 @@ type SessionInfo = {
 export const listSessions = (username: string): SessionInfo[] =>
   [...tokens.entries()]
     .filter(([, data]) => data.username === username)
-    .map(([token, data]) => ({
-      token,
+    .map(([key, data]) => ({
+      id: idOfStoredKey(key),
       createdAt: data.createdAt,
       ip: data.ip,
       lastSeenAt: data.lastSeenAt,
@@ -455,37 +618,49 @@ export const listSessions = (username: string): SessionInfo[] =>
 
 export const revokeSessionsForUser = async (username: string): Promise<void> => {
   await db?.run("DELETE FROM auth_sessions WHERE username = ?", [username]);
-  for (const [token, data] of tokens) {
+  for (const [key, data] of tokens) {
     if (data.username === username) {
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
     }
   }
+};
+
+/** Signs out one of the user's sessions by its id (see tokenId). */
+export const revokeSessionById = async (username: string, id: string): Promise<boolean> => {
+  const key = findStoredKey(tokens, username, id);
+  if (!key) return false;
+  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]);
+  tokens.delete(key);
+  sessionLastTouched.delete(key);
+  return true;
 };
 
 // Revokes every session for a user except the one making the request — lets a
 // user with a pile of old logins (different devices, cleared browser storage,
 // etc.) clean up in one action without also signing themselves out.
 export const revokeOtherSessions = async (username: string, keepToken: string): Promise<void> => {
+  const keepKey = storedKey(keepToken);
   await db?.run("DELETE FROM auth_sessions WHERE username = ? AND token != ?", [
     username,
-    keepToken,
+    keepKey,
   ]);
-  for (const [token, data] of tokens) {
-    if (data.username === username && token !== keepToken) {
-      tokens.delete(token);
-      sessionLastTouched.delete(token);
+  for (const [key, data] of tokens) {
+    if (data.username === username && key !== keepKey) {
+      tokens.delete(key);
+      sessionLastTouched.delete(key);
     }
   }
 };
 
 export const revokeToken = async (token: string): Promise<void> => {
-  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [token]);
-  tokens.delete(token);
-  sessionLastTouched.delete(token);
+  const key = storedKey(token);
+  await db?.run("DELETE FROM auth_sessions WHERE token = ?", [key]);
+  tokens.delete(key);
+  sessionLastTouched.delete(key);
   // Held in memory only: a share token revoked here is live again after a
   // restart. (Share links are revoked durably through revokeShareLink.)
-  if (isStatelessShareToken(token)) {
+  if (isShareToken(token)) {
     revokedShareTokens.add(tokenDigest(token));
   }
 };

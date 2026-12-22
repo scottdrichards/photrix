@@ -1,8 +1,5 @@
-import type {
-  Task,
-  TaskOrchestrator,
-  TaskRunner,
-} from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskOrchestrator } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { Task, TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 
 type BackgroundTaskPlan = {
   fileSystemScan: Task;

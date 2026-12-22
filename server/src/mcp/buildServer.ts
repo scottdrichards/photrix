@@ -1,168 +1,35 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { viewUrl, type FilterElement, type PhotrixApi } from "./photrixApi.ts";
 import {
-  viewUrl,
-  type FileItem,
-  type PersonCluster,
-  type PhotrixApi,
-  type SortParam,
-} from "./photrixApi.ts";
-
-const relativePathOf = (item: { folder: string; fileName: string }): string =>
-  `${item.folder}${item.fileName}`;
-
-// Metadata fields we ask Photrix to return for file queries. `folder`/`fileName`
-// always come back as the identity; these enrich the result for the agent.
-const FILE_METADATA = [
-  "mimeType",
-  "dateTaken",
-  "rating",
-  "cameraMake",
-  "cameraModel",
-  "locationLatitude",
-  "locationLongitude",
-  "dimensionWidth",
-  "dimensionHeight",
-];
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const asMs = (value: number | string | null | undefined): number | null => {
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? null : parsed;
-  }
-  return null;
-};
-
-const VIDEO_EXTENSION = /\.(mp4|mov|m4v|avi|mkv|webm|mts|m2ts|3gp|wmv|mpg|mpeg)$/i;
-const isVideoPath = (path: string): boolean => VIDEO_EXTENSION.test(path);
-
-const formatFileLine = (item: FileItem): string => {
-  const path = relativePathOf(item);
-  const bits: string[] = [];
-  if (item.mimeType?.startsWith("video/") || isVideoPath(path)) bits.push("video");
-  const ms = asMs(item.dateTaken);
-  if (ms !== null) bits.push(new Date(ms).toISOString().slice(0, 10));
-  if (typeof item.rating === "number" && item.rating > 0) {
-    bits.push(`${"★".repeat(item.rating)}`);
-  }
-  if (item.cameraMake || item.cameraModel) {
-    bits.push([item.cameraMake, item.cameraModel].filter(Boolean).join(" "));
-  }
-  const meta = bits.length ? ` — ${bits.join(" · ")}` : "";
-  return `- ${path}${meta}\n  view: ${viewUrl(path)}`;
-};
-
-const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
-const errorResult = (message: string) => ({
-  content: [{ type: "text" as const, text: message }],
-  isError: true,
-});
-const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** "Showing 21–40 of 373" plus a hint to fetch the next page when there is one. */
-const pageFooter = (total: number, page: number, pageSize: number, shown: number) => {
-  const first = (page - 1) * pageSize + 1;
-  const last = first + shown - 1;
-  const more = last < total ? ` Pass page: ${page + 1} for more.` : "";
-  return `Showing ${first}–${last} of ${total}.${more}`;
-};
-
-/**
- * A dateTaken range from ISO dates. A bare date ('2023-12-31') as the upper
- * bound covers that whole day.
- */
-const parseDateRange = (
-  dateFrom: string | undefined,
-  dateTo: string | undefined,
-): { range?: { min?: number; max?: number }; error?: string } => {
-  if (!dateFrom && !dateTo) return {};
-  const range: { min?: number; max?: number } = {};
-  if (dateFrom) {
-    const t = Date.parse(dateFrom);
-    if (Number.isNaN(t)) return { error: `Invalid dateFrom: ${dateFrom}` };
-    range.min = t;
-  }
-  if (dateTo) {
-    const t = Date.parse(dateTo);
-    if (Number.isNaN(t)) return { error: `Invalid dateTo: ${dateTo}` };
-    range.max = t + (dateTo.length <= 10 ? DAY_MS - 1 : 0);
-  }
-  return { range };
-};
-
-const andAll = (conditions: unknown[]): unknown =>
-  conditions.length === 0
-    ? undefined
-    : conditions.length === 1
-      ? conditions[0]
-      : { operation: "and", conditions };
-
-const SORTS = {
-  newest: "date:desc",
-  oldest: "date:asc",
-  best: "rating:desc",
-} as const satisfies Record<string, SortParam>;
-const sortSchema = z
-  .enum(["newest", "oldest", "best"])
-  .default("newest")
-  .describe("Order: newest or oldest first, or best (highest-rated first).");
-const pageSchema = z
-  .number()
-  .int()
-  .min(1)
-  .default(1)
-  .describe("Page of results, starting at 1. Each page holds `limit` items.");
-
-/** Photrix's standard heights; the server snaps any other value up to the next. */
-const IMAGE_HEIGHTS = { small: 320, medium: 640, large: 1080 } as const;
-
-const nameOf = (c: PersonCluster) => c.name?.trim() ?? "";
-const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-
-/**
- * Finds a named person from what an agent typed: the exact name, else a name
- * that starts with it ('Alice' for 'Alice Diane Richards'), else one containing
- * every word of it. More than one candidate is reported rather than guessed.
- */
-export const resolvePerson = (
-  clusters: PersonCluster[],
-  query: string,
-): { match?: PersonCluster; candidates: PersonCluster[] } => {
-  const q = normalize(query);
-  const named = clusters.filter((c) => nameOf(c));
-  const exact = named.filter((c) => normalize(nameOf(c)) === q);
-  if (exact.length) return { match: exact[0], candidates: exact };
-  const words = q.split(" ").filter(Boolean);
-  const tiers = [
-    named.filter((c) => normalize(nameOf(c)).startsWith(q)),
-    named.filter((c) => {
-      const parts = normalize(nameOf(c)).split(" ");
-      return words.every((w) => parts.some((p) => p.startsWith(w)));
-    }),
-  ];
-  for (const tier of tiers) {
-    if (tier.length === 1) return { match: tier[0], candidates: tier };
-    if (tier.length > 1) return { candidates: tier };
-  }
-  return { candidates: [] };
-};
+  FILE_METADATA,
+  isVideoPath,
+  formatFileLine,
+  textResult,
+  errorResult,
+  errorMessage,
+  pageFooter,
+  parseDateRange,
+  andAll,
+  SORTS,
+  sortSchema,
+  pageSchema,
+  IMAGE_HEIGHTS,
+  nameOf,
+  normalize,
+  resolvePerson,
+  resolvePersonArg,
+} from "./toolHelpers.ts";
+import { registerPeopleTools } from "./peopleTools.ts";
+import { registerPhotoTools } from "./photoTools.ts";
 
 export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
-  const {
-    fetchImage,
-    getDateRange,
-    listPeople,
-    queryFiles,
-    searchPhotos,
-  } = api;
+  const { fetchImage, getDateRange, listPeople, queryFiles, searchPhotos } = api;
   const server = new McpServer(
-    { name: "photrix", version: "1.1.0" },
+    { name: "photrix", version: "1.2.0" },
     {
       instructions:
-        "Query a personal photo library (Photrix). Use search_photos for natural-language/semantic search, list_people / get_person_photos for face recognition, on_this_day for nostalgic picks, and query_photos for structured metadata filters. Photos are identified by a relativePath like '/2023/trip/img.jpg'; pass that path to get_photo_image to actually view a picture. Listing tools take `page` for more results.",
+        "Work in a personal photo library (Photrix). Use search_photos for natural-language/semantic search, list_people / get_person_photos for face recognition, on_this_day for nostalgic picks, and query_photos for structured filters (dates, rating, tags, people, how many faces). Photos are identified by a relativePath like '/2023/trip/img.jpg'; pass that path to get_photo_image to view a picture, or get_photo_details for its metadata and faces. To fix people: list_person_faces (by date) or review_person finds suspect faces, view_face checks one, and assign_face / set_face_verdicts correct it. Edits change the owner's real library: check before you change, prefer the narrowest tool, and report what you changed. Listing tools take `page` for more results.",
     },
   );
 
@@ -289,7 +156,10 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         person: z
           .string()
           .describe("Person id like 'person-42', or a name such as 'Alice'."),
-        dateFrom: z.string().optional().describe("Earliest date (ISO, e.g. '2023-01-01')."),
+        dateFrom: z
+          .string()
+          .optional()
+          .describe("Earliest date (ISO, e.g. '2023-01-01')."),
         dateTo: z.string().optional().describe("Latest date (ISO, e.g. '2023-12-31')."),
         sort: sortSchema,
         limit: z.number().int().min(1).max(200).default(30).describe("Max photos."),
@@ -386,14 +256,16 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         }
         const startYear = new Date(minDate).getFullYear();
         const endYear = new Date(maxDate).getFullYear();
-        const conditions: unknown[] = [];
+        const conditions: FilterElement[] = [];
         for (let y = startYear; y <= endYear; y++) {
           const start = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
           const end = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
           conditions.push({ dateTaken: { min: start, max: end } });
         }
         const filter =
-          conditions.length === 1 ? conditions[0] : { operation: "or", conditions };
+          conditions.length === 1
+            ? conditions[0]
+            : { operation: "or" as const, conditions };
         const res = await queryFiles({
           filter,
           metadata: FILE_METADATA,
@@ -424,7 +296,7 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
     {
       title: "Query photos by metadata",
       description:
-        "Structured search over photo metadata: date range, minimum star rating, tags, camera, or folder. Combine any subset. Returns file paths with basic metadata.",
+        "Structured search over photo metadata: date range, minimum star rating, tags, camera, folder, media type, the people in it, and how many faces it has. Combine any subset. For 'a photo with exactly N people', set minFaces and maxFaces to N (photos only: a video counts every frame's faces). Returns file paths with basic metadata.",
       inputSchema: {
         dateFrom: z
           .string()
@@ -441,15 +313,93 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         tag: z.string().optional().describe("A tag/keyword the photo must have."),
         cameraMake: z.string().optional().describe("Camera manufacturer, e.g. 'Canon'."),
         folder: z.string().optional().describe("Folder path, e.g. '/2023/trip'."),
+        people: z
+          .array(z.string().min(1))
+          .max(20)
+          .optional()
+          .describe("People who must be in it: ids like 'person-42' or names."),
+        peopleMatch: z
+          .enum(["all", "any", "only"])
+          .default("all")
+          .describe(
+            "With people: every one of them (all), at least one (any), or exactly these people and no one else (only).",
+          ),
+        minFaces: z
+          .number()
+          .int()
+          .min(0)
+          .max(100)
+          .optional()
+          .describe("At least this many detected faces."),
+        maxFaces: z
+          .number()
+          .int()
+          .min(0)
+          .max(100)
+          .optional()
+          .describe("At most this many detected faces (0 means no faces)."),
+        mediaType: z
+          .enum(["any", "photo", "video"])
+          .default("any")
+          .describe(
+            "Photos, videos or both. A face count turns this to photo when left at any.",
+          ),
         sort: sortSchema,
         limit: z.number().int().min(1).max(200).default(30).describe("Max results."),
         page: pageSchema,
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ dateFrom, dateTo, minRating, tag, cameraMake, folder, sort, limit, page }) => {
+    async ({
+      dateFrom,
+      dateTo,
+      minRating,
+      tag,
+      cameraMake,
+      folder,
+      people,
+      peopleMatch,
+      minFaces,
+      maxFaces,
+      mediaType,
+      sort,
+      limit,
+      page,
+    }) => {
       try {
-        const conditions: unknown[] = [];
+        const conditions: FilterElement[] = [];
+        if (people?.length) {
+          const ids: number[] = [];
+          for (const person of people) {
+            const resolved = await resolvePersonArg(() => listPeople(true), person);
+            if ("error" in resolved) return errorResult(resolved.error);
+            ids.push(resolved.numericId);
+          }
+          conditions.push(
+            peopleMatch === "any" && ids.length > 1
+              ? { operation: "or", conditions: ids.map((id) => ({ faceCluster: id })) }
+              : { faceCluster: ids },
+          );
+          if (peopleMatch === "only") conditions.push({ faceClusterOnly: ids });
+        }
+        const counting = minFaces !== undefined || maxFaces !== undefined;
+        if (counting) {
+          if (minFaces !== undefined && maxFaces !== undefined && minFaces > maxFaces) {
+            return errorResult("minFaces is more than maxFaces.");
+          }
+          conditions.push({
+            faceCount: {
+              ...(minFaces !== undefined ? { min: minFaces } : {}),
+              ...(maxFaces !== undefined ? { max: maxFaces } : {}),
+            },
+          });
+        }
+        const media = mediaType === "any" && counting ? "photo" : mediaType;
+        if (media !== "any") {
+          conditions.push({
+            mimeType: { startsWith: media === "photo" ? "image/" : "video/" },
+          });
+        }
         if (folder) conditions.push({ folder: { folder, recursive: true } });
         const { range, error } = parseDateRange(dateFrom, dateTo);
         if (error) return errorResult(error);
@@ -468,7 +418,9 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         });
         if (res.items.length === 0) {
           return textResult(
-            page > 1 ? "No more photos match those filters." : "No photos matched those filters.",
+            page > 1
+              ? "No more photos match those filters."
+              : "No photos matched those filters.",
           );
         }
         const lines = res.items.map(formatFileLine).join("\n");
@@ -502,7 +454,12 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
         return {
           content: [
             ...(isVideoPath(path)
-              ? [{ type: "text" as const, text: `${path} is a video; this is a still frame.` }]
+              ? [
+                  {
+                    type: "text" as const,
+                    text: `${path} is a video; this is a still frame.`,
+                  },
+                ]
               : []),
             { type: "image" as const, data: image.base64, mimeType: image.mimeType },
           ],
@@ -512,6 +469,9 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
       }
     },
   );
+
+  registerPhotoTools(server, api);
+  registerPeopleTools(server, api);
 
   return server;
 };

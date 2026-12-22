@@ -1,11 +1,18 @@
 import type http from "node:http";
-import { isFeatureFlagName } from "../../../shared/feature-flags/src/featureFlags.ts";
-import { readJsonRequest } from "../common/readBody.ts";
+import { isFeatureFlagName } from "@photrix/api-contract/feature-flags";
+import { readValidatedJson } from "../common/readValidatedJson.ts";
+import { z } from "zod";
 import { attempt } from "../common/result.ts";
 import { FeatureFlagPinnedError, type FeatureFlagStore } from "../featureFlags/featureFlagStore.ts";
 import { writeJson } from "../common/writeJson.ts";
 
 const PREFIX = "/api/feature-flags";
+
+const ENABLED = "'enabled' must be true, false or null";
+const overrideBody = z.object(
+  { enabled: z.boolean({ error: ENABLED }).nullable() },
+  { error: ENABLED },
+);
 
 /**
  * GET /api/feature-flags          every flag's state. Open to share links too:
@@ -36,12 +43,11 @@ export const featureFlagsRequestHandler = async (
     writeJson(res, 404, { error: `No feature flag named "${name}"` });
     return;
   }
-  const body = await readJsonRequest<{ enabled?: unknown }>(req, res);
+  const body = await readValidatedJson(req, res, overrideBody, {
+    withPath: false,
+    maxBytes: 1024,
+  });
   if (!body) return;
-  if (body.enabled !== null && typeof body.enabled !== "boolean") {
-    writeJson(res, 400, { error: "'enabled' must be true, false or null" });
-    return;
-  }
   const set = await attempt(store.setOverride(name, body.enabled));
   if (!set.ok && set.error instanceof FeatureFlagPinnedError) {
     writeJson(res, 409, { error: set.error.message });

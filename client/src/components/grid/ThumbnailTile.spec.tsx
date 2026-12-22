@@ -567,6 +567,30 @@ describe("ThumbnailTile", () => {
     });
   });
 
+  it("shows the file glyph, not an <img>, for a file the server has no type for", () => {
+    // A sidecar (.xmp) or a raw format the server can't decode comes back with
+    // mimeType null. It used to be assumed a photo and render a tile that
+    // could only 415.
+    render(
+      <ThumbnailTile
+        photo={createPhoto({
+          path: "a/IMG_1.xmp",
+          name: "IMG_1.xmp",
+          metadata: { mimeType: null },
+        })}
+      />,
+    );
+    triggerIntersection(true);
+    expect(screen.queryByRole("img", { name: "IMG_1.xmp" })).not.toBeInTheDocument();
+    expect(screen.getByText("IMG_1.xmp")).toBeInTheDocument();
+  });
+
+  it("still renders a photo whose metadata has no mimeType field at all", () => {
+    render(<ThumbnailTile photo={createPhoto({ metadata: {} })} />);
+    triggerIntersection(true);
+    expect(screen.getByRole("img", { name: "1.jpg" })).toBeInTheDocument();
+  });
+
   it("fades image in when it finishes loading", () => {
     const photo = createPhoto();
     render(<ThumbnailTile photo={photo} />);
@@ -578,6 +602,150 @@ describe("ThumbnailTile", () => {
     fireEvent.load(image);
 
     expect(image).toHaveStyle({ opacity: "1" });
+  });
+
+  describe("progressive micro -> sharp layers", () => {
+    const MICRO = "http://localhost/a/1.micro";
+    const SHARP = "http://localhost/a/1.jpg";
+    let now = 0;
+    let reducedMotion = false;
+    const originalMatchMedia = window.matchMedia;
+    const originalDecode = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      "decode",
+    );
+
+    beforeEach(() => {
+      now = 0;
+      reducedMotion = false;
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+      });
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      window.matchMedia = ((query: string) => ({
+        matches: reducedMotion && query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        writable: true,
+        value: () => Promise.resolve(),
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      window.matchMedia = originalMatchMedia;
+      if (originalDecode) {
+        Object.defineProperty(HTMLImageElement.prototype, "decode", originalDecode);
+      } else {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
+    });
+
+    const images = () => screen.queryAllByRole("img", { name: "1.jpg" });
+    const micro = () => images().find((img) => img.getAttribute("src") === MICRO);
+    const sharp = () => images().find((img) => img.getAttribute("src") === SHARP);
+
+    /** Render a micro-backed tile in the close band, with the micro painted (slowly). */
+    const renderWithVisibleMicro = () => {
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      // Let the close-band dwell elapse so the sharp 320 is requested.
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(sharp()).toBeDefined();
+    };
+
+    /** Flush decode() and the frame after it. */
+    const settle = async () => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    };
+
+    it("fades the micro, the first image the tile shows", () => {
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      expect(micro()!.style.opacity).toBe("1");
+      expect(micro()!.style.transition).toContain("opacity");
+    });
+
+    it("swaps the sharp image in over a visible micro without its own fade", () => {
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      expect(sharp()!.style.opacity).toBe("1");
+      expect(sharp()!.style.transition).toBe("none");
+    });
+
+    it("unmounts the micro once the sharp image has decoded, leaving one <img>", async () => {
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      // Still layered until decode + a frame: no gap under the sharp image.
+      expect(micro()).toBeDefined();
+      await settle();
+      expect(micro()).toBeUndefined();
+      expect(images()).toHaveLength(1);
+      expect(sharp()!.style.opacity).toBe("1");
+      expect(sharp()!.style.position).toBe("");
+    });
+
+    it("keeps the micro when the sharp image fails to load", async () => {
+      renderWithVisibleMicro();
+      fireEvent.error(sharp()!);
+      await settle();
+      expect(micro()).toBeDefined();
+      expect(micro()!.style.opacity).toBe("1");
+    });
+
+    it("keeps the micro when the sharp image cannot be decoded", async () => {
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        writable: true,
+        value: () => Promise.reject(new Error("EncodingError")),
+      });
+      renderWithVisibleMicro();
+      now = 2000;
+      fireEvent.load(sharp()!);
+      await settle();
+      expect(micro()).toBeDefined();
+    });
+
+    it("still fades a sharp image that is the first thing the tile shows", () => {
+      render(<ThumbnailTile photo={createPhoto()} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(sharp()!);
+      expect(sharp()!.style.transition).toContain("opacity");
+    });
+
+    it("fades nothing under prefers-reduced-motion", () => {
+      reducedMotion = true;
+      render(<ThumbnailTile photo={createPhoto({ microThumbnailUrl: MICRO })} />);
+      triggerIntersection(true);
+      now = 500;
+      fireEvent.load(micro()!);
+      expect(micro()!.style.opacity).toBe("1");
+      expect(micro()!.style.transition).toBe("none");
+    });
   });
 
   it("releases the sharp-thumbnail queue slot for a video thumbnail resolved from cache", () => {
@@ -870,7 +1038,10 @@ describe("ThumbnailTile", () => {
   });
 
   it("hides the match-reason source badges by default, shows them via showMatchReasons (feedback #112)", () => {
-    const photo = createPhoto({ searchSources: ["image", "transcript"] });
+    const photo = createPhoto({
+      searchSources: ["semantic", "text"],
+      searchMatchedBy: ["image", "caption", "path"],
+    });
 
     const { rerender } = render(<ThumbnailTile photo={photo} />);
     expect(screen.queryByLabelText(/Matched by:/)).not.toBeInTheDocument();
@@ -878,7 +1049,7 @@ describe("ThumbnailTile", () => {
     rerender(<ThumbnailTile photo={photo} showMatchReasons />);
     expect(
       screen.getByLabelText(
-        "Matched by: Matched on image content, Matched in transcript",
+        "Matched by: Semantic match: image content; Text match: caption, folder or file name",
       ),
     ).toBeInTheDocument();
   });
@@ -888,11 +1059,14 @@ describe("ThumbnailTile", () => {
       path: "a/clip.mp4",
       name: "clip.mp4",
       mediaType: "video",
-      searchSources: ["image"],
+      searchSources: ["semantic"],
+      searchMatchedBy: ["image"],
       searchMatchMs: 62_000,
     });
     render(<ThumbnailTile photo={photo} showMatchReasons />);
-    expect(screen.getByLabelText("Matched by: Matched on image content at 1:02")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Matched by: Semantic match: image content at 1:02"),
+    ).toBeInTheDocument();
   });
 
   it("displays a file icon and filename for non-image files (feedback #129)", () => {
