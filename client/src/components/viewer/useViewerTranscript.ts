@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { fetchTranscriptSegments } from "../../api";
 import type { TranscriptSegment } from "../../api/api.type";
 import { logFailure } from "../../logFailure";
+import { playVideo } from "../playVideo";
 import { segmentsToWebVTT } from "./segmentsToWebVTT";
 
-/** A video's transcript: the caption track, the segments for search, and the toggles that show them. */
+/** A video's transcript: the caption track, the segments to search and read, and the toggles that show them. */
 export const useViewerTranscript = ({
   photoPath,
   photoMediaType,
@@ -72,7 +73,20 @@ export const useViewerTranscript = ({
     track.mode = showCaptions ? "showing" : "hidden";
   }, [showCaptions, transcriptTrackUrl, videoRef]);
 
+  /** Play from a moment in the transcript, showing its line as it plays. */
+  const playFromCaption = useCallback(
+    (seconds: number) => {
+      setShowCaptions(true);
+      const video = videoRef.current;
+      if (!video) return;
+      video.currentTime = seconds;
+      playVideo(video);
+    },
+    [videoRef],
+  );
+
   return {
+    playFromCaption,
     showCaptions,
     setShowCaptions,
     transcriptTrackUrl,

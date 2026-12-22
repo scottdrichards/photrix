@@ -13,7 +13,7 @@ import {
   formatShutterSpeed,
 } from "./photoInfoFormat";
 import { TranscriptPanel } from "./TranscriptPanel";
-import type { TranscriptSegment } from "../../api/types";
+import type { TranscriptSegment } from "../../api/api.type";
 import type { useAiDescription } from "./useAiDescription";
 
 const READ_ONLY = isSharedView();
@@ -29,7 +29,7 @@ type FileInfoPanelProps = {
   onSaveDescription: (next: string) => void;
   /** Opens a folder in the library (`a/b/`). Absent: the path is plain text. */
   onOpenFolder?: (folderPath: string) => void;
-  /** A video's transcript, with the seek that clicking a word calls. */
+  /** A video's transcript, and playing the video from a moment in it. */
   transcript?: { segments: TranscriptSegment[]; onSeek: (seconds: number) => void };
 };
 

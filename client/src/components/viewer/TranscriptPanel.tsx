@@ -1,111 +1,72 @@
-import { useMemo, useState } from "react";
-import type { TranscriptSegment } from "../../api/types";
-import { fold, MIN_QUERY_LENGTH } from "./TranscriptSearch";
+import { Fragment, memo, useMemo, useState } from "react";
+import type { TranscriptSegment } from "../../api/api.type";
 import { formatDuration } from "./photoInfoFormat";
 import css from "./TranscriptPanel.module.css";
 
-type Word = { text: string; at: number };
-
 /** The words of a caption with each one's character offset. */
-const wordsOf = (text: string): Word[] =>
-  [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], at: m.index ?? 0 }));
+const wordsOf = (text: string) =>
+  [...text.matchAll(/\S+/g)].map((match) => ({ text: match[0], at: match.index }));
 
 /**
  * Captions are timed per line, not per word, so a word's time is estimated
  * from where it sits in the line.
  */
-export const wordTime = (segment: TranscriptSegment, charOffset: number): number => {
-  const length = Math.max(segment.text.length, 1);
-  return segment.start + ((segment.end - segment.start) * charOffset) / length;
-};
-
-/** Character ranges of the (folded) query within a caption. */
-const matchRanges = (text: string, needle: string): Array<[number, number]> => {
-  if (!needle) return [];
-  const haystack = fold(text);
-  const ranges: Array<[number, number]> = [];
-  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + needle.length)) {
-    ranges.push([at, at + needle.length]);
-  }
-  return ranges;
-};
+export const wordTime = (segment: TranscriptSegment, charOffset: number): number =>
+  segment.start +
+  ((segment.end - segment.start) * charOffset) / Math.max(segment.text.length, 1);
 
 type Props = {
   segments: TranscriptSegment[];
-  /** Seek the video to this many seconds. */
+  /** Play the video from this many seconds. */
   onSeek: (seconds: number) => void;
 };
 
 /**
- * The video's transcript in the info panel, collapsed until opened. Click a
- * word to play from there; the box narrows the transcript to what matches.
+ * The video's whole transcript, to read in the info panel. Click a word or a
+ * line's time to play from there. Finding a phrase is TranscriptSearch's job.
+ *
+ * A long video has thousands of words, so none are rendered until it's opened,
+ * and they don't render again each time the viewer does.
  */
-export const TranscriptPanel = ({ segments, onSeek }: Props) => {
-  const [query, setQuery] = useState("");
-  const needle = fold(query.trim());
-  const searching = needle.length >= MIN_QUERY_LENGTH;
-  const ordered = useMemo(() => [...segments].sort((a, b) => a.start - b.start), [segments]);
-  const rows = useMemo(
-    () =>
-      ordered
-        .map((segment) => ({ segment, ranges: searching ? matchRanges(segment.text, needle) : [] }))
-        .filter((row) => !searching || row.ranges.length > 0),
-    [ordered, needle, searching],
-  );
+export const TranscriptPanel = memo(({ segments, onSeek }: Props) => {
+  const [open, setOpen] = useState(false);
+  const lines = useMemo(() => [...segments].sort((a, b) => a.start - b.start), [segments]);
 
   return (
-    <details className={css.transcript}>
+    <details className={css.transcript} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className={css.summary}>Transcript</summary>
-      <input
-        className={css.input}
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        // Arrow keys page the viewer and Escape closes it; in the box they are the text's.
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Escape") e.stopPropagation();
-        }}
-        placeholder="Search transcript"
-        aria-label="Search transcript"
-      />
-      {searching && (
-        <p className={css.count} role="status">
-          {rows.length === 0
-            ? "Not said in this video"
-            : `${rows.length} ${rows.length === 1 ? "line" : "lines"}`}
-        </p>
-      )}
-      <ol className={css.lines}>
-        {rows.map(({ segment, ranges }) => (
-          <li key={`${segment.start}-${segment.end}`} className={css.line}>
-            <button
-              type="button"
-              className={css.time}
-              onClick={() => onSeek(segment.start)}
-              aria-label={`Play from ${formatDuration(segment.start)}`}
-            >
-              {formatDuration(segment.start)}
-            </button>
-            <span>
-              {wordsOf(segment.text).map((word) => {
-                const end = word.at + word.text.length;
-                const hit = ranges.some(([from, to]) => word.at < to && end > from);
-                return (
-                  <span key={word.at}>
+      {open && (
+        <ol className={css.lines}>
+          {lines.map((segment, index) => (
+            <li key={index} className={css.line}>
+              <button
+                type="button"
+                className={css.time}
+                onClick={() => onSeek(segment.start)}
+                aria-label={`Play from ${formatDuration(segment.start)}`}
+              >
+                {formatDuration(segment.start)}
+              </button>
+              <span className={css.text}>
+                {wordsOf(segment.text).map((word) => (
+                  <Fragment key={word.at}>
                     <button
                       type="button"
-                      className={hit ? css.wordHit : css.word}
+                      className={css.word}
+                      // The keyboard steps line by line, through the times.
+                      tabIndex={-1}
                       onClick={() => onSeek(wordTime(segment, word.at))}
                     >
                       {word.text}
                     </button>{" "}
-                  </span>
-                );
-              })}
-            </span>
-          </li>
-        ))}
-      </ol>
+                  </Fragment>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
     </details>
   );
-};
+});
+TranscriptPanel.displayName = "TranscriptPanel";

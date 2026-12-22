@@ -485,11 +485,8 @@ export function FullscreenViewer() {
                 aiDescription={aiDescription}
                 onOpenFolder={openFolder}
                 transcript={{
-                  segments: transcriptSegments,
-                  onSeek: (seconds) => {
-                    setShowCaptions(true);
-                    seekVideo(seconds * 1000);
-                  },
+                  segments: transcript.transcriptSegments,
+                  onSeek: transcript.playFromCaption,
                 }}
                 onSaveDescription={(next) =>
                   persistTagging({ description: next.length > 0 ? next : null })
