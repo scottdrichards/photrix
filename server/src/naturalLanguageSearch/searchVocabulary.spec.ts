@@ -6,9 +6,9 @@ const databaseWithFolders = (
   byPath: Record<string, Array<{ name: string; count: number }>>,
 ) =>
   ({
-    getFolders: async (path: string) => byPath[path] ?? [],
-    asyncSqlite: { all: async () => [] },
-    queryFieldSuggestions: async () => [],
+    faces: { listMostSeenNamedPeople: async () => [] },
+    stats: { getFolders: async (path: string) => byPath[path] ?? [] },
+    suggestions: { queryFieldSuggestions: async () => [] },
   }) as unknown as IndexDatabase;
 
 describe("loadSearchVocabulary folders (feedback #111)", () => {
@@ -57,14 +57,20 @@ describe("loadSearchVocabulary folders (feedback #111)", () => {
   it("tolerates a nested listing failure for one folder without losing the rest", async () => {
     clearSearchVocabularyCache();
     const database = {
-      getFolders: async (path: string) => {
-        if (path === "/") return [{ name: "Trips", count: 5 }, { name: "OK", count: 3 }];
-        if (path === "/Trips/") throw new Error("boom");
-        if (path === "/OK/") return [{ name: "Fine", count: 1 }];
-        return [];
+      faces: { listMostSeenNamedPeople: async () => [] },
+      stats: {
+        getFolders: async (path: string) => {
+          if (path === "/")
+            return [
+              { name: "Trips", count: 5 },
+              { name: "OK", count: 3 },
+            ];
+          if (path === "/Trips/") throw new Error("boom");
+          if (path === "/OK/") return [{ name: "Fine", count: 1 }];
+          return [];
+        },
       },
-      asyncSqlite: { all: async () => [] },
-      queryFieldSuggestions: async () => [],
+      suggestions: { queryFieldSuggestions: async () => [] },
     } as unknown as IndexDatabase;
 
     const vocabulary = await loadSearchVocabulary(database);
@@ -72,5 +78,32 @@ describe("loadSearchVocabulary folders (feedback #111)", () => {
     expect(vocabulary.folders).toContain("Trips");
     expect(vocabulary.folders).toContain("OK");
     expect(vocabulary.folders).toContain("OK/Fine");
+  });
+});
+
+describe("loadSearchVocabulary people (feedback #193)", () => {
+  it("lists the most-seen people for the prompt and keeps everyone for matching", async () => {
+    clearSearchVocabularyCache();
+    const named = Array.from({ length: 55 }, (_, index) => ({
+      id: `person-${index + 1}`,
+      name: `Person ${index + 1}`,
+    }));
+    const database = {
+      faces: { listMostSeenNamedPeople: async () => named },
+      stats: { getFolders: async () => [] },
+      suggestions: { queryFieldSuggestions: async () => ["Tagged Only", "person 3"] },
+    } as unknown as IndexDatabase;
+
+    const vocabulary = await loadSearchVocabulary(database);
+
+    expect(vocabulary.people).toHaveLength(40);
+    expect(vocabulary.people[0]).toEqual({ name: "Person 1", clusterId: "person-1" });
+    expect(vocabulary.knownPeople).toHaveLength(56);
+    expect(vocabulary.knownPeople).toContainEqual({
+      name: "Person 55",
+      clusterId: "person-55",
+    });
+    // A tag that repeats a named face adds nothing; a new one is kept, untied to a face.
+    expect(vocabulary.knownPeople).toContainEqual({ name: "Tagged Only" });
   });
 });

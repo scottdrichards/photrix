@@ -1,10 +1,18 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { SearchInterpretation } from "../../../../shared/filter-contract/src";
+import { act } from "react";
+import type { SearchInterpretation } from "@photrix/filter-contract";
 import { SearchBar } from "./SearchBar";
 import { FilterProvider, useFilter } from "../filter/FilterContext";
 
 const interpretSearchQuery = vi.hoisted(() => vi.fn());
-vi.mock("../../api/naturalLanguageSearch", () => ({ interpretSearchQuery }));
+const warmSearchModel = vi.hoisted(() => vi.fn());
+vi.mock("../../api/naturalLanguageSearch", async () => ({
+  ...(await vi.importActual<typeof import("../../api/naturalLanguageSearch")>(
+    "../../api/naturalLanguageSearch",
+  )),
+  interpretSearchQuery,
+  warmSearchModel,
+}));
 
 /** Surfaces the shared filter state so assertions can read what the bar set. */
 const FilterProbe = () => {
@@ -28,6 +36,15 @@ const submit = (query: string) => {
   fireEvent.change(input, { target: { value: query } });
   fireEvent.submit(input.closest("form")!);
 };
+
+/** The AI filter switch lives in the status control's popover now. */
+const toggleAi = () => {
+  const status = screen.getByRole("button", { name: /^Search status:/ });
+  if (status.getAttribute("aria-expanded") !== "true") fireEvent.click(status);
+  fireEvent.click(screen.getByRole("switch", { name: /^AI filters/ }));
+};
+
+const remainingText = () => screen.getByTestId("search-remaining-text");
 
 const interpretation: SearchInterpretation = {
   interpreted: true,
@@ -66,17 +83,50 @@ describe("SearchBar natural-language interpretation", () => {
     });
   });
 
-  it("runs the plain search immediately on submit, before any interpretation", () => {
-    // A promise that never settles: the plain search must not wait on the model.
-    interpretSearchQuery.mockReturnValue(new Promise(() => {}));
+  it("holds the filter until the model has answered, then applies only that (feedback #196)", async () => {
+    let answer!: (value: SearchInterpretation) => void;
+    interpretSearchQuery.mockReturnValue(
+      new Promise<SearchInterpretation>((resolve) => {
+        answer = resolve;
+      }),
+    );
     renderSearchBar();
 
     submit("photos of Sarah at the beach last summer");
 
-    expect(currentFilter().semanticQuery).toBe(
-      "photos of Sarah at the beach last summer",
+    // No text search in the meantime: the grid must not change twice.
+    expect(currentFilter().semanticQuery).toBeUndefined();
+    expect(screen.getByRole("search")).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      answer(interpretation);
+    });
+
+    expect(currentFilter().semanticQuery).toBe("at the beach");
+    expect(currentFilter().faceClusterFilter).toEqual(["person-12"]);
+    expect(screen.getByRole("search")).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("clearing while the model is still working cancels the pending answer", async () => {
+    let answer!: (value: SearchInterpretation) => void;
+    interpretSearchQuery.mockReturnValue(
+      new Promise<SearchInterpretation>((resolve) => {
+        answer = resolve;
+      }),
     );
-    expect(screen.queryByText("AI search")).not.toBeInTheDocument();
+    renderSearchBar();
+    submit("photos of Sarah at the beach last summer");
+
+    fireEvent.change(screen.getByLabelText("Search your photos", { selector: "input" }), {
+      target: { value: "" },
+    });
+    submit("");
+    await act(async () => {
+      answer(interpretation);
+    });
+
+    expect(currentFilter().faceClusterFilter).toBeUndefined();
+    expect(screen.getByRole("search")).toHaveAttribute("aria-busy", "false");
   });
 
   it("leaves the plain search untouched when Ollama is unavailable", async () => {
@@ -88,9 +138,10 @@ describe("SearchBar natural-language interpretation", () => {
 
     submit("photos of Sarah at the beach last summer");
 
-    await waitFor(() => expect(interpretSearchQuery).toHaveBeenCalled());
-    expect(currentFilter().semanticQuery).toBe(
-      "photos of Sarah at the beach last summer",
+    expect(interpretSearchQuery).toHaveBeenCalled();
+    // The filter is set when the model's answer resolves, a render after the call.
+    await waitFor(() =>
+      expect(currentFilter().semanticQuery).toBe("photos of Sarah at the beach last summer"),
     );
     expect(screen.queryByText("AI search")).not.toBeInTheDocument();
     expect(currentFilter().faceClusterFilter).toBeUndefined();
@@ -114,6 +165,24 @@ describe("SearchBar natural-language interpretation", () => {
     expect(filter.semanticQuery).toBe("at the beach");
     expect(screen.getByText("Sarah")).toBeInTheDocument();
     expect(screen.getByText("Summer 2025")).toBeInTheDocument();
+  });
+
+  it("minimizes the AI search panel to a pill and remembers it (feedback #182)", async () => {
+    interpretSearchQuery.mockResolvedValue(interpretation);
+    renderSearchBar();
+
+    submit("photos of Sarah at the beach last summer");
+    await screen.findByText("AI search");
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize AI search filters" }));
+    expect(screen.queryByText("Sarah")).not.toBeInTheDocument();
+    // The derived filters stay applied; only the chips are tucked away.
+    expect(currentFilter().faceClusterFilter).toEqual(["person-12"]);
+    expect(localStorage.getItem("photrix_ai_search_minimized")).toBe("1");
+
+    fireEvent.click(screen.getByRole("button", { name: /Show AI search filters/ }));
+    expect(screen.getByText("Sarah")).toBeInTheDocument();
+    expect(localStorage.getItem("photrix_ai_search_minimized")).toBe("0");
   });
 
   it("clears the semantic query when nothing visual is left over", async () => {
@@ -160,6 +229,8 @@ describe("SearchBar natural-language interpretation", () => {
 
     const filter = currentFilter();
     expect(filter.faceClusterFilter).toBeUndefined();
+    // The name goes back into the free-text search (feedback #184).
+    expect(filter.semanticQuery).toBe("at the beach Sarah");
     expect(filter.mediaTypeFilter).toBe("photo");
     expect(filter.dateRange).toBeDefined();
     expect(screen.queryByLabelText("Remove filter Sarah")).not.toBeInTheDocument();
@@ -191,7 +262,10 @@ describe("SearchBar natural-language interpretation", () => {
     submit("photos of Sarah at the beach last summer");
     await screen.findByText("AI search");
 
-    fireEvent.click(screen.getByLabelText("Clear search"));
+    // No clear button: emptying the box clears the search.
+    fireEvent.change(screen.getByLabelText("Search your photos", { selector: "input" }), {
+      target: { value: "" },
+    });
 
     const filter = currentFilter();
     expect(filter.semanticQuery).toBeUndefined();
@@ -214,9 +288,8 @@ describe("SearchBar natural-language interpretation", () => {
     submit("sunset over water");
 
     resolveFirst(interpretation);
-    await waitFor(() => expect(interpretSearchQuery).toHaveBeenCalledTimes(2));
-
-    expect(currentFilter().semanticQuery).toBe("sunset over water");
+    expect(interpretSearchQuery).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("sunset over water"));
     expect(currentFilter().faceClusterFilter).toBeUndefined();
     expect(screen.queryByText("AI search")).not.toBeInTheDocument();
   });
@@ -235,7 +308,7 @@ describe("SearchBar natural-language interpretation", () => {
     interpretSearchQuery.mockResolvedValue(interpretation);
     renderSearchBar();
 
-    fireEvent.click(screen.getByTitle("AI search: on"));
+    toggleAi();
     submit("photos of Sarah at the beach last summer");
 
     expect(interpretSearchQuery).not.toHaveBeenCalled();
@@ -251,7 +324,7 @@ describe("SearchBar natural-language interpretation", () => {
     submit("photos of Sarah at the beach last summer");
     await screen.findByText("AI search");
 
-    fireEvent.click(screen.getByTitle("AI search: on"));
+    toggleAi();
 
     expect(screen.queryByText("AI search")).not.toBeInTheDocument();
     expect(currentFilter().faceClusterFilter).toBeUndefined();
@@ -264,7 +337,7 @@ describe("SearchBar natural-language interpretation", () => {
     interpretSearchQuery.mockResolvedValue(interpretation);
     const { unmount } = renderSearchBar();
 
-    fireEvent.click(screen.getByTitle("AI search: on"));
+    toggleAi();
     unmount();
 
     renderSearchBar();
@@ -273,16 +346,226 @@ describe("SearchBar natural-language interpretation", () => {
     expect(interpretSearchQuery).not.toHaveBeenCalled();
   });
 
-  // Feedback #131: which vector modalities (image/audio/transcript) a
-  // semantic query matches against is an implementation detail AI search
-  // should own, not something surfaced as a user-facing control.
-  it("does not expose a search-sources modality toggle", () => {
+  // The per-kind icons and the AI sparkle went: the bar is the status control,
+  // the input, and the input's own X while it has text.
+  it("has the status control before the input and only a clear X after it", async () => {
+    interpretSearchQuery.mockResolvedValue(interpretation);
+    renderSearchBar();
+    const form = screen.getByRole("search");
+    expect(form.querySelectorAll("button")).toHaveLength(1);
+    expect(screen.queryByLabelText("Clear search")).not.toBeInTheDocument();
+
+    submit("photos of Sarah at the beach last summer");
+    await screen.findByText("AI search");
+
+    const buttons = Array.from(form.querySelectorAll("button"));
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleName(/^Search status:/);
+    expect(buttons[1]).toHaveAccessibleName("Clear search");
+    const input = screen.getByLabelText("Search your photos", { selector: "input" });
+    // The control comes before the input, the X after it.
+    expect(
+      buttons[0].compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      buttons[1].compareDocumentPosition(input) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+    expect(screen.queryByTitle(/AI search:/)).not.toBeInTheDocument();
+  });
+
+  it("the X shows only while there is text, and clears the search and its filters", async () => {
+    interpretSearchQuery.mockResolvedValue(interpretation);
+    renderSearchBar();
+    const input = screen.getByLabelText<HTMLInputElement>("Search your photos", {
+      selector: "input",
+    });
+    fireEvent.change(input, { target: { value: "s" } });
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+
+    submit("photos of Sarah at the beach last summer");
+    await waitFor(() => expect(currentFilter().faceClusterFilter).toEqual(["person-12"]));
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(input.value).toBe("");
+    expect(currentFilter().semanticQuery).toBeUndefined();
+    expect(currentFilter().faceClusterFilter).toBeUndefined();
+    expect(screen.queryByText("AI search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("warms the model on focus and typing, debounced, and never when AI is off", () => {
+    vi.useFakeTimers();
+    try {
+      warmSearchModel.mockReset();
+      renderSearchBar();
+      const input = screen.getByLabelText("Search your photos", { selector: "input" });
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "s" } });
+      fireEvent.change(input, { target: { value: "su" } });
+      expect(warmSearchModel).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(warmSearchModel).toHaveBeenCalledTimes(1);
+
+      toggleAi();
+      fireEvent.change(input, { target: { value: "sun" } });
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(warmSearchModel).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Escape in a filled box clears the search", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
+    renderSearchBar();
+    submit("sunset");
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("sunset"));
+
+    fireEvent.keyDown(screen.getByLabelText("Search your photos", { selector: "input" }), {
+      key: "Escape",
+    });
+    expect(currentFilter().semanticQuery).toBeUndefined();
+  });
+
+  it("starts each new search from the remembered kinds of matching", async () => {
+    window.localStorage.setItem("photrix_search_sources_off", JSON.stringify(["semantic"]));
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
     renderSearchBar();
 
-    expect(screen.queryByRole("group", { name: "Search sources" })).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/Image vector/)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/Audio vector/)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/Transcript/)).not.toBeInTheDocument();
+    submit("sunset");
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("sunset"));
+    expect(currentFilter().searchSources).toEqual(["text"]);
+  });
+
+  it("reads a remembered default saved before the kinds merged", async () => {
+    // Every old text source off: the text kind is off.
+    window.localStorage.setItem(
+      "photrix_search_sources_off",
+      JSON.stringify(["transcript", "caption", "metadata"]),
+    );
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
+    renderSearchBar();
+
+    submit("sunset");
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("sunset"));
+    expect(currentFilter().searchSources).toEqual(["semantic"]);
+  });
+
+  it("drops a kind switched off for one search when the next search starts", async () => {
+    // A search narrowed for itself only, as a reload or shared link restores it.
+    // A legacy name, as an old link carries it.
+    window.history.replaceState(null, "", "/?q=sunset&sources=image");
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
+    try {
+      renderSearchBar();
+      expect(currentFilter().searchSources).toEqual(["semantic"]);
+
+      submit("beach");
+      await waitFor(() => expect(currentFilter().semanticQuery).toBe("beach"));
+      expect(currentFilter().searchSources).toBeUndefined();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("searches the whole query as text when the model fails", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "unavailable" });
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("Sarah 2019 gingerbread"));
+    expect(currentFilter().faceClusterFilter).toBeUndefined();
+    expect(currentFilter().dateRange).toBeUndefined();
+    expect(screen.queryByText("AI search")).not.toBeInTheDocument();
+  });
+
+  it("gives a removed person chip's name back to the text search ('Sarah 2019 gingerbread')", async () => {
+    interpretSearchQuery.mockResolvedValue({
+      interpreted: true,
+      query: "Sarah 2019 gingerbread",
+      filter: {
+        faceClusterFilter: ["person-12"],
+        dateRange: { start: Date.UTC(2019, 0, 1), end: Date.UTC(2020, 0, 1) - 1 },
+        semanticQuery: "gingerbread",
+      },
+      chips: [
+        { field: "faceClusterFilter", label: "Sarah", value: "person-12", sourceText: "Sarah" },
+        { field: "dateRange", label: "2019", sourceText: "2019" },
+        { field: "semanticQuery", label: "“gingerbread”" },
+      ],
+      ignored: [],
+    } satisfies SearchInterpretation);
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+    await screen.findByText("AI search");
+    expect(currentFilter().semanticQuery).toBe("gingerbread");
+
+    fireEvent.click(screen.getByLabelText("Remove filter Sarah"));
+
+    const filter = currentFilter();
+    expect(filter.faceClusterFilter).toBeUndefined();
+    expect(filter.dateRange).toBeDefined();
+    expect(filter.semanticQuery).toBe("gingerbread Sarah");
+    expect(
+      (screen.getByLabelText("Search your photos", { selector: "input" }) as HTMLInputElement).value,
+    ).toBe("gingerbread Sarah");
+    // The quoted text says what is now searched as text, not the old leftover.
+    expect(remainingText()).toHaveTextContent("searching “gingerbread Sarah”");
+  });
+
+  it("quotes the text still searched beside the chips (Sarah · 2019 · searching “gingerbread”)", async () => {
+    interpretSearchQuery.mockResolvedValue({
+      interpreted: true,
+      query: "Sarah 2019 gingerbread",
+      filter: {
+        faceClusterFilter: ["person-12"],
+        dateRange: { start: Date.UTC(2019, 0, 1), end: Date.UTC(2020, 0, 1) - 1 },
+        semanticQuery: "gingerbread",
+      },
+      chips: [
+        { field: "faceClusterFilter", label: "Sarah", value: "person-12", sourceText: "Sarah" },
+        { field: "dateRange", label: "2019", sourceText: "2019" },
+        { field: "semanticQuery", label: "“gingerbread”" },
+      ],
+      ignored: [],
+    } satisfies SearchInterpretation);
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+    await screen.findByText("AI search");
+
+    expect(remainingText()).toHaveTextContent("searching “gingerbread”");
+    // The free text is not a filter chip of its own.
+    expect(screen.queryByLabelText(/Remove filter .*gingerbread/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Remove filter/ })).toHaveLength(2);
+
+    // Removing a chip hands its words back and the quote follows.
+    fireEvent.click(screen.getByLabelText("Remove filter 2019"));
+    expect(currentFilter().semanticQuery).toBe("gingerbread 2019");
+    expect(currentFilter().dateRange).toBeUndefined();
+    expect(remainingText()).toHaveTextContent("searching “gingerbread 2019”");
+  });
+
+  it("says when the chips took every word", async () => {
+    interpretSearchQuery.mockResolvedValue({
+      interpreted: true,
+      query: "videos from the Trips folder",
+      filter: { path: "Trips/", includeSubfolders: true, mediaTypeFilter: "video" },
+      chips: [
+        { field: "path", label: "Folder: Trips" },
+        { field: "mediaTypeFilter", label: "Videos only" },
+      ],
+      ignored: [],
+    } satisfies SearchInterpretation);
+    renderSearchBar();
+    submit("videos from the Trips folder");
+    await screen.findByText("AI search");
+    expect(remainingText()).toHaveTextContent("no text left to search");
   });
 });
 
@@ -323,17 +606,6 @@ describe("SearchBar person chips stay in step with the filter (feedback #166)", 
     window.localStorage.clear();
   });
 
-  it("empties the box when the last chip is removed", async () => {
-    renderWithFaceControl();
-    submit("rachel");
-    await screen.findByText("AI search");
-
-    fireEvent.click(screen.getByLabelText("Remove filter Rachel Johnson Shepherd"));
-
-    expect(currentFilter().faceClusterFilter).toBeUndefined();
-    expect(input().value).toBe("");
-    expect(screen.queryByLabelText("Clear search")).not.toBeInTheDocument();
-  });
 
   it("drops the chip and the query when the person is removed elsewhere", async () => {
     renderWithFaceControl();
@@ -347,12 +619,12 @@ describe("SearchBar person chips stay in step with the filter (feedback #166)", 
     expect(currentFilter().semanticQuery).toBeUndefined();
   });
 
-  it("can search the typed name as text instead of the person", async () => {
+  it("searches the typed name as text when the person chip is removed", async () => {
     renderWithFaceControl();
     submit("rachel");
     await screen.findByText("AI search");
 
-    fireEvent.click(screen.getByLabelText("Search Rachel Johnson Shepherd as text instead"));
+    fireEvent.click(screen.getByLabelText("Remove filter Rachel Johnson Shepherd"));
 
     const filter = currentFilter();
     expect(filter.faceClusterFilter).toBeUndefined();
@@ -361,14 +633,53 @@ describe("SearchBar person chips stay in step with the filter (feedback #166)", 
     expect(screen.queryByText("AI search")).not.toBeInTheDocument();
   });
 
-  it("offers text search only on person chips", async () => {
-    interpretSearchQuery.mockResolvedValue(interpretation);
+  it("turns a misread date back into search text (feedback #184)", async () => {
+    interpretSearchQuery.mockResolvedValue({
+      interpreted: true,
+      query: "christmas lights",
+      filter: {
+        dateRange: { start: Date.UTC(2025, 11, 1), end: Date.UTC(2026, 0, 1) - 1 },
+        semanticQuery: "lights",
+      },
+      chips: [
+        { field: "dateRange", label: "December 2025", sourceText: "christmas" },
+        { field: "semanticQuery", label: "“lights”" },
+      ],
+      ignored: [],
+    } satisfies SearchInterpretation);
     renderWithFaceControl();
-    submit("photos of Sarah at the beach last summer");
+    submit("christmas lights");
     await screen.findByText("AI search");
 
-    expect(screen.getByLabelText("Search Sarah as text instead")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Search Summer 2025 as text instead")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Remove filter December 2025"));
+
+    const filter = currentFilter();
+    expect(filter.dateRange).toBeUndefined();
+    expect(filter.semanticQuery).toBe("lights christmas");
+    expect(input().value).toBe("lights christmas");
+  });
+
+  it("doesn't repeat a word the search already has", async () => {
+    interpretSearchQuery.mockResolvedValue({
+      interpreted: true,
+      query: "christmas lights",
+      filter: {
+        dateRange: { start: Date.UTC(2025, 11, 1), end: Date.UTC(2026, 0, 1) - 1 },
+        semanticQuery: "christmas lights",
+      },
+      chips: [
+        { field: "dateRange", label: "December 2025", sourceText: "christmas" },
+        { field: "semanticQuery", label: "“christmas lights”" },
+      ],
+      ignored: [],
+    } satisfies SearchInterpretation);
+    renderWithFaceControl();
+    submit("christmas lights");
+    await screen.findByText("AI search");
+
+    fireEvent.click(screen.getByLabelText("Remove filter December 2025"));
+
+    expect(currentFilter().semanticQuery).toBe("christmas lights");
   });
 });
 
@@ -440,5 +751,123 @@ describe("SearchBar picks a different person for a typed name (feedback #170)", 
     await screen.findByText("AI search");
 
     expect(screen.queryByLabelText("Pick a different person than Sarah")).not.toBeInTheDocument();
+  });
+});
+
+describe("SearchBar shows when the AI filters stall", () => {
+  beforeEach(() => {
+    interpretSearchQuery.mockReset();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says the model is slow after a moment, and can search as typed without it", async () => {
+    vi.useFakeTimers();
+    let answer!: (value: SearchInterpretation) => void;
+    interpretSearchQuery.mockReturnValue(
+      new Promise<SearchInterpretation>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+
+    // Quick enough answers never show a notice.
+    expect(screen.queryByText(/slow to answer/)).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1_600);
+    });
+    expect(screen.getByText("AI filters are slow to answer…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Search status: AI filters are slow/ })).toHaveAttribute(
+      "data-parse-slow",
+    );
+    expect(currentFilter().semanticQuery).toBeUndefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search as typed" }));
+    expect(currentFilter().semanticQuery).toBe("Sarah 2019 gingerbread");
+    expect(screen.getByText(/AI filters not used \(you skipped a slow answer\)/)).toBeInTheDocument();
+
+    // The late answer is ignored.
+    await act(async () => {
+      answer(interpretation);
+    });
+    expect(currentFilter().faceClusterFilter).toBeUndefined();
+    expect(screen.queryByText("AI search")).not.toBeInTheDocument();
+  });
+
+  it("says the AI filters timed out and the query was searched as typed", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "timeout" });
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+
+    expect(
+      await screen.findByText(/AI filters not used \(no answer in 4\.0 s\)\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Searching “Sarah 2019 gingerbread” as typed/)).toBeInTheDocument();
+    expect(currentFilter().semanticQuery).toBe("Sarah 2019 gingerbread");
+    expect(screen.getByRole("button", { name: /^Search status:/ })).toHaveAttribute(
+      "data-parse-trouble",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/AI filters not used/)).not.toBeInTheDocument();
+    // The icon still carries it.
+    expect(screen.getByRole("button", { name: /^Search status:/ })).toHaveAttribute(
+      "data-parse-trouble",
+    );
+  });
+
+  it("says the model was not on the GPU, so it was not used", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "not-on-gpu" });
+    renderSearchBar();
+    submit("Sarah 2019 gingerbread");
+    expect(
+      await screen.findByText(/AI filters not used \(model not on GPU\)\./),
+    ).toBeInTheDocument();
+    expect(currentFilter().semanticQuery).toBe("Sarah 2019 gingerbread");
+    expect(screen.getByRole("button", { name: /^Search status:/ })).toHaveAttribute(
+      "data-parse-trouble",
+    );
+  });
+
+  it("says the model is still loading", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "loading" });
+    renderSearchBar();
+    submit("sunset");
+    expect(
+      await screen.findByText(/AI filters not used \(model still loading\)/),
+    ).toBeInTheDocument();
+  });
+
+  it("says a search skipped the model because it failed a moment ago", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "skipped" });
+    renderSearchBar();
+    submit("sunset");
+    expect(
+      await screen.findByText(/AI filters not used \(skipped, the model failed a moment ago\)/),
+    ).toBeInTheDocument();
+    expect(currentFilter().semanticQuery).toBe("sunset");
+  });
+
+  it("shows no notice when the query just had no filters in it", async () => {
+    interpretSearchQuery.mockResolvedValue({ interpreted: false, reason: "no-filters" });
+    renderSearchBar();
+    submit("sunset");
+    await waitFor(() => expect(currentFilter().semanticQuery).toBe("sunset"));
+    expect(screen.queryByText(/AI filters not used/)).not.toBeInTheDocument();
+  });
+
+  it("turning AI filters off while waiting searches as typed at once", () => {
+    interpretSearchQuery.mockReturnValue(new Promise(() => {}));
+    renderSearchBar();
+    submit("sunset");
+    expect(currentFilter().semanticQuery).toBeUndefined();
+
+    toggleAi();
+    expect(currentFilter().semanticQuery).toBe("sunset");
+    expect(screen.getByRole("search")).toHaveAttribute("aria-busy", "false");
   });
 });

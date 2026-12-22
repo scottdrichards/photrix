@@ -1,5 +1,5 @@
 import type http from "node:http";
-import path from "node:path";
+import { resolveLibraryPath } from "../common/resolveLibraryPath.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { decodeRequestPath } from "../common/decodeRequestPath.ts";
 import { suggestRotation } from "../imageProcessing/suggestRotation.ts";
@@ -8,11 +8,6 @@ import { writeJson } from "../common/writeJson.ts";
 type Options = {
   database: IndexDatabase;
   storageRoot: string;
-};
-
-const isPathInsideStorage = (storageRoot: string, targetPath: string): boolean => {
-  const relativeToStorage = path.relative(storageRoot, targetPath);
-  return !relativeToStorage.startsWith("..") && !path.isAbsolute(relativeToStorage);
 };
 
 /**
@@ -33,19 +28,18 @@ export const suggestRotationRequestHandler = async (
     writeJson(res, 400, { error: "Missing path parameter" });
     return;
   }
-  const subPath = decodeRequestPath(rawPath);
-  const normalizedPath = path.join(storageRoot, subPath);
-  if (!isPathInsideStorage(storageRoot, normalizedPath)) {
+  const resolved = await resolveLibraryPath(storageRoot, decodeRequestPath(rawPath));
+  if (!resolved) {
     writeJson(res, 403, { error: "Access denied" });
     return;
   }
 
-  const fileRecord = await database.getFileRecord(subPath);
+  const fileRecord = await database.files.getFileRecord(resolved.relativePath);
   if (fileRecord?.mimeType && !fileRecord.mimeType.startsWith("image/")) {
     writeJson(res, 200, { angle: null });
     return;
   }
 
-  const suggestion = await suggestRotation(normalizedPath);
+  const suggestion = await suggestRotation(resolved.absolutePath);
   writeJson(res, 200, suggestion);
 };

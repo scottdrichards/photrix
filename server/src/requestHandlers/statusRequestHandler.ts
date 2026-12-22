@@ -1,10 +1,7 @@
 import http from "node:http";
-import type {
-  AnalysisCoverage,
-  BackgroundTaskStatus,
-} from "../../../shared/filter-contract/src/index.ts";
+import type { AnalysisCoverage, BackgroundTaskStatus } from "@photrix/api-contract";
 import type { TaskOrchestrator } from "../taskOrchestrator/taskOrchestrator.ts";
-import { getSystemMetrics } from "../observability/systemMetrics.ts";
+import { getSystemMetrics } from "../systemStatus/systemMetrics.ts";
 import { isGpuReclaimed } from "../taskOrchestrator/computeWorkers.ts";
 import { getLogger } from "../observability/logger.ts";
 

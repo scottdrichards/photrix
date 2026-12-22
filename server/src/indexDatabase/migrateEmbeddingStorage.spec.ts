@@ -1,14 +1,17 @@
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AsyncSqlite } from "../common/asyncSqlite.ts";
 import { decodeEmbedding } from "./embeddingCodec.ts";
-import { UNCLUSTERABLE_CLUSTER_ID } from "./faceClusterEngine.ts";
+import { UNCLUSTERABLE_CLUSTER_ID } from "../people/store/faceClusterEngine.ts";
 import {
   EMBEDDING_STORAGE_VERSION,
   migrateEmbeddingStorage,
 } from "./migrateEmbeddingStorage.ts";
+import { DATABASE_TEST_TIMEOUT_MS } from "./withTempDb.fixture.ts";
+
+jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
 const DIM = 128;
 const dirs: string[] = [];

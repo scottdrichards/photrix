@@ -11,7 +11,7 @@ const HLS_JS = resolve(CLIENT, "node_modules", "hls.js", "dist", "hls.min.js");
 const APP_HLS_CONFIG = resolve(CLIENT, "src", "components", "viewer", "encoderAwareHls.ts");
 const APP_ABR_GUARD = resolve(CLIENT, "src", "components", "viewer", "hlsAbrGuard.ts");
 const APP_BOTTLENECK = resolve(CLIENT, "src", "components", "viewer", "playbackBottleneck.ts");
-const SEGMENT_HEADERS = resolve(CLIENT, "..", "shared", "hls-segment-headers", "src", "index.ts");
+const SEGMENT_HEADERS = resolve(CLIENT, "..", "shared", "api-contract", "src", "hlsSegmentHeaders.ts");
 
 /**
  * A client module as a page script: types stripped, imports dropped (hls.js is

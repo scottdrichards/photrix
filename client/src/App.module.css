@@ -143,14 +143,9 @@
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-/* On phones the centered view toggle and this right-anchored sort bar are
-   together wider than the viewport, so they overlapped and the People tab was
-   hidden behind the sort segments. Stack the sort bar above the toggle. */
-@media (max-width: 720px) {
-  .sortDock {
-    bottom: calc(var(--space-m) + 56px);
-  }
-}
+/* On phones the sort control moves into the Filters sheet (see
+   SortDockPortal), so this dock is empty there and only the view switch
+   floats. */
 
 .sortDockHidden {
   opacity: 0;
@@ -168,7 +163,17 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: var(--space-xs);
+  /* Same gap and 36px control size as the filter icon row below
+     (Filter.module.css), so the two rows read as one grid. */
+  gap: var(--space-s);
+}
+
+.headerActions > :global(.btn) {
+  box-sizing: border-box;
+  min-width: 36px;
+  height: 36px;
+  padding-block: 0;
+  justify-content: center;
 }
 
 .searchRow {
@@ -177,6 +182,7 @@
   align-items: center;
   gap: var(--space-m);
   min-width: 0;
+  /* Filter icons right-align under the utility buttons (see .iconBar). */
 }
 
 /* Transparent wrapper so the Filter icon bar is a direct flex child of
@@ -189,6 +195,11 @@
 @media (max-width: 1100px) {
   .btnLabel {
     display: none;
+  }
+
+  .headerActions > :global(.btn) {
+    width: 36px;
+    padding: 0;
   }
 }
 
@@ -210,14 +221,10 @@
   }
 
   .headerActions {
-    gap: 0;
+    gap: var(--space-xs);
   }
 
-  .headerActions > :global(.btn) {
-    padding: 7px;
-  }
-
-  .headerActions .themeToggle {
+  .headerActions .headerThemeToggle {
     zoom: 0.75;
     margin-inline-end: var(--space-xs);
   }
@@ -228,224 +235,43 @@
   }
 }
 
+/* Feedback #197: on a wide window the search field and filter icons fit on
+   the wordmark's line, so they stop taking a row of their own. The tagline
+   truncates, the search row takes the slack. Below this width the two-row
+   layout above is what fits without the icons wrapping. */
+@media (min-width: 1480px) {
+  .header {
+    grid-template-columns: minmax(150px, 18%) minmax(0, 1fr) auto;
+    grid-template-areas: "title search actions";
+  }
+
+  .header .title {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+}
+
 /* Smallest phones: the wordmark and five controls only just share a line. */
 @media (max-width: 360px) {
   .header .title h2 {
     font-size: 1.25rem;
   }
 
+  .headerActions {
+    gap: 2px;
+  }
+
   .headerActions > :global(.btn) {
-    padding: 5px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
   }
 }
 
 .headerAuthMenu {
   margin-inline-start: auto;
   position: relative;
-}
-
-.themeToggle {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 38px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-.themeToggle:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
-}
-
-.themeToggleTrack {
-  position: relative;
-  width: 64px;
-  height: 38px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--stroke2) 80%, transparent);
-  background: linear-gradient(180deg, #8ed0ff 0%, #d9f3ff 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 10px 24px rgba(15, 23, 42, 0.18);
-  overflow: hidden;
-  transition:
-    background 180ms ease,
-    border-color 180ms ease,
-    transform 180ms ease;
-}
-
-.themeToggle:hover .themeToggleTrack {
-  transform: translateY(-1px);
-}
-
-.themeToggle[data-theme="dark"] .themeToggleTrack {
-  background: linear-gradient(180deg, #0f1728 0%, #27324d 100%);
-}
-
-.themeToggleGlow {
-  position: absolute;
-  inset: -6px auto auto -6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(255, 222, 122, 0.55);
-  filter: blur(8px);
-  transition:
-    opacity 180ms ease,
-    transform 180ms ease;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleGlow {
-  opacity: 0.45;
-  transform: translate(26px, 2px);
-}
-
-.themeToggleStars {
-  position: absolute;
-  inset: 0;
-  opacity: 0.18;
-  transition: opacity 180ms ease;
-}
-
-.themeToggleStars::before,
-.themeToggleStars::after {
-  content: "";
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    10px 7px 0 rgba(255, 255, 255, 0.8),
-    18px 15px 0 rgba(255, 255, 255, 0.65),
-    30px 4px 0 rgba(255, 255, 255, 0.82),
-    34px 19px 0 rgba(255, 255, 255, 0.72);
-}
-
-.themeToggleStars::before {
-  top: 8px;
-  right: 20px;
-}
-
-.themeToggleStars::after {
-  top: 17px;
-  right: 8px;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleStars {
-  opacity: 0.88;
-}
-
-.themeToggleSun,
-.themeToggleMoon,
-.themeToggleThumb,
-.themeToggleModeDot {
-  position: absolute;
-}
-
-.themeToggleSun {
-  left: 10px;
-  top: 9px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #ffd35f;
-  box-shadow:
-    0 0 0 4px rgba(255, 211, 95, 0.28),
-    0 0 14px rgba(255, 211, 95, 0.5);
-  transition: opacity 180ms ease;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleSun {
-  opacity: 0.15;
-}
-
-.themeToggleMoon {
-  top: 9px;
-  right: 12px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #f4f7ff;
-  opacity: 0.45;
-  transition: opacity 180ms ease;
-}
-
-.themeToggleMoon::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  transform: translateX(5px);
-  background: #2c3650;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleMoon {
-  opacity: 1;
-}
-
-.themeToggleThumb {
-  top: 4px;
-  left: 4px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #fff6d6 0%, #ffd86d 100%);
-  box-shadow:
-    inset 0 -2px 4px rgba(0, 0, 0, 0.12),
-    0 4px 10px rgba(0, 0, 0, 0.18);
-  transition:
-    transform 180ms ease,
-    background 180ms ease;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleThumb {
-  transform: translateX(26px);
-  background: linear-gradient(180deg, #edf2ff 0%, #c5d0eb 100%);
-}
-
-.themeToggleThumb::before,
-.themeToggleThumb::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(151, 166, 198, 0.42);
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-.themeToggleThumb::before {
-  top: 8px;
-  left: 8px;
-  width: 6px;
-  height: 6px;
-}
-
-.themeToggleThumb::after {
-  top: 14px;
-  left: 15px;
-  width: 4px;
-  height: 4px;
-}
-
-.themeToggle[data-theme="dark"] .themeToggleThumb::before,
-.themeToggle[data-theme="dark"] .themeToggleThumb::after {
-  opacity: 1;
-}
-
-.themeToggleModeDot {
-  right: 5px;
-  bottom: 5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  background: #57d38c;
 }
 
 .themeToggleFloating {
@@ -459,4 +285,30 @@
   background: var(--surface-glass);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-sm);
+}
+
+/* Window Controls Overlay: the installed desktop window has no title bar of its
+   own, so this header is it. Clear the window buttons (the env() insets are the
+   free strip; the rest is the buttons, on whichever side the OS puts them),
+   match the title bar's height, and let the empty parts drag the window. */
+:global(:root[data-wco]) .header {
+  padding-block-start: 0;
+  padding-inline-start: max(var(--space-m), env(titlebar-area-x, 0px));
+  padding-inline-end: max(
+    var(--space-m),
+    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
+  );
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+:global(:root[data-wco]) .header .title,
+:global(:root[data-wco]) .header .headerActions {
+  min-height: env(titlebar-area-height, 0px);
+  align-items: center;
+}
+
+:global(:root[data-wco]) .header :is(a, button, input, select, textarea, form, [role="switch"], [role="dialog"], :global(.popover-surface)) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }

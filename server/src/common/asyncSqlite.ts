@@ -2,6 +2,7 @@
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRequestAbortSignal } from "./requestAbort.ts";
+import { config } from "../config/config.ts";
 
 // Under tsx (dev) this module is loaded as .ts, and the worker needs the .mjs
 // shim that registers the tsx ESM loader before importing the TypeScript worker.
@@ -21,6 +22,11 @@ type CustomFunctionType =
 
 type AsyncSqliteOptions = {
   pragmas?: string[];
+  /**
+   * Pragmas for the read-only connections. They never see `pragmas`: most of
+   * those (journal mode, checkpointing) only mean something on the writer.
+   */
+  readPragmas?: string[];
   /** Number of read workers (default: PHOTRIX_DB_READ_WORKERS env or 2). */
   readPoolSize?: number;
   customFunctions?: Array<{
@@ -101,7 +107,27 @@ export class AsyncSqlite {
   // said ok. Now the first death fails everything from then on, loudly.
   private closing = false;
   private failure: Error | null = null;
+  private writeEpoch = 0;
   private failureListeners: Array<(error: Error) => void> = [];
+
+  /**
+   * Changes whenever a write starts and again when it settles. A read whose
+   * result is kept for later is still current while this equals the value taken
+   * before the read began: no write was in flight then, and none has started
+   * since.
+   */
+  get writeGeneration(): number {
+    return this.writeEpoch;
+  }
+
+  private async write<T>(op: string, payload: Record<string, unknown>): Promise<T> {
+    this.writeEpoch++;
+    try {
+      return await this.send<T>(this.writeWorker, op, payload);
+    } finally {
+      this.writeEpoch++;
+    }
+  }
 
   /** The error that killed a worker, or null while every worker is alive. */
   get failed(): Error | null {
@@ -181,7 +207,7 @@ export class AsyncSqlite {
     // flowing past a slow one. Kept small: each worker is a thread plus its own
     // SQLite connection and page cache.
     const readPoolSize =
-      options.readPoolSize ?? (Number(process.env.PHOTRIX_DB_READ_WORKERS) || 2);
+      options.readPoolSize ?? config().db.readWorkers;
     const spawned: Worker[] = [];
     try {
       spawned.push(await spawnWorker(dbPath, { ...options, readonly: false }));
@@ -189,6 +215,7 @@ export class AsyncSqlite {
         spawned.push(
           await spawnWorker(dbPath, {
             readonly: true,
+            pragmas: options.readPragmas,
             customFunctions: options.customFunctions,
           }),
         );
@@ -322,17 +349,30 @@ export class AsyncSqlite {
   }
 
   async run(sql: string, ...params: unknown[]): Promise<RunResult> {
+    return this.write<RunResult>("run", { sql, params });
+  }
+
+  /**
+   * A write that leaves `writeGeneration` alone, so results cached against it
+   * survive. Only for bookkeeping in a table that no cached read looks at: a
+   * session's last-seen time, say. That one is written on the first request
+   * after a minute away, which is the page load, and as an ordinary write it
+   * dropped every cached total at the moment they were wanted.
+   *
+   * Anything a query could return must go through `run`.
+   */
+  async runBookkeeping(sql: string, ...params: unknown[]): Promise<RunResult> {
     return this.send<RunResult>(this.writeWorker, "run", { sql, params });
   }
 
   async exec(sql: string): Promise<void> {
-    await this.send<void>(this.writeWorker, "exec", { sql });
+    await this.write<void>("exec", { sql });
   }
 
   async transaction(
     statements: Array<{ sql: string; params: unknown[] }>,
   ): Promise<void> {
-    await this.send<void>(this.writeWorker, "transaction", { statements });
+    await this.write<void>("transaction", { statements });
   }
 
   async close(): Promise<void> {

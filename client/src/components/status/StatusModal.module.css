@@ -224,6 +224,7 @@
 
 .tabButtons {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
 }
 
@@ -277,4 +278,44 @@
 .feedbackText {
   flex: 1;
   line-height: 1.4;
+}
+
+/* Unreadable files */
+.unreadableActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
+
+.unreadableFolder summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-s);
+}
+
+.unreadableList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.unreadableRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-m);
+  border-top: 1px solid var(--stroke1);
+  padding-block: var(--space-s);
+}
+
+.unreadableRow button {
+  flex: 0 0 auto;
+}
+
+.unreadableText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

@@ -3,7 +3,7 @@ import type http from "node:http";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import { foldersRequestHandler } from "./foldersRequestHandler.ts";
-import { extractShareFolderRoots } from "../auth/shareFolderScope.ts";
+import { extractShareFolderRoots } from "../shareScope/shareFolderScope.ts";
 
 /**
  * Feedback #32: a share link should be able to browse into subfolders of what was
@@ -38,7 +38,9 @@ const callFolders = async (
   options: { shareFilter?: unknown; query?: string } = {},
 ) => {
   const getFolders =
-    jest.fn<(p: string, f: FilterElement) => Promise<Array<{ name: string; count: number }>>>();
+    jest.fn<
+      (p: string, f: FilterElement) => Promise<Array<{ name: string; count: number }>>
+    >();
   getFolders.mockResolvedValue([{ name: "11", count: 4 }]);
   const { res, status, getBody } = createMockResponse();
 
@@ -49,7 +51,7 @@ const callFolders = async (
     } as http.IncomingMessage & Required<Pick<http.IncomingMessage, "url">>,
     res,
     {
-      database: { getFolders } as unknown as IndexDatabase,
+      database: { stats: { getFolders } } as unknown as IndexDatabase,
       ...("shareFilter" in options
         ? { shareFilter: options.shareFilter, shareFolderRoots }
         : {}),

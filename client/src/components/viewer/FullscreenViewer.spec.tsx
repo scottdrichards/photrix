@@ -5,6 +5,7 @@ import { FullscreenViewer } from "./FullscreenViewer";
 import { FilterProvider, useFilter } from "../filter/FilterContext";
 import css from "./FullscreenViewer.module.css";
 import swipeCss from "./SwipePhotoViewer.module.css";
+import { COMPACT_VIEWER_QUERY } from "./useCompactViewer";
 
 const probeVideoPlaybackProfileMock = vi.fn().mockResolvedValue({
   bandwidthMbps: 20,
@@ -218,7 +219,7 @@ describe("FullscreenViewer", () => {
     expect(setSelected).toHaveBeenCalledWith(null);
   });
 
-  it("fades the thumbnail placeholder out after the full image loads", () => {
+  it("keeps the low-res placeholder opaque until the full image has faded in (feedback #186)", async () => {
     useSelectionContextMock.mockReturnValue({
       selected: createPhoto(),
       selectionMode: false,
@@ -238,8 +239,10 @@ describe("FullscreenViewer", () => {
 
     fireEvent.load(image);
 
-    expect(placeholder).toHaveStyle({ opacity: "0" });
-    expect(image).toHaveStyle({ opacity: "1" });
+    // No cross-fade: the placeholder stays solid while the image fades in.
+    await waitFor(() => expect(image).toHaveStyle({ opacity: "1" }));
+    expect(placeholder).toHaveStyle({ opacity: "1" });
+    await waitFor(() => expect(placeholder).toHaveStyle({ opacity: "0" }));
   });
 
   it("opens share and download quality options from preview actions", () => {
@@ -711,6 +714,31 @@ describe("FullscreenViewer", () => {
     expect(setSelected).toHaveBeenCalledWith(null);
   });
 
+  it("starts each photo with a fresh star rating, no preview carried over", () => {
+    const items = [
+      createPhoto({ path: "a/0.jpg", name: "0.jpg" }),
+      createPhoto({ path: "a/1.jpg", name: "1.jpg" }),
+    ];
+    const selection = (selected: PhotoItem) => ({
+      items,
+      selected,
+      selectionMode: false,
+      setSelected: vi.fn(),
+      selectNext: vi.fn(),
+      selectPrevious: vi.fn(),
+    });
+    useSelectionContextMock.mockReturnValue(selection(items[0]));
+    const { rerender } = render(<FullscreenViewer />);
+
+    const star3 = () => screen.getByRole("button", { name: "3 stars" });
+    fireEvent.pointerEnter(star3(), { pointerType: "mouse" });
+    expect(star3()).toHaveAttribute("data-preview");
+
+    useSelectionContextMock.mockReturnValue(selection(items[1]));
+    rerender(<FullscreenViewer />);
+    expect(star3()).not.toHaveAttribute("data-preview");
+  });
+
   it("handles swipe gestures for next and previous", () => {
     const selectNext = vi.fn();
     const selectPrevious = vi.fn();
@@ -838,6 +866,26 @@ describe("FullscreenViewer", () => {
     fireEvent.click(innerContainer!);
 
     expect(setSelected).toHaveBeenCalledWith(null);
+  });
+
+  it("replaces the video when moving to the next one (feedback #185)", () => {
+    const selection = (path: string) => ({
+      selected: createPhoto({ path, name: path, mediaType: "video" }),
+      selectionMode: false,
+      setSelected: vi.fn(),
+      selectNext: vi.fn(),
+      selectPrevious: vi.fn(),
+    });
+    useSelectionContextMock.mockReturnValue(selection("a/one.mp4"));
+    const { rerender } = render(<FullscreenViewer />);
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+
+    useSelectionContextMock.mockReturnValue(selection("a/two.mp4"));
+    rerender(<FullscreenViewer />);
+    useSelectionContextMock.mockReturnValue(selection("a/three.mp4"));
+    rerender(<FullscreenViewer />);
+
+    expect(document.querySelectorAll("video")).toHaveLength(1);
   });
 
   it("renders video element for selected video media", () => {
@@ -1360,9 +1408,10 @@ describe("FullscreenViewer", () => {
     ]);
     expect(firstHls.currentLevel).toBe(-1);
 
-    fireEvent.change(await screen.findByLabelText("Video quality"), {
-      target: { value: "1" },
-    });
+    // Quality is chosen in the player's own settings menu.
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Quality/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "720p" }));
     // nextLevel switches at the next fragment; currentLevel would flush the buffer.
     expect(firstHls.nextLevel).toBe(1);
     expect(firstHls.currentLevel).toBe(-1);
@@ -1375,7 +1424,12 @@ describe("FullscreenViewer", () => {
     render(<FullscreenViewer />);
     const secondHls = await parseManifest([{ height: 480 }, { height: 540 }]);
     expect(secondHls.currentLevel).toBe(1);
-    expect(await screen.findByLabelText("Video quality")).toHaveValue("1");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Quality/ }));
+    expect(screen.getByRole("menuitemradio", { name: "540p" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 
   it("marks playback unavailable — never raw — after repeated HLS network failures", async () => {
@@ -1618,6 +1672,70 @@ describe("FullscreenViewer", () => {
 
       expect(screen.getByRole("img", { name: "1.jpg" })).toBeInTheDocument();
       expect(container.querySelector("video[src='http://localhost/a/1.MOV']")).toBeNull();
+    });
+  });
+
+  describe("on a phone-sized screen", () => {
+    const originalMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = vi.fn((query: string) => ({
+        matches: query === COMPACT_VIEWER_QUERY,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    it("trades the toolbar for a top bar with an overflow menu", () => {
+      useSelectionContextMock.mockReturnValue({
+        selected: createPhoto(),
+        selectionMode: false,
+        setSelected: vi.fn(),
+        selectNext: vi.fn(),
+        selectPrevious: vi.fn(),
+      });
+      render(<FullscreenViewer />);
+
+      expect(screen.getByRole("button", { name: "More options" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Share item" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Download item" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "More options" }));
+      expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
+    });
+
+    it("hides and shows the controls on a single tap of the photo, and still zooms on a double tap", async () => {
+      useSelectionContextMock.mockReturnValue({
+        selected: createPhoto(),
+        selectionMode: false,
+        setSelected: vi.fn(),
+        selectNext: vi.fn(),
+        selectPrevious: vi.fn(),
+      });
+      const { container } = render(<FullscreenViewer />);
+      const layout = container.querySelector(`.${css.viewerLayout}`) as HTMLElement;
+      const image = screen.getByRole("img", { name: "1.jpg" });
+      const tap = () => {
+        fireEvent.pointerDown(image, { pointerId: 1, pointerType: "touch" });
+        fireEvent.pointerUp(image, { pointerId: 1, pointerType: "touch" });
+      };
+
+      tap();
+      await waitFor(() => expect(layout).toHaveAttribute("data-chrome-hidden"));
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      tap();
+      await waitFor(() => expect(layout).not.toHaveAttribute("data-chrome-hidden"));
+
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const box = container.querySelector(`.${swipeCss.box}`) as HTMLElement;
+      tap();
+      tap();
+      expect(box.style.transform).toContain("scale(2.5)");
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(layout).not.toHaveAttribute("data-chrome-hidden");
     });
   });
 });

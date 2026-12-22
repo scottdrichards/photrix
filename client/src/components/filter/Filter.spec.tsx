@@ -184,6 +184,26 @@ describe("Filter", () => {
     );
   });
 
+  it("clears the folder filter from the panel header (feedback #180)", async () => {
+    render(
+      <FilterProvider>
+        <FilterStateInitializer nextFilter={{ path: "2022/04/", includeSubfolders: false }} />
+        <Filter />
+        <FilterStateProbe />
+      </FilterProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Folders filter" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+
+    await waitFor(() => {
+      const state = JSON.parse(screen.getByTestId("filter-state").textContent ?? "{}");
+      expect(state.path ?? "").toBe("");
+      expect(state.includeSubfolders).toBe(true);
+    });
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+
   it("shows top people suggestions with counts before typing", async () => {
     fetchSuggestionsWithCountsMock.mockResolvedValue([
       { value: "Sam", count: 14 },
@@ -247,34 +267,62 @@ describe("Filter", () => {
     );
   });
 
-  it("cycles the photo and video filter directly from the toolbar button", async () => {
+  it("narrows the option lists by the face filter too (feedback #200)", async () => {
+    fetchSuggestionsWithCountsMock.mockResolvedValue([{ value: "Canon EOS R6", count: 3 }]);
+    render(
+      <FilterProvider>
+        <Filter />
+        <FilterStateInitializer
+          nextFilter={{
+            faceClusterFilter: ["person-3"],
+            faceAttributeFilter: { attributes: ["eyesOpen"] },
+          } as Partial<FilterState>}
+        />
+      </FilterProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Camera and lens filter" }));
+
+    await waitFor(() => {
+      expect(fetchSuggestionsWithCountsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: "cameraModel",
+          faceClusterFilter: ["person-3"],
+          faceAttributeFilter: { attributes: ["eyesOpen"] },
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(fetchFoldersMock).toHaveBeenCalledWith(
+        expect.objectContaining({ faceAttributeFilter: { attributes: ["eyesOpen"] } }),
+      );
+    });
+  });
+
+  it("picks photos and videos from a checkbox panel (feedback #181)", async () => {
     renderFilter();
 
-    const mediaTypeButton = screen.getByRole("button", { name: "Media type filter" });
+    fireEvent.click(screen.getByRole("button", { name: "Media type filter" }));
+    const photos = await screen.findByRole("checkbox", { name: "Photos" });
+    const videos = screen.getByRole("checkbox", { name: "Videos" });
+    expect(photos).toBeChecked();
+    expect(videos).toBeChecked();
 
-    fireEvent.click(mediaTypeButton);
+    const mediaType = () =>
+      JSON.parse(screen.getByTestId("filter-state").textContent ?? "{}").mediaTypeFilter;
 
-    await waitFor(() => {
-      expect(screen.getByTestId("filter-state").textContent).toContain(
-        '"mediaTypeFilter":"photo"',
-      );
-    });
+    // Untick photos: straight to videos only, no photos-only detour.
+    fireEvent.click(photos);
+    await waitFor(() => expect(mediaType()).toBe("video"));
 
-    fireEvent.click(mediaTypeButton);
+    // Unticking the last remaining kind falls back to everything.
+    fireEvent.click(videos);
+    await waitFor(() => expect(mediaType()).toBe("all"));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("filter-state").textContent).toContain(
-        '"mediaTypeFilter":"video"',
-      );
-    });
-
-    fireEvent.click(mediaTypeButton);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("filter-state").textContent).toContain(
-        '"mediaTypeFilter":"all"',
-      );
-    });
+    fireEvent.click(photos);
+    await waitFor(() => expect(mediaType()).toBe("video"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(mediaType()).toBe("all"));
   });
 
   it("selects a clustered face from the People face panel", async () => {
@@ -472,7 +520,7 @@ describe("Filter", () => {
 
     const mediaTypeButton = screen.getByRole("button", { name: "Media type filter" });
     fireEvent.click(mediaTypeButton);
-    fireEvent.click(mediaTypeButton);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Photos" }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Media type filter" })).toHaveAttribute(
@@ -543,5 +591,29 @@ describe("Filter", () => {
 
     fireEvent.mouseDown(document.body);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows how many filters are on in a bubble on the Filters toggle (feedback #190)", async () => {
+    const view = render(
+      <FilterProvider>
+        <Filter />
+        <FilterStateInitializer
+          nextFilter={{
+            ratingFilter: { rating: 4, atLeast: true },
+            dateRange: { start: 1, end: 2 },
+            // Two fields of one filter count once, like its one icon.
+            cameraModelFilter: ["R6"],
+            lensFilter: ["RF 50mm"],
+          }}
+        />
+      </FilterProvider>,
+    );
+
+    const toggle = await screen.findByRole("button", { name: "Filters, 3 active" });
+    expect(toggle).toHaveTextContent("3");
+
+    view.unmount();
+    renderFilter();
+    expect(screen.getByRole("button", { name: "Filters" })).toHaveTextContent("");
   });
 });

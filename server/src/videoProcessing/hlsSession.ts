@@ -5,43 +5,51 @@ import { pathToken } from "../observability/privacy.ts";
 import { recordServerDiagnosticEvent } from "../observability/diagnosticsStore.ts";
 import { HLS_SEGMENT_SECONDS } from "./buildHlsPlaylist.ts";
 import { closeHlsWatcher } from "./hlsSegmentWatcher.ts";
+import { config } from "../config/config.ts";
 
 const log = getLogger("HlsSession");
 
 // HLS output is ephemeral: once a player stops requesting anything from this tree
 // for this long, every encode is killed and the directory is deleted so nothing
-// accumulates. Replays after this idle window re-encode from scratch.
-const IDLE_MS = Number(process.env.PHOTRIX_HLS_IDLE_MS) || 90_000;
+// accumulates. Replays after this idle window re-encode from scratch
+// (PHOTRIX_HLS_IDLE_MS).
 
 // Per-encode idle window. An encode is killed once no request has touched the
 // part of the video it is producing for this long — which happens as soon as
 // ABR switches to a different quality or the player seeks elsewhere. Requests
 // still waiting on it count as touching it (see keepVariantAlive).
-const VARIANT_IDLE_MS = Number(process.env.PHOTRIX_HLS_VARIANT_IDLE_MS) || 8_000;
+// PHOTRIX_HLS_VARIANT_IDLE_MS.
 
 // How far past an encode's head a request may be before waiting for it costs more
 // than starting a new encode at the request (feedback #167). The encode runs
 // ~2-3x realtime and a new one costs a spawn plus a seek, so ~10 one-second
 // segments is a few seconds either way. Normal playback asks for the segment
 // right after the head; only a seek, or an ABR switch onto a variant whose
-// encode is elsewhere, lands further out.
-export const SEEK_RESTART_GAP_SEGMENTS =
-  Number(process.env.PHOTRIX_HLS_SEEK_RESTART_GAP) || 10;
+// encode is elsewhere, lands further out. PHOTRIX_HLS_SEEK_RESTART_GAP.
 
 // How many encodes one variant of one video may run at once: one per place it
 // is being watched from (two viewers far apart, or one viewer's seek while the
 // encode it left behind idles out). Past this, the least recently used goes.
-const MAX_RUNS_PER_VARIANT = Number(process.env.PHOTRIX_HLS_MAX_RUNS_PER_VARIANT) || 3;
+// PHOTRIX_HLS_MAX_RUNS_PER_VARIANT.
+
+// How many encodes may run at once across every video and viewer
+// (PHOTRIX_HLS_MAX_ENCODES). One encode on a laptop iGPU runs ~2-2.5x realtime
+// at 1080p; each one added slows all of them, and past a few every viewer's
+// encode falls below realtime and everyone stalls together. A frozen (paced)
+// encode costs no CPU or GPU time, so only running ones count. A new encode
+// past the cap first takes the slot of one that nobody is waiting on and that
+// has gone untouched for a while (a viewer who seeked or switched quality away);
+// otherwise it waits, and the request asking for it re-checks every few
+// seconds (see serveSegment) until a slot frees.
 
 // Pacing. An encode runs well above realtime, so left alone it races to the end
 // of the file whether or not anyone will watch that far — and on a shared iGPU
 // that throughput is exactly what a second viewer, or this viewer's next seek,
 // needs. Once an encode is this many segments past the furthest one requested
 // from it, it is frozen (SIGSTOP) until the player catches up to within
-// PACE_RESUME_SEGMENTS. hls.js buffers ~30 s ahead, so the encode stays a full
+// ten segments less. hls.js buffers ~30 s ahead, so the encode stays a full
 // buffer ahead of what is asked for and the player never waits on a frozen one.
-const PACE_AHEAD_SEGMENTS = Number(process.env.PHOTRIX_HLS_PACE_AHEAD_SEGMENTS) || 30;
-const PACE_RESUME_SEGMENTS = Math.max(1, PACE_AHEAD_SEGMENTS - 10);
+// PHOTRIX_HLS_PACE_AHEAD_SEGMENTS.
 const PACE_CHECK_MS = 500;
 
 /** One ffmpeg encode of one variant, writing segments forward from `startSegment`. */
@@ -139,14 +147,20 @@ const stopPacing = (run: EncodeRun): void => {
  * unfrozen wall time, in multiples of realtime (feedback #178). Below 1x a
  * viewer at that quality catches up with the encoder and waits on it.
  */
-const reportRunSpeed = (run: EncodeRun, hlsDir: string, height: number, reason: string): void => {
+const reportRunSpeed = (
+  run: EncodeRun,
+  hlsDir: string,
+  height: number,
+  reason: string,
+): void => {
   if (run.spawnedAt === undefined) return;
   thawAccounting(run);
   const segments = run.head - run.startSegment + 1;
   const activeMs = Date.now() - run.spawnedAt - run.frozenMs;
   run.spawnedAt = undefined;
   if (segments <= 0 || activeMs <= 0) return;
-  const speed = Math.round(((segments * HLS_SEGMENT_SECONDS * 1000) / activeMs) * 100) / 100;
+  const speed =
+    Math.round(((segments * HLS_SEGMENT_SECONDS * 1000) / activeMs) * 100) / 100;
   log.info(
     { hlsDir: pathToken(hlsDir), height, segments, activeMs, speed, reason },
     "HLS encode run ended",
@@ -178,10 +192,11 @@ const pace = (variant: VariantState, run: EncodeRun): void => {
   if (!child || run.dead) return;
   advanceHead(variant, run);
   const lead = run.head - run.maxRequested;
-  if (!run.frozen && lead >= PACE_AHEAD_SEGMENTS) {
+  const { paceAheadSegments } = config().hls;
+  if (!run.frozen && lead >= paceAheadSegments) {
     run.frozen = child.kill("SIGSTOP");
     if (run.frozen) run.frozenAt = Date.now();
-  } else if (run.frozen && lead < PACE_RESUME_SEGMENTS) {
+  } else if (run.frozen && lead < Math.max(1, paceAheadSegments - 10)) {
     child.kill("SIGCONT");
     run.frozen = false;
     thawAccounting(run);
@@ -228,7 +243,7 @@ const reap = async (hlsDir: string): Promise<void> => {
 };
 
 const armTreeTimer = (hlsDir: string): ReturnType<typeof setTimeout> => {
-  const timer = setTimeout(() => void reap(hlsDir), IDLE_MS);
+  const timer = setTimeout(() => void reap(hlsDir), config().hls.idleMs);
   timer.unref?.();
   return timer;
 };
@@ -246,7 +261,11 @@ const ensureSession = (hlsDir: string): Session => {
   return session;
 };
 
-const ensureVariant = (session: Session, hlsDir: string, height: number): VariantState => {
+const ensureVariant = (
+  session: Session,
+  hlsDir: string,
+  height: number,
+): VariantState => {
   let variant = session.variants.get(height);
   if (!variant) {
     variant = { hlsDir, height, runs: [], isProduced: () => false };
@@ -271,7 +290,12 @@ export const touchHlsSession = (hlsDir: string): void => {
   ensureSession(hlsDir);
 };
 
-const armRunIdle = (hlsDir: string, height: number, variant: VariantState, run: EncodeRun) => {
+const armRunIdle = (
+  hlsDir: string,
+  height: number,
+  variant: VariantState,
+  run: EncodeRun,
+) => {
   clearTimeout(run.idleTimer);
   run.idleTimer = setTimeout(() => {
     if (run.dead) return;
@@ -289,7 +313,7 @@ const armRunIdle = (hlsDir: string, height: number, variant: VariantState, run: 
       { hlsDir: pathToken(hlsDir), height, startSegment: run.startSegment },
       "Reaped idle HLS encode",
     );
-  }, VARIANT_IDLE_MS);
+  }, config().hls.variantIdleMs);
   run.idleTimer.unref?.();
 };
 
@@ -334,13 +358,17 @@ const coveringRun = (
  * specific variant: a playlist request (no index) keeps all of its encodes
  * alive; a segment request keeps alive, and paces, the encode producing it.
  */
-export const touchVariant = (hlsDir: string, height: number, segmentIndex?: number): void => {
+export const touchVariant = (
+  hlsDir: string,
+  height: number,
+  segmentIndex?: number,
+): void => {
   const variant = ensureVariant(ensureSession(hlsDir), hlsDir, height);
   if (segmentIndex === undefined) {
     for (const run of variant.runs) touchRun(hlsDir, height, variant, run);
     return;
   }
-  const run = coveringRun(variant, segmentIndex, SEEK_RESTART_GAP_SEGMENTS);
+  const run = coveringRun(variant, segmentIndex, config().hls.seekRestartGapSegments);
   if (run) touchRun(hlsDir, height, variant, run, segmentIndex);
 };
 
@@ -358,7 +386,7 @@ export const keepVariantAlive = (
   const run =
     segmentIndex === undefined
       ? variant.runs.at(-1)
-      : coveringRun(variant, segmentIndex, SEEK_RESTART_GAP_SEGMENTS);
+      : coveringRun(variant, segmentIndex, config().hls.seekRestartGapSegments);
   if (!run) return () => {};
   touchRun(hlsDir, height, variant, run, segmentIndex);
   run.waiters += 1;
@@ -372,6 +400,47 @@ export const keepVariantAlive = (
   };
 };
 
+const liveRuns = (): { variant: VariantState; run: EncodeRun }[] =>
+  [...sessions.values()].flatMap((session) =>
+    [...session.variants.values()].flatMap((variant) =>
+      variant.runs.filter((run) => !run.dead).map((run) => ({ variant, run })),
+    ),
+  );
+
+/**
+ * Makes room for one more encode under PHOTRIX_HLS_MAX_ENCODES, taking the
+ * slot of an abandoned one if it has to. `leaving` are encodes the caller is
+ * about to stop anyway; they don't count. False when every slot is in use by
+ * an encode someone still needs.
+ *
+ * Abandoned means no request is waiting on it and none has touched it for
+ * half the per-encode idle window: the idle reaper would kill it shortly
+ * anyway. A player with a full buffer still asks for a segment every few
+ * seconds, so its encode is never taken for abandoned.
+ */
+const admitEncode = (leaving: readonly EncodeRun[]): boolean => {
+  const running = liveRuns().filter(({ run }) => !run.frozen && !leaving.includes(run));
+  if (running.length < config().hls.maxEncodes) return true;
+  const now = Date.now();
+  const abandonedAfterMs = config().hls.variantIdleMs / 2;
+  const abandoned = running
+    .filter(({ run }) => run.waiters === 0 && now - run.lastTouched >= abandonedAfterMs)
+    .sort((a, b) => a.run.lastTouched - b.run.lastTouched)[0];
+  if (!abandoned) return false;
+  killRun(abandoned.variant, abandoned.run);
+  log.debug(
+    { hlsDir: pathToken(abandoned.variant.hlsDir), height: abandoned.variant.height },
+    "HLS encode dropped for a viewer waiting on a slot",
+  );
+  return true;
+};
+
+/** Encodes running now and the cap, for diagnostics. */
+export const encodeSlots = (): { running: number; max: number } => ({
+  running: liveRuns().filter(({ run }) => !run.frozen).length,
+  max: config().hls.maxEncodes,
+});
+
 type EncodeClaim = {
   /** Segment index the new encode must start at. */
   startSegment: number;
@@ -383,14 +452,16 @@ type EncodeClaim = {
  * Decides — atomically — whether variant `height` needs a new encode so that
  * segment `segmentIndex` gets produced, and if so claims one. Returns where the
  * new encode starts, or null if a running (or still queued) encode will reach
- * the segment soon enough and the request should just wait for it.
+ * the segment soon enough and the request should just wait for it, or if every
+ * encode slot is busy (PHOTRIX_HLS_MAX_ENCODES) and the request should wait and
+ * ask again.
  *
  * A new encode starts at the requested segment rather than at 0, so a seek or a
  * quality switch late in a long video doesn't wait for minutes of re-encoding.
  * Other encodes of the variant keep running: a second viewer elsewhere in the
  * same video has its own, rather than the two dragging one encode back and
  * forth. Each idles out on its own once nobody asks for its part of the video,
- * and past MAX_RUNS_PER_VARIANT the least recently used is dropped.
+ * and past PHOTRIX_HLS_MAX_RUNS_PER_VARIANT the least recently used is dropped.
  *
  * With no `segmentIndex` (a caller that only needs *an* encode, such as the
  * EVENT-playlist path) any live encode counts, and a new one starts at 0.
@@ -412,7 +483,11 @@ export const claimVariantEncode = (
   if (requestedSegment === undefined) {
     if (variant.runs.length > 0) return null;
   } else {
-    const covering = coveringRun(variant, requestedSegment, SEEK_RESTART_GAP_SEGMENTS);
+    const covering = coveringRun(
+      variant,
+      requestedSegment,
+      config().hls.seekRestartGapSegments,
+    );
     if (covering) {
       // Make sure pacing knows the player wants this, or a frozen encode would
       // never reach it.
@@ -422,10 +497,26 @@ export const claimVariantEncode = (
   }
 
   const startSegment = requestedSegment ?? 0;
-  while (variant.runs.length >= MAX_RUNS_PER_VARIANT) {
-    const leastRecent = variant.runs.reduce((a, b) => (a.lastTouched <= b.lastTouched ? a : b));
-    killRun(variant, leastRecent);
+  // Past this variant's own limit, its least recently used encodes go.
+  const replaced = [...variant.runs]
+    .sort((a, b) => a.lastTouched - b.lastTouched)
+    .slice(0, Math.max(0, variant.runs.length - config().hls.maxRunsPerVariant + 1));
+  // Every slot is busy with an encode someone needs: wait for one to free.
+  if (!admitEncode(replaced)) {
+    recordServerDiagnosticEvent({
+      level: "warn",
+      event: "video.hls.encode.waiting",
+      message: `${height}p encode waiting for a free slot`,
+      data: {
+        hlsDir: pathToken(hlsDir),
+        variantHeight: height,
+        startSegment,
+        ...encodeSlots(),
+      },
+    });
+    return null;
   }
+  for (const run of replaced) killRun(variant, run);
   const run: EncodeRun = {
     id: nextRunId++,
     child: null,

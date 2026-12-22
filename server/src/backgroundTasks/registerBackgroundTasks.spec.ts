@@ -1,9 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
-import type {
-  Task,
-  TaskOrchestrator,
-  TaskRunner,
-} from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskOrchestrator } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { Task, TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { registerBackgroundTasks } from "./registerBackgroundTasks.ts";
 import { createDeferred } from "../common/createDeferred.fixture.ts";
 
@@ -58,6 +55,10 @@ describe("registerBackgroundTasks", () => {
         name: "Moment clustering",
         start: () => createRunner(Promise.resolve()),
       },
+      placeNames: {
+        name: "Place names",
+        start: () => createRunner(Promise.resolve()),
+      },
       audioTranscription: {
         name: "Audio transcription (Whisper)",
         start: () => createRunner(Promise.resolve()),
@@ -96,6 +97,7 @@ describe("registerBackgroundTasks", () => {
       "EXIF metadata processing",
       "Image analysis (faces + CLIP)",
       "Grid thumbnail backfill",
+      "Place names",
       "Audio transcription (Whisper)",
       "Audio embedding (CLAP)",
       "Video faces",
@@ -111,6 +113,7 @@ describe("registerBackgroundTasks", () => {
       "EXIF metadata processing",
       "Image analysis (faces + CLIP)",
       "Grid thumbnail backfill",
+      "Place names",
       "Audio transcription (Whisper)",
       "Audio embedding (CLAP)",
       "Video faces",
@@ -143,6 +146,7 @@ describe("registerBackgroundTasks", () => {
       faceAttributes: immediate("Face attributes (photo ready)"),
       faceClustering: immediate("Face clustering"),
       momentClustering: immediate("Moment clustering"),
+      placeNames: immediate("Place names"),
       audioTranscription: immediate("Audio transcription (Whisper)"),
       audioEmbedding: immediate("Audio embedding (CLAP)"),
       thumbnailBackfill: immediate("Grid thumbnail backfill"),
@@ -190,6 +194,7 @@ describe("registerBackgroundTasks", () => {
       faceAttributes: immediate("Face attributes (photo ready)"),
       faceClustering: immediate("Face clustering"),
       momentClustering: immediate("Moment clustering"),
+      placeNames: immediate("Place names"),
       audioTranscription: immediate("Audio transcription (Whisper)"),
       audioEmbedding: immediate("Audio embedding (CLAP)"),
       thumbnailBackfill: immediate("Grid thumbnail backfill"),
@@ -231,6 +236,7 @@ describe("registerBackgroundTasks", () => {
       faceAttributes: immediate("Face attributes (photo ready)"),
       faceClustering: immediate("Face clustering"),
       momentClustering: immediate("Moment clustering"),
+      placeNames: immediate("Place names"),
       audioTranscription: immediate("Audio transcription (Whisper)"),
       audioEmbedding: immediate("Audio embedding (CLAP)"),
       thumbnailBackfill: immediate("Grid thumbnail backfill"),

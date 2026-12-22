@@ -2,8 +2,9 @@ import { useEffect, useState, type RefObject } from "react";
 import {
   planStoryboard,
   storyboardFrameAt,
-} from "../../../../shared/video-storyboard/src";
+} from "@photrix/api-contract/video-storyboard";
 import { buildFileUrl } from "../../api/photoItem";
+import { formatTime } from "./playerSettings";
 import css from "./VideoScrubPreview.module.css";
 
 type Props = {
@@ -17,24 +18,15 @@ type Props = {
 
 type Preview = { frame: number; seconds: number; fraction: number };
 
-const formatTime = (seconds: number): string => {
-  const whole = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(whole / 3600);
-  const m = Math.floor((whole % 3600) / 60);
-  const s = String(whole % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
-};
-
 /**
  * Feedback #168: while the video is being dragged through, shows a small
  * frame from that moment straight away, YouTube-style, instead of waiting
  * for the stream to fetch and decode the real one.
  *
- * The player uses the browser's own controls, so there is no scrub bar to
- * hook. What every browser does report is `seeking` — fired for each step of
- * a drag, by mouse or finger — and `seeked` once the real frame is there.
+ * It listens to the video rather than the scrub bar: `seeking` fires for each
+ * step of a drag, by mouse or finger, and `seeked` once the real frame is there.
  * The frames come from one storyboard sprite per video (server-built, laid
- * out by shared/video-storyboard), loaded when the video opens so the first
+ * out by @photrix/api-contract/video-storyboard), loaded when the video opens so the first
  * drag already has it.
  *
  * Feedback #174: the player seeks on its own while a video loads (hls.js
@@ -97,13 +89,15 @@ export const VideoScrubPreview = ({ videoRef, path, durationSeconds, aspectRatio
     video.addEventListener("seeking", onSeeking);
     video.addEventListener("seeked", hide);
     video.addEventListener("playing", arm);
-    video.addEventListener("pointerdown", arm);
+    // A press on the player's own controls, which sit beside the video.
+    const player = video.parentElement ?? video;
+    player.addEventListener("pointerdown", arm);
     video.addEventListener("emptied", reset);
     return () => {
       video.removeEventListener("seeking", onSeeking);
       video.removeEventListener("seeked", hide);
       video.removeEventListener("playing", arm);
-      video.removeEventListener("pointerdown", arm);
+      player.removeEventListener("pointerdown", arm);
       video.removeEventListener("emptied", reset);
       setPreview(null);
     };

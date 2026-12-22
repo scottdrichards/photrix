@@ -56,6 +56,77 @@ describe("interpretSearchQuery", () => {
     ]);
   });
 
+  it("splits a person, a bare year and leftover text ('Sarah 2019 gingerbread')", async () => {
+    const result = await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      generate: async () => JSON.stringify({ people: ["Sarah"], visual: "gingerbread" }),
+    });
+    expect(result.interpreted).toBe(true);
+    if (!result.interpreted) return;
+    expect(result.filter.dateRange).toBeDefined();
+    expect(new Date(result.filter.dateRange!.start + 43_200_000).getUTCFullYear()).toBe(2019);
+    expect(result.chips.find((chip) => chip.field === "dateRange")?.label).toContain("2019");
+    expect(result.filter.semanticQuery).toBe("gingerbread");
+    const fields = result.chips.map((chip) => chip.field);
+    expect(fields).toContain("dateRange");
+    expect(fields).toContain("semanticQuery");
+    const person = result.chips.find((chip) => chip.label.startsWith("Sarah"));
+    expect(person?.sourceText).toBe("Sarah");
+    expect(result.chips.find((chip) => chip.field === "dateRange")?.sourceText).toBe("2019");
+  });
+
+  it("falls back to a plain search when the model is too slow", async () => {
+    const result = await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      // ollamaGenerate turns its own deadline into null.
+      generate: async () => null,
+    });
+    expect(result).toEqual({ interpreted: false, reason: "unavailable" });
+  });
+
+  it("gives the model only a few seconds, since the search waits on it", async () => {
+    let deadline = 0;
+    await interpretSearchQuery({
+      query: "Sarah 2019 gingerbread",
+      vocabulary,
+      now: NOW,
+      generate: async (_system, _prompt, options) => {
+        deadline = options.timeoutMs;
+        return null;
+      },
+    });
+    expect(deadline).toBeGreaterThan(0);
+    expect(deadline).toBeLessThanOrEqual(3_000);
+  });
+
+  it("records the typed words behind each chip (feedback #184)", async () => {
+    const result = await interpret(
+      "photos of Sarah at the beach last summer",
+      respondWith({ people: ["Sarah"], mediaType: "photo", visual: "at the beach" }),
+    );
+
+    expect(
+      result.interpreted && result.chips.map(({ label, sourceText }) => [label, sourceText]),
+    ).toEqual([
+      ["Sarah", "Sarah"],
+      ["Photos only", "photos"],
+      ["Summer 2025", "last summer"],
+      ["“at the beach”", undefined],
+    ]);
+  });
+
+  it("says a holiday date came from the holiday's name (feedback #184)", async () => {
+    const result = await interpret("christmas lights", respondWith({ visual: "lights" }));
+
+    expect(result.interpreted && result.chips).toContainEqual(
+      expect.objectContaining({ field: "dateRange", sourceText: "christmas" }),
+    );
+  });
+
   it("maps a folder and video request onto the path filter", async () => {
     const result = await interpret(
       "videos from the Trips folder",
@@ -267,6 +338,7 @@ describe("interpretSearchQuery", () => {
           field: "faceClusterFilter",
           label: "Rachel Smith",
           value: "person-1",
+          sourceText: "rachel",
           alternatives: [
             { field: "faceClusterFilter", label: "Rachel Jones", value: "person-2" },
             { field: "peopleInImageFilter", label: "Rachel", value: "Rachel" },
@@ -282,6 +354,7 @@ describe("interpretSearchQuery", () => {
         field: "faceClusterFilter",
         label: "Rachel Smith",
         value: "person-1",
+        sourceText: "rachel smith",
       });
     });
 
@@ -668,5 +741,97 @@ describe("interpretSearchQuery", () => {
     expect(
       result.interpreted && (result.filter.faceClusterFilter as string[]),
     ).toHaveLength(2);
+  });
+
+  describe("two people joined in the query (feedback #193)", () => {
+    const family: SearchVocabulary = {
+      // The prompt's short list holds only the first person.
+      people: [{ name: "Ana Lee", clusterId: "person-1" }],
+      knownPeople: [
+        { name: "Ana Lee", clusterId: "person-1" },
+        { name: "Bo Park", clusterId: "person-2" },
+        { name: "Cy Park", clusterId: "person-3" },
+        { name: "Dee", clusterId: "person-4" },
+        { name: "Rose", clusterId: "person-5" },
+        { name: "Dee Dee Ramone" },
+      ],
+      folders: [],
+    };
+    const interpretFamily = (query: string, answer: unknown) =>
+      interpretSearchQuery({
+        query,
+        vocabulary: family,
+        now: NOW,
+        generate: respondWith(answer),
+      });
+    const faces = (result: Awaited<ReturnType<typeof interpretFamily>>) =>
+      result.interpreted ? result.filter.faceClusterFilter : undefined;
+
+    it("adds the second person when the model returned only the first", async () => {
+      const result = await interpretFamily("ana and bo at the lake", {
+        people: ["Ana Lee"],
+        visual: "at the lake",
+      });
+      expect(faces(result)).toEqual(["person-1", "person-2"]);
+      expect(result).toMatchObject({ filter: { semanticQuery: "at the lake" }, ignored: [] });
+    });
+
+    it("accepts a name the model copied from the query though the prompt never listed it", async () => {
+      const result = await interpretFamily("photos of Ana with Bo", {
+        people: ["Ana", "Bo"],
+        visual: "with",
+      });
+      expect(faces(result)).toEqual(["person-1", "person-2"]);
+      // Nothing is left to describe the picture once the names are filters.
+      expect(result.interpreted && result.filter.semanticQuery).toBeUndefined();
+      expect(result).toMatchObject({ ignored: [] });
+    });
+
+    it("finds both when the model named nobody", async () => {
+      const result = await interpretFamily("Bo & Cy", {});
+      expect(faces(result)).toEqual(["person-2", "person-3"]);
+    });
+
+    it("handles a list of three and a full name", async () => {
+      const result = await interpretFamily("Ana Lee, Bo and Cy Park skiing", {
+        people: ["Ana Lee"],
+        visual: "Bo and Cy Park skiing",
+      });
+      expect(faces(result)).toEqual(["person-1", "person-2", "person-3"]);
+      expect(result).toMatchObject({ filter: { semanticQuery: "skiing" } });
+    });
+
+    it("records the typed words behind the added person", async () => {
+      const result = await interpretFamily("Ana and Bo", { people: ["Ana Lee"] });
+      expect(result.interpreted && result.chips).toMatchObject([
+        { label: "Ana Lee", sourceText: "Ana" },
+        { label: "Bo Park", sourceText: "Bo" },
+      ]);
+    });
+
+    it("takes a bare name to mean the person called exactly that", async () => {
+      const result = await interpretFamily("Dee and Bo", { people: [] });
+      expect(faces(result)).toEqual(["person-4", "person-2"]);
+    });
+
+    it("does not guess between two people a joined name could mean", async () => {
+      const result = await interpretFamily("Ana and Park", { people: ["Ana Lee"] });
+      expect(faces(result)).toEqual(["person-1"]);
+      expect(result).toMatchObject({ ignored: ["park"] });
+    });
+
+    it("leaves a name-like word alone when the other side is not a person", async () => {
+      // "Rose" is a person in this library, but nothing here says she is meant.
+      expect(await interpretFamily("sunset and rose garden", {})).toEqual({
+        interpreted: false,
+        reason: "no-filters",
+      });
+      const result = await interpretFamily("Ana with a rose", {
+        people: ["Ana Lee"],
+        visual: "with a rose",
+      });
+      expect(faces(result)).toEqual(["person-1"]);
+      expect(result).toMatchObject({ filter: { semanticQuery: "a rose" } });
+    });
   });
 });

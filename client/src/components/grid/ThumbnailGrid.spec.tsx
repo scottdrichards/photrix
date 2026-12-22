@@ -28,6 +28,7 @@ vi.mock("../../api", async () => {
     // The empty grid's load progress (feedback #162) reads the same states.
     fetchSearchStatusDetail: async (...args: unknown[]) => ({
       sources: await fetchSearchStatusMock(...args),
+      parts: {},
       loads: {},
     }),
   };
@@ -161,11 +162,7 @@ describe("ThumbnailGrid", () => {
     fetchMomentClusterDetailMock.mockReset();
     fetchSemanticSearchMock.mockReset();
     fetchSearchStatusMock.mockReset();
-    fetchSearchStatusMock.mockResolvedValue({
-      image: "ready",
-      audio: "ready",
-      transcript: "ready",
-    });
+    fetchSearchStatusMock.mockResolvedValue({ semantic: "ready", text: "ready" });
     observers.length = 0;
   });
 
@@ -290,8 +287,30 @@ describe("ThumbnailGrid", () => {
     renderGrid();
 
     expect(
-      await screen.findByText("No photos yet. Upload some to get started."),
+      await screen.findByText(
+        "No photos yet. Photos in your library folder show up here once they're indexed.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("says a filter emptied the grid, and clears it", async () => {
+    window.history.pushState({}, "", "/?rating=min5&media=video");
+    fetchPhotosMock.mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 200 });
+
+    renderGrid();
+
+    expect(await screen.findByText("No photos match these filters.")).toBeInTheDocument();
+    expect(fetchPhotosMock.mock.calls[0][0]).toMatchObject({ mediaTypeFilter: "video" });
+    expect(fetchPhotosMock.mock.calls[0][0].ratingFilter).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    await waitFor(() => {
+      expect(fetchPhotosMock.mock.calls.length).toBeGreaterThan(1);
+      const last = fetchPhotosMock.mock.calls.at(-1)?.[0];
+      expect(last?.ratingFilter).toBeUndefined();
+      expect(last?.mediaTypeFilter ?? "all").toBe("all");
+    });
   });
 
   const stackedItem = {
@@ -499,7 +518,27 @@ describe("ThumbnailGrid", () => {
 
     renderGrid();
 
-    expect(await screen.findByText("Failed to fetch photos")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Couldn't load your photos. Check your connection and try again."),
+    ).toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("loads again when Try again is pressed after a failure", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    fetchPhotosMock
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 200 });
+
+    renderGrid();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetchPhotosMock).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument(),
+    );
     consoleErrorSpy.mockRestore();
   });
 
@@ -528,6 +567,52 @@ describe("ThumbnailGrid", () => {
 
     expect(await screen.findByText("a/1.jpg")).toBeInTheDocument();
     expect(screen.queryByText(/result/i)).not.toBeInTheDocument();
+  });
+
+  it("says when a search found nothing that really matches, and can show every result", async () => {
+    window.history.pushState({}, "", "/?q=zzqxv");
+    fetchSemanticSearchMock
+      .mockResolvedValueOnce({
+        items: [makePhoto("a/1.jpg"), makePhoto("a/2.jpg")],
+        total: 2,
+        query: "zzqxv",
+        noGoodMatch: true,
+        closestOnly: true,
+      })
+      .mockResolvedValueOnce({
+        items: [makePhoto("a/1.jpg"), makePhoto("a/2.jpg"), makePhoto("a/3.jpg")],
+        total: 3,
+        query: "zzqxv",
+        noGoodMatch: true,
+        closestOnly: false,
+      });
+
+    renderGrid();
+
+    const notice = await screen.findByTestId("no-good-match");
+    expect(notice).toHaveTextContent("No good matches for “zzqxv”. These are the 2 closest results.");
+    expect(fetchSemanticSearchMock.mock.calls[0][0]).toMatchObject({ allMatches: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all results" }));
+
+    await waitFor(() => expect(screen.getByText("a/3.jpg")).toBeInTheDocument());
+    expect(fetchSemanticSearchMock.mock.calls[1][0]).toMatchObject({ allMatches: true, offset: 0 });
+    expect(screen.getByTestId("no-good-match")).toHaveTextContent("Showing every result anyway.");
+    expect(screen.queryByRole("button", { name: "Show all results" })).not.toBeInTheDocument();
+  });
+
+  it("shows no notice for an ordinary search", async () => {
+    window.history.pushState({}, "", "/?q=beach");
+    fetchSemanticSearchMock.mockResolvedValueOnce({
+      items: [makePhoto("a/1.jpg")],
+      total: 1,
+      query: "beach",
+    });
+
+    renderGrid();
+
+    expect(await screen.findByText("a/1.jpg")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-good-match")).not.toBeInTheDocument();
   });
 
   // Feedback #141: search used to hard-cap at one page with no way to see
@@ -576,9 +661,13 @@ describe("ThumbnailGrid", () => {
         total: 1,
         query: "beach",
         sourceStatus: {
-          image: { status: "failed", reason: "loading" },
-          audio: { status: "ok" },
-          transcript: { status: "ok" },
+          semantic: {
+            status: "failed",
+            reason: "loading",
+            count: 0,
+            parts: { image: { status: "failed", reason: "loading" }, audio: { status: "ok" } },
+          },
+          text: { status: "ok", count: 1 },
         },
       })
       .mockResolvedValueOnce({
@@ -586,9 +675,8 @@ describe("ThumbnailGrid", () => {
         total: 2,
         query: "beach",
         sourceStatus: {
-          image: { status: "ok" },
-          audio: { status: "ok" },
-          transcript: { status: "ok" },
+          semantic: { status: "ok" },
+          text: { status: "ok" },
         },
       });
 
@@ -599,7 +687,7 @@ describe("ThumbnailGrid", () => {
     expect(
       await screen.findByRole(
         "button",
-        { name: "Search status: 1 source left out" },
+        { name: "Search status: 1 kind of matching left out" },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
@@ -614,22 +702,24 @@ describe("ThumbnailGrid", () => {
       expect(screen.getByText("i/1.jpg")).toBeInTheDocument();
     });
     expect(
-      await screen.findByRole("button", { name: "Search status: All sources answered" }),
+      await screen.findByRole("button", { name: "Search status: Every kind of matching answered" }),
     ).toBeInTheDocument();
   });
 
   it("explains a search that returned nothing because the models were loading, instead of 'No results found'", async () => {
     window.history.pushState({}, "", "/?q=beach");
-    fetchSearchStatusMock.mockResolvedValue({
-      image: "loading",
-      audio: "loading",
-      transcript: "ready",
-    });
+    fetchSearchStatusMock.mockResolvedValue({ semantic: "loading", text: "ready" });
     fetchSemanticSearchMock.mockRejectedValueOnce(
       new SearchUnavailableError({
-        image: { status: "failed", reason: "loading" },
-        audio: { status: "failed", reason: "loading" },
-        transcript: { status: "ok" },
+        semantic: {
+          status: "failed",
+          reason: "loading",
+          parts: {
+            image: { status: "failed", reason: "loading" },
+            audio: { status: "failed", reason: "loading" },
+          },
+        },
+        text: { status: "ok" },
       }),
     );
 
@@ -642,8 +732,9 @@ describe("ThumbnailGrid", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("No results found for your search.")).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Search status: 2 sources left out" }));
-    expect(screen.getAllByText("left out: model still loading")).toHaveLength(2);
+    fireEvent.click(await screen.findByRole("button", { name: "Search status: 1 kind of matching left out" }));
+    expect(screen.getByText("left out: model still loading")).toBeInTheDocument();
+    expect(screen.getByText("image left out · audio left out")).toBeInTheDocument();
     expect(screen.getByText(/Waiting for the model to finish loading/)).toBeInTheDocument();
   });
 

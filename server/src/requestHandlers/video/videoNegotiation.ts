@@ -6,14 +6,20 @@ import {
 import {
   getMultibitrateHLSDirectory,
   getVariantSegmentPath,
+  hlsLadder,
   multibitrateHLSInitialized,
-} from "../../videoProcessing/generateMultibitrateHLS.ts";
+} from "../../videoProcessing/hlsLayout.ts";
 import { HLS_SEGMENT_SECONDS } from "../../videoProcessing/buildHlsPlaylist.ts";
+import { availableUploadMbps, streamKey } from "../../videoProcessing/uploadBudget.ts";
+import { usesUplink } from "../../auth/ipLocation.ts";
+import { clientIpFromRequest } from "../../common/clientIp.ts";
 import { existsSync } from "fs";
 import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
 import { mimeTypeForFilename } from "../../fileHandling/mimeTypes.ts";
 import { writeJson } from "../../common/writeJson.ts";
 import path from "path";
+import { resolveLibraryPath } from "../../common/resolveLibraryPath.ts";
+import { shareCoversFile } from "../shareCoversFile.ts";
 import { recordServerDiagnosticEvent } from "../../observability/diagnosticsStore.ts";
 import type { TaskOrchestrator } from "../../taskOrchestrator/taskOrchestrator.ts";
 import { getLogger } from "../../observability/logger.ts";
@@ -33,16 +39,30 @@ type VideoPlaybackRequest = {
   // it is never worth a fresh GPU encode on the shared card: only an already
   // cached low rendition or a cheap raw read qualifies, otherwise we say no.
   preview?: boolean;
+  // Mbps of the server's shared upload budget not already spent on other
+  // viewers (see uploadBudget). Null when no budget applies: it is off, or the
+  // viewer is on the local network.
+  availableUploadMbps?: number | null;
 };
 
 type VideoPlaybackResponse =
-  | { mode: "hls"; url: string; reason: string; previewMaxSeconds?: number }
+  | {
+      mode: "hls";
+      url: string;
+      reason: string;
+      previewMaxSeconds?: number;
+      // The highest quality offered, when the shared upload allows less than
+      // the full ladder.
+      maxHeight?: number;
+    }
   | { mode: "direct"; url: string; reason: string; previewMaxSeconds?: number }
   | { mode: "error"; reason: string };
 
 // Reason strings are also used by the handler to tell an on-the-fly GPU encode
 // apart from a cached preview (only the former should evict background ML VRAM).
 export const REASON_DIRECT = "Direct playback — connection can carry the original";
+export const REASON_DIRECT_OVER_BUDGET =
+  "Direct playback — no GPU for a smaller copy, so this goes past the shared upload budget";
 export const REASON_GPU_HLS = "Hardware-accelerated HLS encoding available";
 export const REASON_NO_PATH =
   "Connection too slow for the original and no GPU to transcode";
@@ -87,6 +107,45 @@ export const bandwidthCoversRawFile = (
   if (!size || !duration || duration <= 0) return false;
   const rawBitrateMbps = (size * 8) / duration / 1_000_000;
   return bandwidthMbps >= rawBitrateMbps * RAW_BANDWIDTH_SAFETY_FACTOR;
+};
+
+/**
+ * The link a raw original has to fit: the viewer's measured downlink, and the
+ * part of the server's shared upload no one else is using, whichever is less.
+ */
+const effectiveBandwidth = (
+  bandwidthMbps: number | null,
+  availableUploadMbps: number | null | undefined,
+): number | null =>
+  bandwidthMbps === null ||
+  availableUploadMbps === null ||
+  availableUploadMbps === undefined
+    ? bandwidthMbps
+    : Math.min(bandwidthMbps, availableUploadMbps);
+
+/**
+ * A quality is offered when its bitrate, with this much headroom, fits in what
+ * is left of the upload budget: audio and container overhead ride on top of the
+ * nominal video bitrate, and the encoder overshoots on busy scenes.
+ */
+const UPLOAD_HEADROOM = 1.25;
+
+/**
+ * The highest HLS quality that fits in `availableMbps` of upload, or null when
+ * every quality fits (no cap needed). Never below the lowest rung: a viewer is
+ * always offered something, even when the budget is spent.
+ */
+export const maxHeightForUpload = (
+  availableMbps: number | null | undefined,
+): number | null => {
+  if (availableMbps === null || availableMbps === undefined) return null;
+  const ladder = hlsLadder();
+  const top = ladder[ladder.length - 1];
+  if ((top.bitrate / 1_000_000) * UPLOAD_HEADROOM <= availableMbps) return null;
+  const fitting = ladder.filter(
+    (v) => (v.bitrate / 1_000_000) * UPLOAD_HEADROOM <= availableMbps,
+  );
+  return (fitting.at(-1) ?? ladder[0]).height;
 };
 
 /**
@@ -196,7 +255,10 @@ export const negotiateVideoPlayback = async (
     if (
       canClientPlayCodec(metadata?.videoCodec, hevcSupported) &&
       rawBitrateMbps <= PREVIEW_MAX_RAW_MBPS &&
-      bandwidthCoversRawFile(request.bandwidthMbps, metadata)
+      bandwidthCoversRawFile(
+        effectiveBandwidth(request.bandwidthMbps, request.availableUploadMbps),
+        metadata,
+      )
     ) {
       return {
         mode: "direct",
@@ -222,19 +284,45 @@ export const negotiateVideoPlayback = async (
   //    fast WAN) leaves the shared card entirely free for other users. This is
   //    gated on *measured* throughput vs the file's real bitrate, so a slow VPN
   //    that merely looks local does not qualify.
+  //    Over the internet the original must also fit in the part of the server's
+  //    shared upload that other viewers aren't using.
+  const clientCanPlay = canClientPlayCodec(metadata?.videoCodec, hevcSupported);
   if (
     !request.forceTranscode &&
-    canClientPlayCodec(metadata?.videoCodec, hevcSupported) &&
-    bandwidthCoversRawFile(request.bandwidthMbps, metadata)
+    clientCanPlay &&
+    bandwidthCoversRawFile(
+      effectiveBandwidth(request.bandwidthMbps, request.availableUploadMbps),
+      metadata,
+    )
   ) {
     return { mode: "direct", url: directUrl, reason: REASON_DIRECT };
   }
 
   // 2. A GPU exists — generate HLS on the fly. isGpuAvailable() reports capability,
   //    not momentary free VRAM: a full card is still HLS-capable because the request
-  //    evicts background ML workers to make headroom (see the handler).
+  //    evicts background ML workers to make headroom (see the handler). When the
+  //    shared upload is busy, only the qualities that fit in what's left are
+  //    offered, so this viewer's player can't climb into other viewers' share.
   if (await deps.isGpuAvailable()) {
-    return { mode: "hls", url: hlsUrl, reason: REASON_GPU_HLS };
+    const maxHeight = maxHeightForUpload(request.availableUploadMbps);
+    return maxHeight === null
+      ? { mode: "hls", url: hlsUrl, reason: REASON_GPU_HLS }
+      : {
+          mode: "hls",
+          url: `${hlsUrl}&maxHeight=${maxHeight}`,
+          reason: REASON_GPU_HLS,
+          maxHeight,
+        };
+  }
+
+  // 2b. No GPU to make a smaller copy, but the viewer's own link can carry the
+  //     original: play it, past the budget, rather than not at all.
+  if (
+    !request.forceTranscode &&
+    clientCanPlay &&
+    bandwidthCoversRawFile(request.bandwidthMbps, metadata)
+  ) {
+    return { mode: "direct", url: directUrl, reason: REASON_DIRECT_OVER_BUDGET };
   }
 
   // 3. Neither the raw file nor a transcode can work — fail, saying which wall
@@ -242,9 +330,7 @@ export const negotiateVideoPlayback = async (
   //    buffer endlessly (or not decode at all).
   return {
     mode: "error",
-    reason: canClientPlayCodec(metadata?.videoCodec, hevcSupported)
-      ? REASON_NO_PATH
-      : REASON_UNPLAYABLE_NO_GPU,
+    reason: clientCanPlay ? REASON_NO_PATH : REASON_UNPLAYABLE_NO_GPU,
   };
 };
 
@@ -266,7 +352,7 @@ const buildDeps = (database: IndexDatabase, storageRoot: string): NegotiationDep
   },
   isGpuAvailable: async () => (await getGpuAcceleration()) !== null,
   getFileMetadata: async (subPath: string) => {
-    const record = await database.getFileRecord(subPath);
+    const record = await database.files.getFileRecord(subPath);
     if (!record) return undefined;
     return {
       sizeInBytes: record.sizeInBytes,
@@ -309,18 +395,13 @@ export const videoNegotiationRequestHandler = async (
     return writeJson(res, 400, { error: "Missing 'path' query parameter" });
   }
 
-  const normalizedPath = path.join(storageRoot, videoPath);
-  const relativeToStorage = path.relative(storageRoot, normalizedPath);
-  if (relativeToStorage.startsWith("..") || path.isAbsolute(relativeToStorage)) {
+  const resolved = await resolveLibraryPath(storageRoot, videoPath);
+  if (!resolved) {
     return writeJson(res, 403, { error: "Access denied" });
   }
 
   if (shareFilter) {
-    const allowed = await database.fileMatchesFilter(
-      videoPath,
-      shareFilter,
-    );
-    if (!allowed) {
+    if (!(await shareCoversFile(database, resolved, shareFilter))) {
       return writeJson(res, 403, { error: "Access denied" });
     }
   }
@@ -332,7 +413,12 @@ export const videoNegotiationRequestHandler = async (
   const forceTranscode = url.searchParams.get("forceTranscode") === "true";
   const preview = url.searchParams.get("preview") === "true";
 
+  const clientIp = clientIpFromRequest(req);
   const request: VideoPlaybackRequest = {
+    availableUploadMbps: availableUploadMbps(
+      streamKey(clientIp, resolved.relativePath),
+      usesUplink(clientIp),
+    ),
     path: videoPath,
     bandwidthMbps:
       typeof bandwidthMbps === "number" && Number.isFinite(bandwidthMbps)
@@ -366,6 +452,7 @@ export const videoNegotiationRequestHandler = async (
     videoCodec: metadata?.videoCodec ?? "unknown",
     gpuAvailable,
     hevcSupported,
+    availableUploadMbps: request.availableUploadMbps,
   };
 
   // A declined grid preview is a normal outcome (we chose not to spend GPU), so

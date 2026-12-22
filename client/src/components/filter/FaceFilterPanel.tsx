@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { plural } from "../../plural";
 import {
   FACE_ATTRIBUTE_KEYS,
   type FaceAttributeKey,
   type FaceClusterMatchMode,
-} from "../../../../shared/filter-contract/src";
+} from "@photrix/filter-contract";
 import type { PersonCluster } from "../../api";
 import { fetchPeopleClusters, fetchStatus } from "../../api";
 import { Spinner } from "../../Spinner";
@@ -57,6 +58,8 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
   const [clusters, setClusters] = useState<PersonCluster[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Feedback #192: typed text that narrows the grid to matching names.
+  const [nameQuery, setNameQuery] = useState("");
   // How many faces the "photo ready" backfill still has left to score, or
   // `null` once we know there is no backlog (or haven't checked yet). The
   // backfill task only appears in /api/status while it actually has unscored
@@ -105,14 +108,18 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
 
   const hasAnyFilter = selected.length > 0 || activeAttributes.length > 0;
 
-  const getClusterLabel = (cluster: PersonCluster) => cluster.name ?? `${cluster.count} faces`;
+  const getClusterLabel = (cluster: PersonCluster) => cluster.name ?? plural(cluster.count, "face");
 
   // In OR mode the picker must stay broad: the current face selection should
-  // not prune away other candidate people the user might want to add.
+  // not prune away other candidate people the user might want to add. In Only
+  // mode it lists who appears alongside the selection (as for All): read
+  // strictly, the photos left have nobody else in them to add.
   const clusterQueryFilter =
     clusterMatchMode === "any"
       ? { ...filter, faceClusterFilter: undefined, faceClusterMatchMode: undefined }
-      : filter;
+      : clusterMatchMode === "only"
+        ? { ...filter, faceClusterMatchMode: undefined }
+        : filter;
   const queryKey = JSON.stringify(clusterQueryFilter);
 
   useEffect(() => {
@@ -170,6 +177,18 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
     };
   }, [isActive, showUnknownControl]);
 
+  // Every typed word must appear in the name, in any order, so "rich sco"
+  // finds "Scott Richards". Unnamed faces have nothing to match and drop out
+  // while a search is typed.
+  const queryWords = nameQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const visibleClusters =
+    queryWords.length === 0
+      ? clusters
+      : clusters.filter((cluster) => {
+          const name = cluster.name?.toLowerCase();
+          return name !== undefined && queryWords.every((word) => name.includes(word));
+        });
+
   const toggleCluster = (clusterId: string) => {
     const next = selected.includes(clusterId)
       ? selected.filter((id) => id !== clusterId)
@@ -206,6 +225,15 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
             >
               Any
             </button>
+            <button
+              type="button"
+              className={`${css.modeButton} ${clusterMatchMode === "only" ? css.modeButtonSelected : ""}`}
+              onClick={() => setClusterMode("only")}
+              aria-pressed={clusterMatchMode === "only"}
+              title="Only the selected people, and nobody else in the photo. Small or blurry faces in the background don't count."
+            >
+              Only
+            </button>
           </div>
           {hasAnyFilter ? (
             <button
@@ -229,12 +257,27 @@ export const FaceFilterPanel = ({ isActive }: FaceFilterPanelProps) => {
       {error ? <small>{error}</small> : null}
 
       {!loading && !error && clusters.length === 0 ? (
-        <small>No clustered faces for the current filter.</small>
+        <small>No people found in these photos.</small>
       ) : null}
 
       {clusters.length > 0 ? (
+        <input
+          type="search"
+          className={`input ${css.nameSearch}`}
+          value={nameQuery}
+          onChange={(event) => setNameQuery(event.target.value)}
+          placeholder="Search names"
+          aria-label="Search faces by name"
+        />
+      ) : null}
+
+      {clusters.length > 0 && visibleClusters.length === 0 ? (
+        <small>No named face matches “{nameQuery.trim()}”.</small>
+      ) : null}
+
+      {visibleClusters.length > 0 ? (
         <div className={css.faceGrid}>
-          {clusters.map((cluster) => {
+          {visibleClusters.map((cluster) => {
             const isSelected = selected.includes(cluster.id);
             const label = getClusterLabel(cluster);
             const description = cluster.name ? `${cluster.name}, ${cluster.count} faces` : label;

@@ -1,9 +1,16 @@
+import path from "node:path";
 import pino from "pino";
+import { config } from "../config/config.ts";
+import { createLogScrubber, scrubbingPinoOptions } from "./logScrub.ts";
 
-const isDev = process.env.NODE_ENV !== "production";
+const isDev = !config().server.isProduction;
+
+// Library paths never reach a log line; see logScrub.ts and privacy.ts.
+const scrubber = createLogScrubber(() => [config().media.root, config().media.cacheDir, path.resolve(config().media.cacheDir)]);
 
 export const logger = pino({
-  level: process.env.LOG_LEVEL ?? (isDev ? "debug" : "info"),
+  level: config().server.logLevel,
+  ...scrubbingPinoOptions(scrubber),
   ...(isDev && {
     transport: {
       target: "pino-pretty",

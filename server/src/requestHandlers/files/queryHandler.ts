@@ -1,8 +1,11 @@
 import type * as http from "http";
 import path from "path";
 import type { IndexDatabase } from "../../indexDatabase/indexDatabase.ts";
-import type { FilterElement, QueryOptions } from "../../indexDatabase/indexDatabase.type.ts";
-import { parseSort } from "../../../../shared/filter-contract/src/index.ts";
+import type {
+  FilterElement,
+  QueryOptions,
+} from "../../indexDatabase/indexDatabase.type.ts";
+import { parseSort } from "@photrix/filter-contract";
 import { getFastMediaDimensions } from "../../fileHandling/fileUtils.ts";
 import { stripLeadingSlash } from "../../common/stripLeadingSlash.ts";
 import { writeJson } from "../../common/writeJson.ts";
@@ -36,8 +39,38 @@ export const queryHandler = async (
   // time. `includeExcluded=true` is the per-request opt-out. A share filter
   // already carries the exclusions (resolveShareFilter), so a share can't opt out.
   const includeExcluded = url.searchParams.get("includeExcluded") === "true";
+
+  // A malformed `filter` is the caller's mistake (400), not a server fault:
+  // JSON.parse used to throw straight into the 500 path.
+  let requestedFilter: FilterElement | null = null;
+  if (filterParam) {
+    try {
+      requestedFilter = JSON.parse(filterParam) as FilterElement;
+    } catch {
+      writeJson(res, 400, { error: "filter must be valid JSON" });
+      return;
+    }
+    if (typeof requestedFilter !== "object" || requestedFilter === null) {
+      writeJson(res, 400, { error: "filter must be a JSON object" });
+      return;
+    }
+  }
+  // `pageSize=-1` reached SQLite as `LIMIT -1` (no limit at all) and a
+  // non-numeric value as NaN; refuse both rather than dump or 500.
+  const parsedPageSize = pageSize ? Number(pageSize) : null;
+  const parsedPage = page ? Number(page) : null;
+  if (
+    (parsedPageSize !== null && !(Number.isInteger(parsedPageSize) && parsedPageSize >= 0)) ||
+    (parsedPage !== null && !Number.isInteger(parsedPage))
+  ) {
+    writeJson(res, 400, { error: "page and pageSize must be non-negative integers" });
+    return;
+  }
+
   const defaultExclusionFilter =
-    includeExcluded || shareFilter ? null : await database.getDefaultExclusionFilter();
+    includeExcluded || shareFilter
+      ? null
+      : await database.maintenance.getDefaultExclusionFilter();
 
   // What the caller asked to see; the share filter bounds it from outside.
   const viewFilter: FilterElement = {
@@ -53,7 +86,7 @@ export const queryHandler = async (
             },
           ]
         : []),
-      ...(filterParam ? [JSON.parse(filterParam) as FilterElement] : []),
+      ...(requestedFilter ? [requestedFilter] : []),
       ...(defaultExclusionFilter
         ? [{ operation: "not" as const, conditions: [defaultExclusionFilter] }]
         : []),
@@ -94,10 +127,10 @@ export const queryHandler = async (
     // full page of records only to throw them away.
     ...(countOnly
       ? { pageSize: 0 }
-      : pageSize
-        ? { pageSize: parseInt(pageSize, 10) }
+      : parsedPageSize !== null
+        ? { pageSize: parsedPageSize }
         : {}),
-    ...(page && { page: parseInt(page, 10) }),
+    ...(parsedPage !== null && { page: parsedPage }),
     ...(expandToFolder && { expandToFolder: true }),
     ...(collapseMomentClustersParam === "false" && { collapseMomentClusters: false }),
     ...(() => {
@@ -107,7 +140,7 @@ export const queryHandler = async (
   };
 
   if (aggregate === "dateRange") {
-    const { minDate, maxDate } = await database.getDateRange(filter);
+    const { minDate, maxDate } = await database.stats.getDateRange(filter);
     writeJson(res, 200, {
       minDate: minDate ? minDate.getTime() : null,
       maxDate: maxDate ? maxDate.getTime() : null,
@@ -118,7 +151,7 @@ export const queryHandler = async (
   if (aggregate === "dateHistogram") {
     const bucketsParam = url.searchParams.get("buckets");
     const parsedBuckets = bucketsParam ? Number.parseInt(bucketsParam, 10) : NaN;
-    const histogram = await database.getDateHistogram(
+    const histogram = await database.stats.getDateHistogram(
       filter,
       Number.isFinite(parsedBuckets) ? parsedBuckets : undefined,
     );
@@ -151,11 +184,20 @@ export const queryHandler = async (
       writeJson(res, 400, { error: "Missing path parameter" });
       return;
     }
-    if (shareFilter && !(await database.fileMatchesFilter(filePath, shareFilter))) {
+    if (
+      shareFilter &&
+      !(await database.fileQueries.fileMatchesFilter(filePath, shareFilter))
+    ) {
       writeJson(res, 403, { error: "Forbidden" });
       return;
     }
-    const faces = await database.faces.getPeopleFacesForFile(stripLeadingSlash(filePath));
+    // A share is read-only, so faces it could only offer for naming stay out.
+    const faces = await database.faces.getPeopleFacesForFile(
+      stripLeadingSlash(filePath),
+      {
+        includeUnclustered: !shareFilter,
+      },
+    );
     writeJson(res, 200, { faces });
     return;
   }
@@ -170,7 +212,11 @@ export const queryHandler = async (
     // faces, not the merged person it belongs to — see the comment on
     // getFaceClusterDetail's `exactCluster` option.
     const exactCluster = url.searchParams.get("exactCluster") === "true";
-    const detail = await database.faceClusters.getFaceClusterDetail({ filter, clusterId, exactCluster });
+    const detail = await database.faceClusters.getFaceClusterDetail({
+      filter,
+      clusterId,
+      exactCluster,
+    });
     writeJson(res, 200, detail);
     return;
   }
@@ -205,7 +251,7 @@ export const queryHandler = async (
           south: Number.parseFloat(southParam ?? ""),
         }
       : null;
-    const { clusters, total } = await database.queryGeoClusters({
+    const { clusters, total } = await database.geo.queryGeoClusters({
       filter,
       clusterSize,
       bounds,

@@ -1,16 +1,19 @@
-import { access } from "node:fs/promises";
 import path from "node:path";
 import { getMirroredCachedFilePath } from "../common/cacheUtils.ts";
 import type { StandardHeight } from "../common/standardHeights.ts";
 import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
+import { attempt } from "../common/result.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { getNormalizedLoad } from "../taskOrchestrator/systemLoad.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { generateVideoThumbnail } from "../videoProcessing/videoUtils.ts";
 import { convertImageToMultipleSizes, IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { convertEmbeddedThumbnail } from "./embeddedThumbnail.ts";
+import { config } from "../config/config.ts";
+import { fileExists } from "../common/fileExists.ts";
+import { diagnoseUnreadable, readFingerprint, sameFingerprint } from "./diagnoseUnreadable.ts";
 
 const log = getLogger("thumbnailBackfill");
 
@@ -40,6 +43,10 @@ const log = getLogger("thumbnailBackfill");
 // sweep) is simply regenerated on the next pass. The thumbnails it makes are
 // exempt from LRU eviction (see cacheEviction.ts), or the 10 GB budget would
 // slowly undo the work.
+//
+// A file that can't be decoded is remembered in the index (`unreadableFiles`)
+// and left alone until its size or mtime changes, or the owner asks for another
+// try. Any other failure is retried after TRANSIENT_RETRY_MS.
 // ---------------------------------------------------------------------------
 
 /** The two grid sizes a photo tile requests: `representation=micro`, then 320. */
@@ -51,9 +58,6 @@ const VIDEO_THUMBNAIL_READ_ESTIMATE_BYTES = 8 * 1024 * 1024;
 /** Used when the index has no size for a photo yet. */
 const DEFAULT_IMAGE_READ_ESTIMATE_BYTES = 5 * 1024 * 1024;
 
-const DEFAULT_MB_PER_SECOND = 10;
-/** 1-minute load average per CPU above which the pass waits for the machine to quieten. */
-const DEFAULT_MAX_LOAD = 0.5;
 const LOAD_POLL_MS = 5_000;
 /** Rest after each file, as a multiple of how long it took. 1 = work at most half the time. */
 const REST_PER_WORK = 1;
@@ -77,20 +81,9 @@ type ThumbnailBackfillConfig = ThumbnailBackfillLimits & {
   isEnabled: () => boolean;
 };
 
-const positiveNumber = (raw: string | undefined, fallback: number): number => {
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-};
-
 export const readThumbnailBackfillLimits = (
-  env: NodeJS.ProcessEnv = process.env,
-): ThumbnailBackfillLimits => ({
-  bytesPerSecond:
-    positiveNumber(env.PHOTRIX_THUMBNAIL_BACKFILL_MB_PER_SEC, DEFAULT_MB_PER_SECOND) *
-    1024 *
-    1024,
-  maxLoad: positiveNumber(env.PHOTRIX_THUMBNAIL_BACKFILL_MAX_LOAD, DEFAULT_MAX_LOAD),
-});
+  { mbPerSecond, maxLoad } = config().media.thumbnailBackfill,
+): ThumbnailBackfillLimits => ({ bytesPerSecond: mbPerSecond * 1024 * 1024, maxLoad });
 
 const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -116,12 +109,6 @@ export const createReadPacer = (
   };
 };
 
-const exists = (filePath: string): Promise<boolean> =>
-  access(filePath).then(
-    () => true,
-    () => false,
-  );
-
 type PlannedWork = { readBytes: number; run: () => Promise<unknown> };
 
 /**
@@ -134,7 +121,7 @@ export const planThumbnailWork = async (
   sizeInBytes: number | null,
 ): Promise<PlannedWork | null> => {
   if (mimeType.startsWith("video/")) {
-    if (await exists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, "jpg")))
+    if (await fileExists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, "jpg")))
       return null;
     return {
       readBytes: VIDEO_THUMBNAIL_READ_ESTIMATE_BYTES,
@@ -144,17 +131,17 @@ export const planThumbnailWork = async (
   }
 
   // The micro tile is either the JPEG's embedded EXIF thumbnail (160.micro2)
-  // or, when there is none, a full-decode 160 — see tryMicroThumbnail.
+  // or, when there is none, a full-decode 160 — see microThumbnail.ts.
   const [hasTile, hasEmbeddedMicro, hasDecodedMicro] = await Promise.all([
-    exists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
-    exists(
+    fileExists(getMirroredCachedFilePath(fullPath, TILE_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
+    fileExists(
       getMirroredCachedFilePath(
         fullPath,
         `${MICRO_HEIGHT}.micro2`,
         IMAGE_OUTPUT_EXTENSION,
       ),
     ),
-    exists(getMirroredCachedFilePath(fullPath, MICRO_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
+    fileExists(getMirroredCachedFilePath(fullPath, MICRO_HEIGHT, IMAGE_OUTPUT_EXTENSION)),
   ]);
   const hasMicro = hasEmbeddedMicro || hasDecodedMicro;
   if (hasTile && hasMicro) return null;
@@ -178,10 +165,12 @@ export const planThumbnailWork = async (
   };
 };
 
-// Files that failed this process's lifetime (corrupt, unsupported). Kept in
-// memory only, so a restart retries them once — there are few, and a failure
-// costs one read, not a retry loop: each is attempted at most once per process.
-const failedPaths = new Set<string>();
+/**
+ * When each file last failed for a reason that may not be its own fault (share
+ * unreachable, timeout, worker crash). In memory only: a restart may fix those.
+ */
+const transientFailures = new Map<string, number>();
+const TRANSIENT_RETRY_MS = 60 * 60_000;
 
 type ThumbnailBackfillDeps = {
   getLoad: () => number;
@@ -195,10 +184,15 @@ const defaultDeps: ThumbnailBackfillDeps = {
   now: Date.now,
 };
 
+/**
+ * One pass over the library. With `retryOnly` it takes just those files, however
+ * they failed before, and clears the marks of each one that turns out readable.
+ */
 export const processThumbnailBackfill = (
   database: IndexDatabase,
   config: ThumbnailBackfillConfig,
   deps: Partial<ThumbnailBackfillDeps> = {},
+  retryOnly?: ReadonlySet<string>,
 ): TaskRunner => {
   const { getLoad, sleep, now } = { ...defaultDeps, ...deps };
   const ctrl = createTaskController("Thumbnail backfill cancelled");
@@ -207,6 +201,7 @@ export const processThumbnailBackfill = (
   let checked = 0;
   let generated = 0;
   let failed = 0;
+  let unreadable = 0;
   let description = "Starting";
 
   // Waits out user activity (via the controller) and a busy machine, in either
@@ -234,10 +229,16 @@ export const processThumbnailBackfill = (
     // CANDIDATE_REFRESH_MS) resumes where it was and only adds what is new.
     const done = new Set<string>();
 
-    for (let fresh = true; fresh;) {
+    for (let fresh = true; fresh; ) {
       fresh = false;
       const listedAt = now();
-      const candidates = await database.getThumbnailBackfillCandidates();
+      const [allCandidates, remembered] = await Promise.all([
+        database.tasks.getThumbnailBackfillCandidates(),
+        database.unreadable.getFingerprints(),
+      ]);
+      const candidates = retryOnly
+        ? allCandidates.filter(({ relativePath }) => retryOnly.has(relativePath))
+        : allCandidates;
       total = candidates.length;
 
       for (const { relativePath, mimeType, sizeInBytes } of candidates) {
@@ -252,23 +253,57 @@ export const processThumbnailBackfill = (
         checked = done.size;
 
         const fullPath = path.join(database.storagePath, stripLeadingSlash(relativePath));
-        if (failedPaths.has(fullPath)) continue;
+        const lastFailedAt = transientFailures.get(fullPath);
+        if (
+          !retryOnly &&
+          lastFailedAt !== undefined &&
+          now() - lastFailedAt < TRANSIENT_RETRY_MS
+        )
+          continue;
         const work = await planThumbnailWork(fullPath, mimeType, sizeInBytes);
-        if (!work) continue;
+        if (!work) {
+          if (retryOnly) await database.unreadable.forget(relativePath);
+          continue;
+        }
+        const failedAs = remembered.get(relativePath);
+        if (failedAs && !retryOnly) {
+          const current = await attempt(readFingerprint(fullPath));
+          // Unreachable just now is no reason to think it has changed.
+          if (!current.ok || sameFingerprint(failedAs, current.value)) {
+            unreadable += 1;
+            continue;
+          }
+        }
 
         await pace(work.readBytes);
         // The pacing sleep can span the start of a user request; yield to it.
         await waitForTurn();
 
         const workStartedAt = now();
+        const before = await attempt(readFingerprint(fullPath));
         try {
+          if (!before.ok) throw before.error;
           await work.run();
           generated += 1;
           readBytes += work.readBytes;
+          transientFailures.delete(fullPath);
+          if (failedAs || retryOnly) await database.unreadable.forget(relativePath);
         } catch (err) {
-          failedPaths.add(fullPath);
-          failed += 1;
-          log.debug({ err, path: relativePath }, "Thumbnail backfill failed for file");
+          const diagnosis = before.ok
+            ? await diagnoseUnreadable(fullPath, before.value, err)
+            : null;
+          if (before.ok && diagnosis) {
+            unreadable += 1;
+            transientFailures.delete(fullPath);
+            await database.unreadable.remember(relativePath, before.value, diagnosis);
+          } else {
+            failed += 1;
+            transientFailures.set(fullPath, now());
+          }
+          log.debug(
+            { err, path: relativePath, unreadable: diagnosis?.reason },
+            "Thumbnail backfill failed for file",
+          );
         }
         await sleep(restAfter(now() - workStartedAt));
       }
@@ -280,6 +315,7 @@ export const processThumbnailBackfill = (
         total,
         generated,
         failed,
+        unreadable,
         readMB: Math.round(readBytes / 1024 / 1024),
         minutes: Math.round((now() - startedAt) / 60_000),
       },
@@ -299,7 +335,11 @@ export const processThumbnailBackfill = (
         itemsProcessed: checked,
         total,
         portionComplete: total > 0 ? Math.min(1, checked / total) : undefined,
-        description: `${description} (${generated} made${failed ? `, ${failed} failed` : ""})`,
+        description: `${description} (${[
+          `${generated} made`,
+          ...(failed ? [`${failed} failed`] : []),
+          ...(unreadable ? [`${unreadable} unreadable`] : []),
+        ].join(", ")})`,
       }),
     onComplete: () => completion,
   };

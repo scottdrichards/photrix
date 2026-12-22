@@ -1,26 +1,35 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { QuestionCircle20Filled, QuestionCircle20Regular } from "@fluentui/react-icons";
-import type { MomentClusterMember, PhotoItem, SearchSource, SearchSourceStatus } from "../../api";
+import type { PhotoItem, SearchSourceStatus } from "../../api";
+import { SEARCH_SOURCES } from "@photrix/filter-contract";
 import {
-  fetchMomentClusterDetail,
   fetchPhotos,
   fetchSemanticSearch,
   SearchUnavailableError,
 } from "../../api";
 import { Spinner } from "../../Spinner";
 import { useFilter } from "../filter/FilterContext";
+import { CLEARED_FILTERS, countActiveFilters } from "../filter/activeFilters";
 import { useSelectionContext } from "../selection/SelectionContext";
 import { ThumbnailTile } from "./ThumbnailTile";
 import { PhotoStackModal } from "./PhotoStackModal";
+import { useMomentStacks } from "./useMomentStacks";
 import { IDLE_SEARCH_ACTIVITY, publishSearchActivity } from "../search/searchActivity";
 import { SelectionActionBar } from "./SelectionActionBar";
 import { SortControl } from "./SortControl";
-import { SortDockPortal } from "./SortDockPortal";
+import { SortDockPortal } from "../../SortDockPortal";
 import { SearchModelLoading } from "../search/SearchModelLoading";
+import { NoGoodMatchNotice } from "./NoGoodMatchNotice";
 import { TopRailPortal } from "../TopRailPortal";
 import { ViewToggle } from "../ViewToggle";
-import { photoViewTransitionName, runWithViewTransition } from "../viewTransition";
+import { photoViewTransitionName } from "../viewTransition";
+import { isSelectionShareView } from "../../hooks/useShareFilter";
 import css from "./ThumbnailGrid.module.css";
+
+// A link to chosen photos is a flat set: every file the owner picked, no
+// stacks, no view switcher or sort to reach anything else. Read once, like
+// share mode itself.
+const SELECTION_SHARE = isSelectionShareView();
 
 const PAGE_SIZE = 200;
 /**
@@ -41,25 +50,32 @@ const SEARCH_PAGE_SIZE = 50;
  */
 const LOAD_MORE_MARGIN_PX = 2000;
 const numberFormatter = new Intl.NumberFormat();
-const ALL_SEARCH_SOURCES: readonly SearchSource[] = ["image", "audio", "transcript"];
 
 type ThumbnailGridProps = {
   view: "library" | "people";
   onViewChange: (view: "library" | "people") => void;
   /** Reports the current result total (null while nothing has loaded yet) so
    * the header subtitle can show it without duplicating this fetch. */
-  onTotalChange?: (total: number | null) => void;
+  onTotalChange?: (total: number | null, isLowerBound?: boolean) => void;
 };
 
 const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: ThumbnailGridProps) => {
-  const { filter } = useFilter();
-  const { setItems } = useSelectionContext();
+  const { filter, setFilter } = useFilter();
+  const { setItems, selectByPath } = useSelectionContext();
+  // A link to one photo opens straight into it, once.
+  const autoOpenedRef = useRef(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{
     items: PhotoItem[];
     total: number;
+    totalIsLowerBound?: boolean;
+    noGoodMatch?: boolean;
+    closestOnly?: boolean;
     filterUsed: typeof filter;
   } | null>(null);
+  // A search with no good match comes back as its closest few; this asks for
+  // every result instead. Reset with each new search.
+  const [allMatches, setAllMatches] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // Per-source outcome of the current search (which modalities answered, which
@@ -76,84 +92,17 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   // change what's returned, only whether the reason is displayed.
   const [showMatchReasons, setShowMatchReasons] = useState(false);
 
-  // The moment cluster whose "more options" modal (permanently unstack / pick
-  // a different representative) is currently open, or null. This is now a
-  // secondary path reached via the tile's kebab — the primary click (the
-  // stack/restack badge) toggles inline unstacking directly, below.
-  const [expandedStackClusterId, setExpandedStackClusterId] = useState<string | null>(
-    null,
-  );
-  // Clusters currently shown inline-unstacked (every member as its own tile,
-  // in place of the single collapsed representative) — client-only, never
-  // persisted, toggled by clicking the stack/restack badge. Cleared on
-  // navigation away (new filter/search) since it's explicitly a "this view"
-  // affordance, not a saved preference.
-  const [openStackClusterIds, setOpenStackClusterIds] = useState<Set<string>>(new Set());
-  // Fetched member lists, keyed by clusterId, kept around independently of
-  // openStackClusterIds so toggling a stack closed and back open again reuses
-  // the fetch instead of re-requesting it every time.
-  const [clusterMembersCache, setClusterMembersCache] = useState<
-    Map<string, MomentClusterMember[]>
-  >(new Map());
-  // Clusters permanently dissolved via the modal. The gallery query result
-  // still has the (now-stale) representative row with its old
-  // momentClusterId/momentClusterSize until the next fetch; tracking this
-  // client-side makes the badge disappear immediately instead of waiting on a
-  // refetch.
-  const [dissolvedClusterIds, setDissolvedClusterIds] = useState<Set<string>>(new Set());
-
-  // Toggles a cluster between collapsed and inline-unstacked. Shared by both
-  // the stack badge (collapsed -> unstacked, fetching+caching members on
-  // first use) and the restack badge on an unstacked member (unstacked ->
-  // collapsed, no fetch needed) — which one happens falls out of whether
-  // `clusterId` is already open, so both badges can wire up the exact same
-  // callback.
-  //
-  // Animates via the View Transitions API (runWithViewTransition) whenever
-  // the DOM shape change is *synchronous* — closing (collapsing back down)
-  // and re-opening from the cache both qualify, since nothing has to wait on
-  // a network round trip. The very first expand of a given cluster
-  // deliberately does NOT animate: the API supports an async callback (it'll
-  // wait for a returned promise before capturing the "after" state), but
-  // that would mean the browser holds a static screenshot of the page for
-  // however long the fetch takes — a worse trade than just skipping the
-  // animation on this one (first-time-only, forever-after-cached) path.
-  const handleToggleStack = (clusterId: string) => {
-    const isCurrentlyOpen = openStackClusterIds.has(clusterId);
-
-    if (isCurrentlyOpen) {
-      runWithViewTransition(() => {
-        setOpenStackClusterIds((prev) => {
-          const next = new Set(prev);
-          next.delete(clusterId);
-          return next;
-        });
-      });
-      return;
-    }
-
-    if (clusterMembersCache.has(clusterId)) {
-      runWithViewTransition(() => {
-        setOpenStackClusterIds((prev) => new Set(prev).add(clusterId));
-      });
-      return;
-    }
-
-    setOpenStackClusterIds((prev) => new Set(prev).add(clusterId));
-    fetchMomentClusterDetail(clusterId)
-      .then((detail) => {
-        setClusterMembersCache((prev) => new Map(prev).set(clusterId, detail?.members ?? []));
-      })
-      .catch(() => {
-        // Revert the optimistic open on failure — otherwise the tile looks
-        // toggled but silently shows nothing, with no way to tell why.
-        setOpenStackClusterIds((prev) => {
-          const next = new Set(prev);
-          next.delete(clusterId);
-          return next;
-        });
-      });
-  };
+  // Moment stacks opened inline, their fetched members, and the "more
+  // options" modal: see useMomentStacks.
+  const {
+    expandedStackClusterId,
+    setExpandedStackClusterId,
+    openStackClusterIds,
+    clusterMembersCache,
+    dissolvedClusterIds,
+    markDissolved,
+    handleToggleStack,
+  } = useMomentStacks(filter);
 
   // Reset paging during render rather than in an effect. As an effect, the fetch
   // effect below still ran once with the *previous* page against the new filter
@@ -166,8 +115,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   if (lastFilterRef.current !== filter) {
     lastFilterRef.current = filter;
     if (page !== 1) setPage(1);
-    if (openStackClusterIds.size > 0) setOpenStackClusterIds(new Set());
-    if (clusterMembersCache.size > 0) setClusterMembersCache(new Map());
+    if (allMatches) setAllMatches(false);
   }
 
   useEffect(() => {
@@ -186,6 +134,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           limit: SEARCH_PAGE_SIZE,
           offset: (page - 1) * SEARCH_PAGE_SIZE,
           signal: abortController.signal,
+          allMatches,
           ...filterOptions,
         })
       : fetchPhotos({
@@ -193,6 +142,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           pageSize: PAGE_SIZE,
           signal: abortController.signal,
           ...filterOptions,
+          ...(SELECTION_SHARE ? { collapseMomentClusters: false } : {}),
         });
 
     fetchPromise
@@ -234,7 +184,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
         setError(
           semanticQuery
             ? "Search models are still loading. Try again in a few seconds."
-            : "Failed to fetch photos",
+            : "Couldn't load your photos. Check your connection and try again.",
         );
       })
       .finally(() => {
@@ -247,15 +197,23 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
     return () => {
       abortController.abort(abortOnDisposed);
     };
-  }, [filter, page, retryNonce]);
+  }, [filter, page, retryNonce, allMatches]);
 
   useEffect(() => {
     setItems(data?.items ?? []);
   }, [data, setItems]);
 
   useEffect(() => {
-    onTotalChange?.(data?.total ?? null);
-  }, [data?.total, onTotalChange]);
+    if (!SELECTION_SHARE || autoOpenedRef.current) return;
+    const only = data?.total === 1 ? data.items[0] : undefined;
+    if (!only) return;
+    autoOpenedRef.current = true;
+    selectByPath(only.path);
+  }, [data, selectByPath]);
+
+  useEffect(() => {
+    onTotalChange?.(data?.total ?? null, data?.totalIsLowerBound === true);
+  }, [data?.total, data?.totalIsLowerBound, onTotalChange]);
 
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
@@ -300,7 +258,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   // and flash a check before the progress ring.
   const searchingFirstPage =
     page === 1 && !error && (loading || data?.filterUsed !== filter);
-  const enabledSources = filter.searchSources ?? ALL_SEARCH_SOURCES;
+  const enabledSources = filter.searchSources ?? SEARCH_SOURCES;
   useEffect(() => {
     publishSearchActivity(
       semanticActive
@@ -315,9 +273,16 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
     );
   }, [semanticActive, searchingFirstPage, searchOutcome, enabledSources]);
   useEffect(() => () => publishSearchActivity(IDLE_SEARCH_ACTIVITY), []);
+  // An empty grid with a filter on says so and offers the way back, rather
+  // than reading as an empty library.
+  const filtersOn = countActiveFilters(filter) > 0;
   const emptyMessage = filter.semanticQuery
-    ? "No results found for your search."
-    : "No photos yet. Upload some to get started.";
+    ? filtersOn
+      ? "No results for your search with these filters."
+      : "No results found for your search."
+    : filtersOn
+      ? "No photos match these filters."
+      : "No photos yet. Photos in your library folder show up here once they're indexed.";
   // Feedback #113/#141: a semantic search's `total` (see searchRequestHandler)
   // can exceed the items rendered so far -- scrolling to the sentinel below
   // now loads the next page (#141; it used to be capped with no way to see
@@ -327,23 +292,32 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
   // redundant.
   const resultCountLabel =
     data && filter.semanticQuery && data.items.length < data.total
-      ? `Showing ${numberFormatter.format(data.items.length)} of ${numberFormatter.format(data.total)} results`
+      ? `Showing ${numberFormatter.format(data.items.length)} of ${numberFormatter.format(data.total)}${data.totalIsLowerBound ? "+" : ""} results`
       : null;
   const showInitialLoading = loading && !data;
 
   return (
     <>
-      <TopRailPortal>
-        <ViewToggle view={view} onViewChange={onViewChange} />
-      </TopRailPortal>
+      {!SELECTION_SHARE && (
+        <TopRailPortal>
+          <ViewToggle view={view} onViewChange={onViewChange} />
+        </TopRailPortal>
+      )}
       {/* Feedback #122/#123: used to live in-flow in .statusRow above the
           grid, pushing every tile down whenever it was visible. A user
           comment then found that sharing the view-toggle pill's floating
           dock made the two stack (rather than sit in a row) and broke
           SortControl's clicks outright, so it now gets its own dock,
           pinned to the bottom-right — see SortDockPortal. */}
-      <SortDockPortal>{data && <SortControl />}</SortDockPortal>
-      {error ? <h3>{error}</h3> : null}
+      {!SELECTION_SHARE && <SortDockPortal>{data && <SortControl />}</SortDockPortal>}
+      {error ? (
+        <div className={css.errorState} role="alert">
+          <h3>{error}</h3>
+          <button type="button" className="btn" onClick={handleRetrySearch}>
+            Try again
+          </button>
+        </div>
+      ) : null}
       {data ? (
         <div className={css.statusRow} aria-live="polite">
           {resultCountLabel && <span>{resultCountLabel}</span>}
@@ -372,6 +346,17 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
             </button>
           )}
         </div>
+      ) : null}
+      {data?.noGoodMatch && filter.semanticQuery && data.items.length > 0 ? (
+        <NoGoodMatchNotice
+          query={filter.semanticQuery}
+          shown={data.items.length}
+          closestOnly={data.closestOnly === true}
+          onShowAll={() => {
+            setPage(1);
+            setAllMatches(true);
+          }}
+        />
       ) : null}
       <div
         data-testid="thumbnail-grid"
@@ -470,7 +455,14 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
           search doesn't have. Say what happened; the status icon in the search
           bar has the per-source detail and lights up once a model is ready. */}
       {!loading && data && data.items.length === 0 && !searchFailedSomewhere && (
-        <h3>{emptyMessage}</h3>
+        <div className={css.emptyState}>
+          <h3>{emptyMessage}</h3>
+          {filtersOn && (
+            <button type="button" className="btn" onClick={() => setFilter(CLEARED_FILTERS)}>
+              Clear filters
+            </button>
+          )}
+        </div>
       )}
       {!loading && data && data.items.length === 0 && searchFailedSomewhere && searchOutcome && (
         <SearchModelLoading outcome={searchOutcome} onRetry={handleRetrySearch} />
@@ -479,15 +471,7 @@ const ThumbnailGridComponent = ({ view, onViewChange, onTotalChange }: Thumbnail
       <PhotoStackModal
         clusterId={expandedStackClusterId}
         onDismiss={() => setExpandedStackClusterId(null)}
-        onPermanentlyDissolved={(clusterId) => {
-          setDissolvedClusterIds((prev) => new Set(prev).add(clusterId));
-          setOpenStackClusterIds((prev) => {
-            if (!prev.has(clusterId)) return prev;
-            const next = new Set(prev);
-            next.delete(clusterId);
-            return next;
-          });
-        }}
+        onPermanentlyDissolved={markDissolved}
       />
     </>
   );

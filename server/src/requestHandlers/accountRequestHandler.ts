@@ -1,8 +1,6 @@
-import { createHash } from "node:crypto";
 import type http from "node:http";
+import type { RouteCaller } from "../auth/routeAuth.ts";
 import {
-  extractToken,
-  getSessionUsername,
   issueApiToken,
   listApiTokens,
   listSessions,
@@ -11,8 +9,9 @@ import {
   revokeApiToken,
   revokeOtherSessions,
   revokeSessionsForUser,
+  revokeSessionById,
   revokeShareLink,
-  revokeToken,
+  tokenId,
 } from "../auth/authService.ts";
 import {
   deletePasskey,
@@ -23,47 +22,50 @@ import {
 import { classifyIp, compareSessionsForList } from "../auth/ipLocation.ts";
 import { roughPlacesFor } from "../auth/ipGeolocation.ts";
 import { writeJson } from "../common/writeJson.ts";
-import { readJsonRequest } from "../common/readBody.ts";
+import { readValidatedJson } from "../common/readValidatedJson.ts";
+import { z } from "zod";
 
-// A stable, non-secret handle for a token so the browser can reference a session
-// or API token for revocation without ever holding the raw bearer value.
-const idOf = (token: string): string =>
-  createHash("sha256").update(token).digest("hex").slice(0, 16);
-
-type Resolved = { username: string; token: string };
-
-const resolveSession = (
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Resolved | null => {
-  const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-  const token = extractToken(
-    req.headers["authorization"],
-    parsedUrl.searchParams.get("token"),
-  );
-  const username = token ? getSessionUsername(token) : null;
-  if (!token || !username) {
-    writeJson(res, 401, { error: "Unauthorized" });
-    return null;
-  }
-  return { username, token };
+type RouteContext = {
+  req: http.IncomingMessage;
+  res: http.ServerResponse;
+  username: string;
+  /** The caller's own session token, so "the current session" can be told apart. */
+  token: string;
 };
 
-// Routes every /api/account/* request. Requires an interactive login session
-// (API/share tokens do not resolve to a username, so they are rejected here).
-export const accountRequestHandler = async (
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Promise<void> => {
-  const session = resolveSession(req, res);
-  if (!session) return;
-  const { username, token } = session;
+// Ids and tokens here are opaque strings the server handed out; the caps are
+// far above their real length. An empty body counts as `{}`, so a missing
+// field gets the field's own message.
+const MAX_ID_LENGTH = 512;
+const MAX_KEY_NAME_LENGTH = 100;
 
-  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-  const method = req.method ?? "GET";
+/** `{ [field]: string }`, answering "<field> required" for anything else. */
+const requiredString = <Field extends string>(field: Field) => {
+  const error = `${field} required`;
+  return z.object(
+    { [field]: z.string({ error }).max(MAX_ID_LENGTH, error) } as Record<
+      Field,
+      z.ZodString
+    >,
+    { error },
+  );
+};
+const idBody = requiredString("id");
+const credentialIdBody = requiredString("credentialId");
+const tokenBody = requiredString("token");
+const NEW_KEY = `name must be text of at most ${MAX_KEY_NAME_LENGTH} characters`;
+const newKeyBody = z.object(
+  { name: z.string({ error: NEW_KEY }).max(MAX_KEY_NAME_LENGTH, NEW_KEY).optional() },
+  { error: NEW_KEY },
+);
 
-  // GET /api/account — whoami
-  if (pathname === "/api/account" && method === "GET") {
+const readBody = <Schema extends z.ZodType>({ req, res }: RouteContext, schema: Schema) =>
+  readValidatedJson(req, res, schema, { withPath: false, ifEmpty: {} });
+
+/** Every route, keyed by `METHOD /path`. */
+const routes: Record<string, (ctx: RouteContext) => void | Promise<void>> = {
+  // Whoami.
+  "GET /api/account": ({ res, username }) => {
     writeJson(res, 200, {
       username,
       // Passkeys only make sense once the server is configured with a real
@@ -72,97 +74,77 @@ export const accountRequestHandler = async (
       // client keeps the section hidden rather than show dead controls.
       passkeysAvailable: isPasskeySupported() && isPublicOriginConfigured(),
     });
-    return;
-  }
+  },
 
   // --- MCP keys (personal API tokens) ---
-  if (pathname === "/api/account/mcp-keys" && method === "GET") {
+  "GET /api/account/mcp-keys": async ({ res, username }) => {
     const keys = await listApiTokens(username);
     writeJson(res, 200, {
       keys: keys.map((k) => ({
-        id: idOf(k.token),
+        id: k.id,
         name: k.name,
         createdAt: k.createdAt,
         lastUsedAt: k.lastUsedAt,
       })),
     });
-    return;
-  }
+  },
 
-  if (pathname === "/api/account/mcp-keys" && method === "POST") {
-    const body = await readJsonRequest<{ name?: unknown }>(req, res, { ifEmpty: {} });
+  "POST /api/account/mcp-keys": async (ctx) => {
+    const body = await readBody(ctx, newKeyBody);
     if (!body) return;
-    const name =
-      typeof body.name === "string" && body.name.trim() ? body.name.trim() : "MCP key";
-    const { token: newToken, createdAt } = issueApiToken(username, name);
+    const name = body.name?.trim() || "MCP key";
+    const { token: newToken, createdAt } = issueApiToken(ctx.username, name);
     // The raw token is returned exactly once, at creation.
-    writeJson(res, 200, { token: newToken, id: idOf(newToken), name, createdAt });
-    return;
-  }
+    writeJson(ctx.res, 200, { token: newToken, id: tokenId(newToken), name, createdAt });
+  },
 
-  if (pathname === "/api/account/mcp-keys/revoke" && method === "POST") {
-    const body = await readJsonRequest<{ id?: unknown }>(req, res, { ifEmpty: {} });
+  "POST /api/account/mcp-keys/revoke": async (ctx) => {
+    const body = await readBody(ctx, idBody);
     if (!body) return;
-    if (typeof body.id !== "string") {
-      writeJson(res, 400, { error: "id required" });
-      return;
-    }
-    const match = (await listApiTokens(username)).find((k) => idOf(k.token) === body.id);
-    if (!match || !(await revokeApiToken(username, match.token))) {
-      writeJson(res, 404, { error: "Key not found" });
-      return;
-    }
-    writeJson(res, 200, { ok: true });
-    return;
-  }
+    const ok = await revokeApiToken(ctx.username, body.id);
+    writeJson(ctx.res, ok ? 200 : 404, ok ? { ok: true } : { error: "Key not found" });
+  },
 
   // --- Passkeys ---
-  if (pathname === "/api/account/passkeys" && method === "GET") {
-    const passkeys = await listPasskeys(username);
-    writeJson(res, 200, { passkeys });
-    return;
-  }
+  "GET /api/account/passkeys": async ({ res, username }) => {
+    writeJson(res, 200, { passkeys: await listPasskeys(username) });
+  },
 
-  if (pathname === "/api/account/passkeys/remove" && method === "POST") {
-    const body = await readJsonRequest<{ credentialId?: unknown }>(req, res, { ifEmpty: {} });
+  "POST /api/account/passkeys/remove": async (ctx) => {
+    const body = await readBody(ctx, credentialIdBody);
     if (!body) return;
-    if (typeof body.credentialId !== "string") {
-      writeJson(res, 400, { error: "credentialId required" });
-      return;
-    }
-    const ok = await deletePasskey(username, body.credentialId);
-    writeJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: "Passkey not found" });
-    return;
-  }
+    const ok = await deletePasskey(ctx.username, body.credentialId);
+    writeJson(
+      ctx.res,
+      ok ? 200 : 404,
+      ok ? { ok: true } : { error: "Passkey not found" },
+    );
+  },
 
   // --- Share links ---
-  if (pathname === "/api/account/share-links" && method === "GET") {
-    const links = await listShareLinks(username);
-    writeJson(res, 200, { links });
-    return;
-  }
+  "GET /api/account/share-links": async ({ res, username }) => {
+    writeJson(res, 200, { links: await listShareLinks(username) });
+  },
 
-  if (pathname === "/api/account/share-links/revoke" && method === "POST") {
-    const body = await readJsonRequest<{ token?: unknown }>(req, res, { ifEmpty: {} });
+  "POST /api/account/share-links/revoke": async (ctx) => {
+    const body = await readBody(ctx, tokenBody);
     if (!body) return;
-    if (typeof body.token !== "string") {
-      writeJson(res, 400, { error: "token required" });
-      return;
-    }
-    const ok = await revokeShareLink(username, body.token);
-    writeJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: "Link not found" });
-    return;
-  }
+    const ok = await revokeShareLink(ctx.username, body.token);
+    writeJson(ctx.res, ok ? 200 : 404, ok ? { ok: true } : { error: "Link not found" });
+  },
 
-  if (pathname === "/api/account/share-links/revoke-all" && method === "POST") {
+  "POST /api/account/share-links/revoke-all": async ({ res, username }) => {
     const count = await revokeAllShareLinksForUser(username);
     writeJson(res, 200, { ok: true, count });
-    return;
-  }
+  },
 
   // --- Sessions ---
-  if (pathname === "/api/account/sessions" && method === "GET") {
-    const sessions = listSessions(username).map((s) => ({ session: s, ...classifyIp(s.ip) }));
+  "GET /api/account/sessions": async ({ res, username, token }) => {
+    const currentId = tokenId(token);
+    const sessions = listSessions(username).map((s) => ({
+      session: s,
+      ...classifyIp(s.ip),
+    }));
     // Rough place names for internet sessions only (feedback #152). Best effort:
     // waits a moment at most, and a failed lookup just leaves the place out.
     const places = await roughPlacesFor(
@@ -171,50 +153,56 @@ export const accountRequestHandler = async (
     writeJson(res, 200, {
       sessions: sessions
         .map(({ session: s, ip, label }) => ({
-          id: idOf(s.token),
+          id: s.id,
           createdAt: s.createdAt,
           lastSeenAt: s.lastSeenAt,
-          current: s.token === token,
+          current: s.id === currentId,
           ip,
           location: label,
           place: (ip && places.get(ip)) ?? null,
         }))
         .sort(compareSessionsForList),
     });
-    return;
-  }
+  },
 
-  if (pathname === "/api/account/sessions/revoke" && method === "POST") {
-    const body = await readJsonRequest<{ id?: unknown }>(req, res, { ifEmpty: {} });
+  "POST /api/account/sessions/revoke": async (ctx) => {
+    const body = await readBody(ctx, idBody);
     if (!body) return;
-    if (typeof body.id !== "string") {
-      writeJson(res, 400, { error: "id required" });
-      return;
-    }
-    const match = listSessions(username).find((s) => idOf(s.token) === body.id);
-    if (!match) {
-      writeJson(res, 404, { error: "Session not found" });
-      return;
-    }
-    await revokeToken(match.token);
-    writeJson(res, 200, { ok: true });
-    return;
-  }
+    const ok = await revokeSessionById(ctx.username, body.id);
+    writeJson(
+      ctx.res,
+      ok ? 200 : 404,
+      ok ? { ok: true } : { error: "Session not found" },
+    );
+  },
 
-  if (pathname === "/api/account/sessions/revoke-all" && method === "POST") {
+  "POST /api/account/sessions/revoke-all": async ({ res, username }) => {
     await revokeSessionsForUser(username);
     writeJson(res, 200, { ok: true });
-    return;
-  }
+  },
 
   // Cleans up every other session (old devices, cleared-storage re-logins,
   // etc.) while keeping the caller signed in — the non-destructive alternative
   // to "sign out everywhere".
-  if (pathname === "/api/account/sessions/revoke-others" && method === "POST") {
+  "POST /api/account/sessions/revoke-others": async ({ res, username, token }) => {
     await revokeOtherSessions(username, token);
     writeJson(res, 200, { ok: true });
+  },
+};
+
+// Routes every /api/account/* request, for the interactive login session that
+// the route's `auth: "session"` resolved.
+export const accountRequestHandler = async (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  { username, token }: RouteCaller,
+): Promise<void> => {
+  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+  const key = `${req.method ?? "GET"} ${pathname}`;
+  const route = Object.hasOwn(routes, key) ? routes[key] : undefined;
+  if (!route) {
+    writeJson(res, 404, { error: "Not found" });
     return;
   }
-
-  writeJson(res, 404, { error: "Not found" });
+  await route({ req, res, username, token });
 };

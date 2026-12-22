@@ -3,29 +3,34 @@ import { EventEmitter } from "node:events";
 import type http from "node:http";
 import Database from "better-sqlite3";
 import type { AsyncSqlite } from "../common/asyncSqlite.ts";
+import { overrideConfig } from "../config/config.fixture.ts";
 
 // Sessions from public test addresses must not reach a real IP-location
 // service. The one test about place names turns lookups back on with a stub.
-process.env.PHOTRIX_IP_LOCATION = "off";
+overrideConfig({ PHOTRIX_IP_LOCATION: "off" });
 
 // A minimal stand-in for AsyncSqlite backed by a real in-memory sqlite db, just
 // enough of the surface (all/run/get with the "sql, ...params" calling
 // convention used throughout authService.ts) to exercise real SQL — needed for
 // listShareLinks, whose revoked-link filtering lives in the query itself.
-const makeTestDb = (): AsyncSqlite => {
-  const raw = new Database(":memory:");
+const makeTestDb = (raw = new Database(":memory:")): AsyncSqlite => {
   raw.exec(
     "CREATE TABLE share_links (token TEXT PRIMARY KEY, username TEXT, label TEXT, createdAt INTEGER, revokedAt INTEGER)",
   );
+  raw.exec("CREATE TABLE share_link_selections (token TEXT PRIMARY KEY, paths TEXT)");
   raw.exec(
     "CREATE TABLE auth_sessions (token TEXT PRIMARY KEY, username TEXT, createdAt INTEGER, ip TEXT, lastSeenAt INTEGER)",
   );
   raw.exec(
     "CREATE TABLE api_tokens (token TEXT PRIMARY KEY, username TEXT, name TEXT, createdAt INTEGER, lastUsedAt INTEGER)",
   );
+  raw.exec(
+    "CREATE TABLE webauthn_credentials (credentialId TEXT PRIMARY KEY, username TEXT, publicKey TEXT, counter INTEGER, transports TEXT, name TEXT, createdAt INTEGER)",
+  );
   return {
     all: async (sql: string, ...params: unknown[]) => raw.prepare(sql).all(...params),
     run: async (sql: string, ...params: unknown[]) => raw.prepare(sql).run(...params),
+    runBookkeeping: async (sql: string, ...params: unknown[]) => raw.prepare(sql).run(...params),
     get: async (sql: string, ...params: unknown[]) => raw.prepare(sql).get(...params),
     exec: async (sql: string) => {
       raw.exec(sql);
@@ -73,21 +78,48 @@ const makeReq = (url: string, method: string, token: string | null, body?: unkno
   return req;
 };
 
+// Runs the handler as createServer runs its route, whose `auth: "session"`
+// answers anyone without a login session before the handler sees them.
 const load = async () => {
-  const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+  const { accountRequestHandler: handle } = await import("./accountRequestHandler.ts");
+  const { resolveRouteCaller } = await import("../auth/routeAuth.ts");
+  const { writeJson } = await import("../common/writeJson.ts");
   const authService = await import("../auth/authService.ts");
+  const accountRequestHandler = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const caller = resolveRouteCaller(req, "session");
+    if ("status" in caller) {
+      writeJson(res, caller.status, { error: caller.error });
+      return;
+    }
+    await handle(req, res, caller);
+  };
   return { accountRequestHandler, authService };
 };
 
 describe("accountRequestHandler", () => {
   it("rejects requests without a login session", async () => {
-    const { accountRequestHandler, authService } = await load();
-    const apiToken = authService.issueApiToken("alice", "k").token;
+    overrideConfig({ PHOTRIX_ACCOUNTS: JSON.stringify([{ username: "alice", password: "pw" }]) });
+    try {
+      const { accountRequestHandler, authService } = await load();
+      const apiToken = authService.issueApiToken("alice", "k").token;
+      const { res, getStatus } = createJsonResponse();
+
+      // An API token is not an interactive session, so it must be rejected.
+      await accountRequestHandler(makeReq("/api/account", "GET", apiToken), res);
+      expect(getStatus()).toBe(403);
+    } finally {
+      overrideConfig({ PHOTRIX_ACCOUNTS: undefined });
+    }
+  });
+
+  it("does not answer 401 when auth is disabled, so the client is not bounced to a login screen", async () => {
+    const { accountRequestHandler } = await load();
     const { res, getStatus } = createJsonResponse();
 
-    // An API token is not an interactive session, so it must be rejected.
-    await accountRequestHandler(makeReq("/api/account", "GET", apiToken), res);
-    expect(getStatus()).toBe(401);
+    // The client treats any 401 as "signed out". With auth off there is
+    // nothing to sign in to, so opening the Account panel must not log out.
+    await accountRequestHandler(makeReq("/api/account", "GET", null), res);
+    expect(getStatus()).toBe(404);
   });
 
   it("returns the current username for a session token", async () => {
@@ -168,7 +200,7 @@ describe("accountRequestHandler", () => {
 
     await authService.revokeToken(carolToken);
     await authService.revokeToken(malloryToken);
-    await authService.revokeApiToken("carol", carolKey.token);
+    await authService.revokeApiToken("carol", carolKeyId);
   });
 
   it("lists sessions with a current marker and signs out everywhere", async () => {
@@ -196,7 +228,7 @@ describe("accountRequestHandler", () => {
 
   it("names the rough place of an internet session, and never looks up a local one", async () => {
     const realFetch = globalThis.fetch;
-    delete process.env.PHOTRIX_IP_LOCATION;
+    overrideConfig({ PHOTRIX_IP_LOCATION: undefined });
     const asked: string[] = [];
     const stub = async (url: string) => {
       asked.push(url);
@@ -224,7 +256,7 @@ describe("accountRequestHandler", () => {
       await authService.revokeToken(remote);
     } finally {
       globalThis.fetch = realFetch;
-      process.env.PHOTRIX_IP_LOCATION = "off";
+      overrideConfig({ PHOTRIX_IP_LOCATION: "off" });
     }
   });
 
@@ -308,8 +340,47 @@ describe("accountRequestHandler", () => {
     await authService.revokeToken(token);
   });
 
+  it("lists and revokes a share link minted with an MCP key", async () => {
+    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars" });
+    try {
+      const { accountRequestHandler, authService } = await load();
+      const { authShareTokenHandler } = await import("./authRequestHandler.ts");
+      await authService.initAuthService(makeTestDb());
+      const session = authService.issueToken("ivy");
+      const key = authService.issueApiToken("ivy", "agent").token;
+
+      const { resolveRouteCaller } = await import("../auth/routeAuth.ts");
+      const minted = createJsonResponse();
+      const mintRequest = makeReq("/api/auth/share-token", "POST", key, {
+        filter: { rating: { min: 4 } },
+        label: "From key",
+      });
+      // The route's `auth: "owner"` resolves an MCP key to the account that owns it.
+      const owner = resolveRouteCaller(mintRequest, "owner");
+      if ("status" in owner) throw new Error(`Route refused the key: ${owner.status}`);
+      await authShareTokenHandler(mintRequest, minted.res, {} as never, owner.username);
+      expect(minted.getStatus()).toBe(200);
+      const shareToken = minted.getJson<{ token: string }>().token;
+      await new Promise((r) => setTimeout(r, 0));
+
+      const listed = createJsonResponse();
+      await accountRequestHandler(makeReq("/api/account/share-links", "GET", session), listed.res);
+      const { links } = listed.getJson<{ links: Array<{ token: string; label: string }> }>();
+      expect(links.map((l) => l.label)).toEqual(["From key"]);
+
+      const revoked = createJsonResponse();
+      await accountRequestHandler(
+        makeReq("/api/account/share-links/revoke", "POST", session, { token: links[0].token }),
+        revoked.res,
+      );
+      expect(revoked.getStatus()).toBe(200);
+      expect(authService.validateToken(shareToken)).toBe(false);
+    } finally {
+      overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: undefined });
+    }
+  });
+
   it("only reports passkeysAvailable once a public RP origin is configured", async () => {
-    const previous = process.env.PHOTRIX_RP_ORIGIN;
     const { accountRequestHandler, authService } = await load();
     const passkeyService = await import("../auth/passkeyService.ts");
     // Passkey storage is "ready" (db configured) in both cases — only the RP
@@ -317,20 +388,50 @@ describe("accountRequestHandler", () => {
     passkeyService.initPasskeyService(makeTestDb());
     const token = authService.issueToken("henry");
 
-    delete process.env.PHOTRIX_RP_ORIGIN;
+    overrideConfig({ PHOTRIX_RP_ORIGIN: undefined });
     const withoutOrigin = createJsonResponse();
     await accountRequestHandler(makeReq("/api/account", "GET", token), withoutOrigin.res);
     expect(withoutOrigin.getJson<{ passkeysAvailable: boolean }>().passkeysAvailable).toBe(
       false,
     );
 
-    process.env.PHOTRIX_RP_ORIGIN = "https://photos.example.com";
+    overrideConfig({ PHOTRIX_RP_ORIGIN: "https://photos.example.com" });
     const withOrigin = createJsonResponse();
     await accountRequestHandler(makeReq("/api/account", "GET", token), withOrigin.res);
     expect(withOrigin.getJson<{ passkeysAvailable: boolean }>().passkeysAvailable).toBe(true);
 
     await authService.revokeToken(token);
-    if (previous === undefined) delete process.env.PHOTRIX_RP_ORIGIN;
-    else process.env.PHOTRIX_RP_ORIGIN = previous;
+    overrideConfig({ PHOTRIX_RP_ORIGIN: undefined });
+  });
+});
+
+describe("account request bodies", () => {
+  it.each([
+    ["/api/account/mcp-keys/revoke", undefined, "id required"],
+    ["/api/account/mcp-keys/revoke", { id: 3 }, "id required"],
+    ["/api/account/sessions/revoke", { id: "x".repeat(513) }, "id required"],
+    ["/api/account/passkeys/remove", {}, "credentialId required"],
+    ["/api/account/share-links/revoke", { token: null }, "token required"],
+    ["/api/account/mcp-keys", { name: 5 }, "name must be text of at most 100 characters"],
+    ["/api/account/mcp-keys", { name: "x".repeat(101) }, "name must be text of at most 100 characters"],
+  ])("POST %s with %j is a 400", async (url, body, error) => {
+    const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+    const { res, getStatus, getJson } = createJsonResponse();
+    await accountRequestHandler(makeReq(url, "POST", null, body), res, {
+      username: "alice",
+      token: "t",
+    });
+    expect(getStatus()).toBe(400);
+    expect(getJson()).toEqual({ error });
+  });
+
+  it("answers 404 for a method a path doesn't take", async () => {
+    const { accountRequestHandler } = await import("./accountRequestHandler.ts");
+    const { res, getStatus } = createJsonResponse();
+    await accountRequestHandler(makeReq("/api/account/sessions/revoke", "GET", null), res, {
+      username: "alice",
+      token: "t",
+    });
+    expect(getStatus()).toBe(404);
   });
 });

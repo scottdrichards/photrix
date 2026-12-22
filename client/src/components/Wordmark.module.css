@@ -1,0 +1,82 @@
+/* The focus effect is driven from wordmarkFocus.ts with the Web Animations
+   API: the blur, scale and cloud opacity come from a model of a real lens, so
+   none of it is keyframed here. These rules only lay the scene out. */
+
+.wordmark {
+  position: relative;
+  isolation: isolate;
+  white-space: nowrap;
+}
+
+.scene {
+  position: relative;
+  display: inline-block;
+}
+
+.focus {
+  display: inline-block;
+  transform-origin: 40% 60%;
+}
+
+/* The mark is a capital P: it sits on the baseline and stands a little taller
+   than the lowercase letters after it. */
+.mark {
+  height: 1.05em;
+  width: auto;
+  vertical-align: -0.12em;
+  margin-inline-end: 0.03em;
+}
+
+.letters {
+  position: relative;
+}
+
+/* Clouds far behind the word. Shown only during a play; the script fades
+   them in and out. */
+.backdrop {
+  position: absolute;
+  inset: -0.22em -0.5em -0.08em -0.35em;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 40% 60%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 28' preserveAspectRatio='none'%3E%3Cg fill='%237cc4f0' opacity='.3'%3E%3Crect x='3' y='17' width='30' height='8' rx='4'/%3E%3Ccircle cx='9' cy='18' r='6'/%3E%3Ccircle cx='17' cy='12' r='8'/%3E%3Ccircle cx='26' cy='15' r='6.5'/%3E%3Crect x='50' y='11' width='38' height='8' rx='4'/%3E%3Ccircle cx='56' cy='12' r='5'/%3E%3Ccircle cx='65' cy='7' r='7'/%3E%3Ccircle cx='75' cy='9' r='6'/%3E%3Ccircle cx='83' cy='12' r='4.5'/%3E%3Crect x='86' y='21' width='13' height='5' rx='2.5'/%3E%3Ccircle cx='90' cy='21' r='3.2'/%3E%3Ccircle cx='95' cy='20' r='3.8'/%3E%3C/g%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+}
+
+/* A band of the logo's colours, clipped to the letters, crossing once focus
+   has landed. With a 300% background the letters show a third of the gradient
+   at a time, so keeping the band inside 34%-66% means it starts and ends fully
+   off the letters. */
+.sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: transparent;
+  background: linear-gradient(
+      100deg,
+      transparent 0 34.5%,
+      #5ed0eb 40%,
+      #8a7ff0 45%,
+      #d264a8 49.5%,
+      #f3a6cc 52.5%,
+      #f1d982 56.5%,
+      #e0784e 61%,
+      transparent 65.5% 100%
+    )
+    no-repeat;
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 0.12em rgb(242 140 200 / 45%));
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

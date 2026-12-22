@@ -5,17 +5,13 @@ import type {
   Range,
 } from "./indexDatabase.type.ts";
 import { encodeEmbedding } from "./embeddingCodec.ts";
-import { normalizeFolderPath } from "./utils/pathUtils.ts";
+import { normalizeFolderPath, splitPath } from "./utils/pathUtils.ts";
 import { escapeLikeLiteral } from "./utils/sqlUtils.ts";
 import { folderSubtreeSQL } from "./utils/folderSubtreeSQL.ts";
 import { tables } from "./tables.ts";
-import {
-  faceAttributeConditions,
-  isFaceAttributeKey,
-  type FaceAttributeKey,
-} from "../faceDetection/faceAttributes.ts";
+import { faceFieldToSQL, faceFields } from "./faceFilterSQL.ts";
 
-type SQLPart = {
+export type SQLPart = {
   where: string;
   params: unknown[];
 };
@@ -25,10 +21,7 @@ const stringArrayJsonFields = new Set(["tags", "aiTags", "personInImage"]);
 /** Fields with their own branch in `constraintToSQL`; none is a `files` column. */
 const derivedFields = new Set([
   "relativePath",
-  "hasFaces",
-  "faceCluster",
-  "faceMatch",
-  "personTag",
+  ...faceFields,
   "semanticImage",
   "semanticAudio",
   "transcriptSearch",
@@ -59,7 +52,8 @@ type FilterToSQLOptions = {
  * Converts a FilterElement to SQL WHERE clause and parameters.
  * Returns empty string for no filter.
  *
- * Always throws `FilterCompileError` on a key that is not a filterable field.
+ * Always throws `FilterCompileError` on a key that is not a filterable field,
+ * and on a `regex` constraint.
  */
 export const filterToSQL = (
   filter: FilterElement,
@@ -146,6 +140,13 @@ const buildFilterSQL = (
       continue;
     }
 
+    // Refused, not dropped: a dropped clause widens the result. A caller's
+    // pattern would run once per row on a database worker that nothing can
+    // interrupt, and some short patterns take minutes on one file name.
+    if (constraint && typeof constraint === "object" && "regex" in constraint) {
+      throw new FilterCompileError("regex matching is not supported; use glob or includes");
+    }
+
     const sql = constraintToSQL(key as FilterField, constraint);
     if (sql === UNCONSTRAINED) continue;
     if (sql) {
@@ -163,75 +164,46 @@ const buildFilterSQL = (
   }
 };
 
-const toClusterIds = (constraint: unknown): number[] =>
-  (Array.isArray(constraint) ? constraint : [constraint]).filter(
-    (id): id is number => typeof id === "number" && Number.isFinite(id),
-  );
-
 /**
- * Builds the correlated-EXISTS face predicate.
- *
- * Two properties matter here and are easy to lose:
- *
- * 1. The attribute conditions go *inside* the same EXISTS as the person match,
- *    not alongside it. "These people, smiling" means the selected person's own
- *    face is smiling — not that the photo contains that person and, separately,
- *    somebody who happens to be smiling.
- * 2. Every column referenced (folder, fileName, clusterId, and the four score
- *    columns) is carried by the `by_file_v4` index, so each EXISTS stays an
- *    index-only probe. Referencing any other face column would make SQLite fetch
- *    the face row and drag its ~4 KB embedding BLOB page along — the difference
- *    between sub-second and tens of seconds across the library.
+ * Files whose stored embedding in `column` is at least `minSimilarity` cosine
+ * from the constraint's query vector, among files matching `mediaCondition`.
  */
-const faceMatchToSQL = (
-  clusterIds: number[],
-  attributes: readonly FaceAttributeKey[],
-  includeUnknown: boolean,
+const embeddingSimilaritySQL = (
+  constraint: unknown,
+  column: "imageEmbedding" | "audioEmbedding",
+  mediaCondition: string,
 ): SQLPart | null => {
-  const { conditions: attributeConditions, params: attributeParams } =
-    faceAttributeConditions(attributes, { includeUnknown });
-
-  if (clusterIds.length === 0) {
-    if (attributeConditions.length === 0) return null;
-    // No person selected: any one face in the photo has to satisfy the
-    // attributes.
-    return {
-      where: `EXISTS (SELECT 1 FROM faces WHERE faces.folder = files.folder AND faces.fileName = files.fileName AND ${attributeConditions.join(" AND ")})`,
-      params: [...attributeParams],
-    };
-  }
-
-  // AND semantics across people: the file must contain a matching face from
-  // *every* selected person. A person can span multiple adopted clusters, so
-  // match the effective person id rather than the raw face cluster id.
-  const clauses = clusterIds.map(
-    () =>
-      `EXISTS (SELECT 1 FROM faces JOIN faceClusters ON faceClusters.id = faces.clusterId WHERE faces.folder = files.folder AND faces.fileName = files.fileName AND COALESCE(faceClusters.personId, faces.clusterId) = ?${attributeConditions.map((condition) => ` AND ${condition}`).join("")})`,
-  );
-
-  return {
-    where: clauses.join(" AND "),
-    params: clusterIds.flatMap((clusterId) => [clusterId, ...attributeParams]),
-  };
-};
-
-const faceMatchConstraintToSQL = (constraint: unknown): SQLPart | null => {
-  if (!constraint || typeof constraint !== "object" || Array.isArray(constraint)) {
+  if (
+    !constraint ||
+    typeof constraint !== "object" ||
+    !("queryVector" in constraint) ||
+    !("minSimilarity" in constraint) ||
+    !Array.isArray(constraint.queryVector)
+  ) {
     return null;
   }
-  const source = constraint as {
-    clusterIds?: unknown;
-    attributes?: unknown;
-    includeUnknown?: unknown;
-  };
-  const clusterIds = toClusterIds(source.clusterIds);
-  const attributes = (Array.isArray(source.attributes) ? source.attributes : []).filter(
-    isFaceAttributeKey,
+
+  const queryVector = Float32Array.from(
+    constraint.queryVector.filter(
+      (value): value is number => typeof value === "number" && Number.isFinite(value),
+    ),
   );
-  // Unknown counts as a match unless the caller explicitly says otherwise, so a
-  // half-backfilled library does not silently look empty.
-  const includeUnknown = source.includeUnknown !== false;
-  return faceMatchToSQL(clusterIds, attributes, includeUnknown);
+  if (queryVector.length === 0 || !Number.isFinite(constraint.minSimilarity)) {
+    return null;
+  }
+
+  const encoded = encodeEmbedding(queryVector);
+  if (!encoded) return null;
+
+  return {
+    where: `${mediaCondition} AND EXISTS (
+           SELECT 1 FROM fileEmbeddings fe
+           WHERE fe.folder = files.folder AND fe.fileName = files.fileName
+             AND fe.${column} IS NOT NULL
+             AND cosine_similarity_i8(fe.${column}, ?) >= ?
+         )`,
+    params: [encoded, constraint.minSimilarity],
+  };
 };
 
 const constraintToSQL = (
@@ -245,128 +217,24 @@ const constraintToSQL = (
     return UNCONSTRAINED;
   }
 
-  if (fieldName === "hasFaces") {
-    if (constraint === true) {
-      return {
-        where:
-          "EXISTS (SELECT 1 FROM faces WHERE faces.folder = files.folder AND faces.fileName = files.fileName)",
-        params: [],
-      };
-    }
-
-    if (constraint === false) {
-      return {
-        where:
-          "NOT EXISTS (SELECT 1 FROM faces WHERE faces.folder = files.folder AND faces.fileName = files.fileName)",
-        params: [],
-      };
-    }
-
-    return null;
-  }
-
-  if (fieldName === "faceCluster") {
-    const clusterIds = toClusterIds(constraint);
-    if (clusterIds.length === 0) {
-      return null;
-    }
-    return faceMatchToSQL(clusterIds, [], true);
-  }
-
-  if (fieldName === "faceMatch") {
-    return faceMatchConstraintToSQL(constraint);
-  }
-
-  if (fieldName === "personTag") {
-    if (typeof constraint !== "string" || !constraint) return null;
-    // Tags live on the person root row (faceClusters.tags, JSON array — see
-    // tables.ts), so this walks the same personId-resolution join as
-    // faceMatchToSQL/personInImage rather than reading faces.clusterId's own
-    // row directly.
-    return {
-      where: `EXISTS (
-        SELECT 1 FROM faces
-        JOIN faceClusters AS cluster ON cluster.id = faces.clusterId
-        JOIN faceClusters AS person ON person.id = COALESCE(cluster.personId, faces.clusterId)
-        WHERE faces.folder = files.folder AND faces.fileName = files.fileName
-          AND EXISTS (SELECT 1 FROM json_each(person.tags) WHERE value = ?)
-      )`,
-      params: [constraint],
-    };
+  if (faceFields.has(fieldName)) {
+    return faceFieldToSQL(fieldName, constraint);
   }
 
   if (fieldName === "semanticImage") {
-    if (
-      !constraint ||
-      typeof constraint !== "object" ||
-      !("queryVector" in constraint) ||
-      !("minSimilarity" in constraint) ||
-      !Array.isArray(constraint.queryVector)
-    ) {
-      return null;
-    }
-
-    const queryVector = Float32Array.from(
-      constraint.queryVector.filter(
-        (value): value is number => typeof value === "number" && Number.isFinite(value),
-      ),
-    );
-    if (queryVector.length === 0 || !Number.isFinite(constraint.minSimilarity)) {
-      return null;
-    }
-
-    // Vectors live in fileEmbeddings now, so the predicate reaches them through
-    // a correlated EXISTS on the primary key rather than reading a column of
+    // Vectors live in fileEmbeddings, so the predicate reaches them through a
+    // correlated EXISTS on the primary key rather than reading a column of
     // `files`. Every call site embeds this fragment into an unaliased
     // `FROM files`, which is what makes `files.folder` resolvable here.
-    const encoded = encodeEmbedding(queryVector);
-    if (!encoded) return null;
-
-    return {
-      where:
-        `mimeType LIKE 'image/%' AND EXISTS (
-           SELECT 1 FROM fileEmbeddings fe
-           WHERE fe.folder = files.folder AND fe.fileName = files.fileName
-             AND fe.imageEmbedding IS NOT NULL
-             AND cosine_similarity_i8(fe.imageEmbedding, ?) >= ?
-         )`,
-      params: [encoded, constraint.minSimilarity],
-    };
+    return embeddingSimilaritySQL(constraint, "imageEmbedding", "mimeType LIKE 'image/%'");
   }
 
   if (fieldName === "semanticAudio") {
-    if (
-      !constraint ||
-      typeof constraint !== "object" ||
-      !("queryVector" in constraint) ||
-      !("minSimilarity" in constraint) ||
-      !Array.isArray(constraint.queryVector)
-    ) {
-      return null;
-    }
-
-    const queryVector = Float32Array.from(
-      constraint.queryVector.filter(
-        (value): value is number => typeof value === "number" && Number.isFinite(value),
-      ),
+    return embeddingSimilaritySQL(
+      constraint,
+      "audioEmbedding",
+      "(((mimeType LIKE 'video/%' AND audioCodec IS NOT NULL) OR mimeType LIKE 'audio/%'))",
     );
-    if (queryVector.length === 0 || !Number.isFinite(constraint.minSimilarity)) {
-      return null;
-    }
-
-    const encoded = encodeEmbedding(queryVector);
-    if (!encoded) return null;
-
-    return {
-      where:
-        `(((mimeType LIKE 'video/%' AND audioCodec IS NOT NULL) OR mimeType LIKE 'audio/%')) AND EXISTS (
-           SELECT 1 FROM fileEmbeddings fe
-           WHERE fe.folder = files.folder AND fe.fileName = files.fileName
-             AND fe.audioEmbedding IS NOT NULL
-             AND cosine_similarity_i8(fe.audioEmbedding, ?) >= ?
-         )`,
-      params: [encoded, constraint.minSimilarity],
-    };
   }
 
   if (fieldName === "transcriptSearch") {
@@ -379,7 +247,6 @@ const constraintToSQL = (
       typeof constraint === "object" &&
       ("includes" in constraint ||
         "glob" in constraint ||
-        "regex" in constraint ||
         "startsWith" in constraint ||
         "notStartsWith" in constraint)
     ) {
@@ -388,7 +255,6 @@ const constraintToSQL = (
         constraint as {
           includes?: string;
           glob?: string;
-          regex?: string;
           startsWith?: string;
           notStartsWith?: string;
         },
@@ -453,7 +319,7 @@ const constraintToSQL = (
       return { where: "1 = 0", params: [] };
     }
 
-    // Check if array contains strings (for glob/regex matching) or primitives
+    // Check if array contains strings (for glob matching) or primitives
     if (typeof constraint[0] === "string") {
       if (isStringArrayJsonField) {
         const allValuesMustMatch = constraint
@@ -464,9 +330,20 @@ const constraintToSQL = (
           params: constraint,
         };
       }
+      // A list of exact files (a selection share link is one). Matched as
+      // (folder, fileName) pairs, so the unique path index answers it: the
+      // `(folder || fileName) = ? OR …` chain below scans every row per term,
+      // and past ~1000 terms exceeds SQLite's expression-depth limit.
+      if (fieldName === "relativePath") {
+        const pairs = (constraint as string[]).map(splitPath);
+        return {
+          where: `(folder, fileName) IN (VALUES ${pairs.map(() => "(?, ?)").join(", ")})`,
+          params: pairs.flatMap(({ folder, fileName }) => [folder, fileName]),
+        };
+      }
       // Multiple string constraints
       const conditions = constraint.map(() => {
-        // For now, treat as exact matches. Could be enhanced for glob/regex
+        // For now, treat as exact matches. Could be enhanced for glob
         return `${sqlField} = ?`;
       });
       return {
@@ -491,11 +368,10 @@ const constraintToSQL = (
       return rangeToSQL(sqlField, constraint);
     }
 
-    // Check for StringSearch (has includes, glob, regex, startsWith, notStartsWith)
+    // Check for StringSearch (has includes, glob, startsWith, notStartsWith)
     if (
       "includes" in constraint ||
       "glob" in constraint ||
-      "regex" in constraint ||
       "startsWith" in constraint ||
       "notStartsWith" in constraint
     ) {
@@ -556,7 +432,6 @@ const stringSearchToSQL = (
   search: {
     includes?: string;
     glob?: string;
-    regex?: string;
     startsWith?: string;
     notStartsWith?: string;
   },
@@ -614,19 +489,6 @@ const stringSearchToSQL = (
     return {
       where: `${field} LIKE ?`,
       params: [likePattern],
-    };
-  }
-
-  if (search.regex) {
-    if (isStringArrayJsonField) {
-      return {
-        where: `EXISTS (SELECT 1 FROM json_each(${field}) WHERE value REGEXP ?)`,
-        params: [search.regex],
-      };
-    }
-    return {
-      where: `${field} REGEXP ?`,
-      params: [search.regex],
     };
   }
 

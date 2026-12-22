@@ -80,6 +80,23 @@ describe("app URL state", () => {
     });
   });
 
+  describe("face match mode", () => {
+    it("round-trips 'only'", () => {
+      const restored = roundTrip(
+        baseState({
+          filter: {
+            includeSubfolders: true,
+            path: "",
+            faceClusterFilter: ["person-3", "person-7"],
+            faceClusterMatchMode: "only",
+          },
+        }),
+      );
+      expect(restored.filter.faceClusterFilter).toEqual(["person-3", "person-7"]);
+      expect(restored.filter.faceClusterMatchMode).toBe("only");
+    });
+  });
+
   describe("face attributes", () => {
     it("round-trips a selection", () => {
       const restored = roundTrip(
@@ -176,6 +193,48 @@ describe("app URL state", () => {
         }),
       );
       expect(navigationKey(a)).toBe(navigationKey(b));
+    });
+  });
+
+  describe("search sources (two kinds of matching)", () => {
+    const sourcesFrom = (search: string) =>
+      parseAppUrlState({ pathname: "/", search }).filter.searchSources;
+
+    it("reads the current names", () => {
+      expect(sourcesFrom("?q=dog&sources=semantic")).toEqual(["semantic"]);
+      expect(sourcesFrom("?q=dog&sources=text")).toEqual(["text"]);
+    });
+
+    it("maps names from before the merge onto the kind they belong to", () => {
+      expect(sourcesFrom("?q=dog&sources=image,audio")).toEqual(["semantic"]);
+      expect(sourcesFrom("?q=dog&sources=labels,caption")).toEqual(["text"]);
+      expect(sourcesFrom("?q=dog&sources=transcript")).toEqual(["text"]);
+      expect(sourcesFrom("?q=dog&sources=metadata,captions,transcripts")).toEqual([
+        "text",
+      ]);
+    });
+
+    it("treats a legacy list that covers both kinds as every kind on", () => {
+      expect(sourcesFrom("?q=dog&sources=image,transcript")).toBeUndefined();
+    });
+
+    it("ignores names it does not know", () => {
+      expect(sourcesFrom("?q=dog&sources=bogus")).toBeUndefined();
+      expect(sourcesFrom("?q=dog&sources=bogus,audio")).toEqual(["semantic"]);
+    });
+
+    it("writes only the current names back", () => {
+      const url = buildAppUrl(
+        baseState({
+          filter: {
+            includeSubfolders: true,
+            path: "",
+            semanticQuery: "dog",
+            searchSources: ["text"],
+          },
+        }),
+      );
+      expect(url).toContain("sources=text");
     });
   });
 });

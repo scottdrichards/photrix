@@ -1,7 +1,4 @@
-import type {
-  AnalysisCoverage,
-  BackgroundTaskStatus,
-} from "../../../../shared/filter-contract/src";
+import type { AnalysisCoverage, BackgroundTaskStatus } from "@photrix/api-contract";
 import css from "./StatusModal.module.css";
 
 const count = (value: number) => value.toLocaleString();

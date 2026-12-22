@@ -1,0 +1,43 @@
+# Builds demo/library from the openly licensed files listed in
+# demo/sources.json and commits the result back to the branch it ran on.
+# Runs on pushes to demo/media branches, or by hand from the Actions tab.
+name: demo library
+
+on:
+  push:
+    branches: ["demo/media", "demo/media-*"]
+    paths: ["demo/sources.json", "demo/build_demo_library.py", ".github/workflows/demo-library.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-library-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install the builder's Python packages
+        run: pip install pillow==13.0.0 pillow-heif==1.9.0 piexif==1.1.3
+      - name: Build the library
+        run: python3 demo/build_demo_library.py --budget-mb 15
+      - name: Show what was built
+        run: du -ah demo/library | sort -k2 && du -sh demo/library
+      - name: Commit the library to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add demo/library demo/CREDITS.md demo/credits.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -m "Build demo library from demo/sources.json"
+          git push

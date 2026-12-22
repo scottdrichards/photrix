@@ -3,7 +3,7 @@ import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
 import { getLogger } from "../observability/logger.ts";
 import { batch } from "../common/batch.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
-import type { TaskRunner } from "../taskOrchestrator/taskOrchestrator.ts";
+import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { isWorkerEvictedError } from "../taskOrchestrator/computeWorkers.ts";
 

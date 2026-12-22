@@ -10,6 +10,8 @@ import App from "./App";
 // button works there too.
 vi.mock("./hooks/useShareFilter", () => ({
   isSharedView: () => true,
+  isSelectionShareView: () => false,
+  isSelectionShareToken: () => false,
   buildShareUrl: (token: string) => `http://localhost/share?token=${token}`,
 }));
 
@@ -43,6 +45,7 @@ vi.mock("./components/selection/SelectionContext", () => ({
   useSelectionContext: () => ({
     selected: null,
     selectByPath: () => {},
+    checkedPaths: new Set<string>(),
   }),
 }));
 
