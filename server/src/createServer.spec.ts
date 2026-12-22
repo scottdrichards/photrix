@@ -229,6 +229,13 @@ describe("createServer", () => {
       expect(response.body).toHaveLength(64 * 1024);
     });
 
+    it("answers a bandwidth probe whose Host header is malformed", async () => {
+      const response = await request("/api/network-probe?bytes=65536", {
+        headers: { Host: "[" },
+      });
+      expect(response.status).toBe(200);
+    });
+
     it("lists the subfolders of a folder, with a count, narrowed by a filter", async () => {
       const root = await request("/api/folders/");
       const nested = await request("/api/folders/subFolder/");
@@ -338,6 +345,13 @@ describe("createServer", () => {
         (item: { fileName: string }) => item.fileName,
       );
       expect(fileNames).toEqual(["child.jpg"]);
+    });
+
+    it("gives a share link a smaller bandwidth probe than a signed-in user", async () => {
+      const probe = async (token: string) =>
+        (await request("/api/network-probe?bytes=99999999", { token })).body.length;
+      expect(await probe(issueShareToken(shareScope))).toBe(2 * 1024 * 1024);
+      expect(await probe(issueToken())).toBe(20 * 1024 * 1024);
     });
 
     it("lets a share link submit feedback and report its own diagnostics", async () => {
