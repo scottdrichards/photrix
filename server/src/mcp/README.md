@@ -32,32 +32,32 @@ Configuration (env vars, e.g. in `server/.env`):
 | `MCP_PORT`               | `3100`                  | Port the MCP server listens on.                                                                                                                                                                                                                                                                                                                  |
 | `PHOTRIX_BASE_URL`       | `http://localhost:3000` | Base URL of the Photrix HTTP server to proxy.                                                                                                                                                                                                                                                                                                    |
 | `PHOTRIX_PUBLIC_URL`     | `PHOTRIX_BASE_URL`      | Origin used for the `view:` links in tool results. They are API URLs and need the same `Authorization` header as any other call, so a plain browser visit is refused; `get_photo_image` is how a client looks at a photo. Set it to the address people open Photrix at; the default is usually a loopback address that only works on the server. |
-| `PHOTRIX_TOKEN`          | _(none)_                | Photrix bearer used in legacy shared-secret mode (`MCP_AUTH_TOKEN` set) only.                                                                                                                                                                                                                                                                    |
-| `MCP_AUTH_TOKEN`         | _(none)_                | Legacy shared-secret gate (see Authentication below).                                                                                                                                                                                                                                                                                            |
 | `PHOTRIX_MCP_TIMEOUT_MS` | `30000`                 | Per-request timeout when calling Photrix.                                                                                                                                                                                                                                                                                                        |
 | `MCP_PUBLIC_URL`         | _(none)_                | The MCP endpoint's internet address, ending in `/mcp`. With `MCP_OAUTH_SECRET`, turns on OAuth sign-in (below).                                                                                                                                                                                                                                  |
 | `MCP_OAUTH_SECRET`       | _(none)_                | Key OAuth tokens are encrypted with (32+ random characters, e.g. `openssl rand -base64 32`).                                                                                                                                                                                                                                                     |
 
 ## Authentication
 
-There are two modes, chosen by whether `MCP_AUTH_TOKEN` is set:
+Each caller sends `Authorization: Bearer <mcp-key>` and the MCP server
+**forwards that key to Photrix**, so every agent acts as a specific user. The
+server has no credential of its own: a caller that sends no bearer gets a 401.
+Generate a key from the Photrix web app → account panel → **MCP keys**, or via
+the API. A revoked key stops working at once (Photrix returns 401).
 
-- **Per-user keys (recommended, `MCP_AUTH_TOKEN` unset):** each caller sends
-  `Authorization: Bearer <mcp-key>` and the MCP server **forwards that key to
-  Photrix**, so every agent authenticates as a specific user. Generate a key
-  from the Photrix web app → account panel → **MCP keys**, or via the API. A
-  revoked key immediately stops working (Photrix returns 401). A caller that
-  sends no bearer gets a 401; the env `PHOTRIX_TOKEN` is never used in this mode.
+The key is checked with Photrix before a request is served, so a wrong or
+revoked key gets an HTTP 401 at connect time rather than a client that connects
+and then fails every tool call. A key that passed is remembered for five
+minutes. If Photrix can't be reached, the request is served anyway and the tools
+report the error.
 
-  The key is checked with Photrix before a request is served, so a wrong or
-  revoked key gets an HTTP 401 at connect time rather than a client that
-  connects and then fails every tool call. A key that passed is remembered for
-  five minutes. If Photrix can't be reached, the request is served anyway and
-  the tools report the error.
+Photrix limits how fast one key may make requests (`PHOTRIX_RATE_API_BURST` and
+`PHOTRIX_RATE_API_PER_SECOND`). Past that, a connect gets a 429 with
+`Retry-After` and a tool call reports how long to wait.
 
-- **Legacy shared secret (`MCP_AUTH_TOKEN` set):** callers must send
-  `Authorization: Bearer <MCP_AUTH_TOKEN>` to reach `/mcp`, and the MCP server
-  talks to Photrix using the single env `PHOTRIX_TOKEN`.
+The shared secret this server once supported (`MCP_AUTH_TOKEN` with
+`PHOTRIX_TOKEN`) is gone. Photrix won't start while `MCP_AUTH_TOKEN` is set, so
+that an old gate is never silently dropped; `PHOTRIX_TOKEN` is ignored. Remove
+both and give each client its own key.
 
 ### OAuth sign-in (Claude custom connectors)
 
@@ -102,14 +102,6 @@ it on; per-user MCP keys keep working alongside it.
   `X-Forwarded-For`, trusting `PHOTRIX_TRUSTED_PROXY_HOPS` proxies), so its
   login limits apply. Each OAuth endpoint is also rate-limited per address.
 
-You can also obtain a raw Photrix bearer for `PHOTRIX_TOKEN` via:
-
-```bash
-curl -s -X POST "$PHOTRIX_BASE_URL/api/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"<your AUTH_PASSWORD>"}'
-```
-
 ## Transport
 
 Streamable HTTP (stateless). POST JSON-RPC to `http://<host>:<MCP_PORT>/mcp`.
@@ -132,9 +124,7 @@ Claude Desktop config:
 }
 ```
 
-Use a per-user **MCP key** from the account panel as the bearer (per-user mode),
-or the `MCP_AUTH_TOKEN` value in legacy mode. Omit `headers` only if Photrix auth
-is disabled and no `MCP_AUTH_TOKEN` is set.
+Use an **MCP key** from the account panel as the bearer.
 
 ## Tools
 

@@ -211,6 +211,33 @@ const read = (env: Env, role: Role) => {
         help: "Failed password logins allowed per username per 15 minutes, from any address. Past this the account's password login pauses until the window ends; passkeys and existing sessions keep working.",
       }),
     },
+    /** Requests one valid token may make: `burst` at once, refilling at `perSecond`. */
+    rateLimits: {
+      session: {
+        burst: r.count("PHOTRIX_RATE_SESSION_BURST", 2000, {
+          help: "Request limits per token. Each token may make this many requests at once, and earns more at the per-second rate; past that it gets 429 with Retry-After. This one is for signed-in sessions, sized so scrolling never reaches it: the grid loads 200 thumbnails at a time.",
+        }),
+        perSecond: r.positive("PHOTRIX_RATE_SESSION_PER_SECOND", 100, {
+          help: "Requests a second a session earns back.",
+        }),
+      },
+      share: {
+        burst: r.count("PHOTRIX_RATE_SHARE_BURST", 1000, {
+          help: "The same for one share link, across everyone who has it open.",
+        }),
+        perSecond: r.positive("PHOTRIX_RATE_SHARE_PER_SECOND", 30, {
+          help: "Requests a second a share link earns back.",
+        }),
+      },
+      api: {
+        burst: r.count("PHOTRIX_RATE_API_BURST", 600, {
+          help: "The same for one MCP key (agents and scripts).",
+        }),
+        perSecond: r.positive("PHOTRIX_RATE_API_PER_SECOND", 20, {
+          help: "Requests a second an MCP key earns back.",
+        }),
+      },
+    },
     ipLocation: r.flag("PHOTRIX_IP_LOCATION", true, ["on", "off"], {
       help: 'Account → Active sessions shows a rough place for sessions from the internet, looked up from a public IP-location service (ipapi.co). Local-network addresses are never sent. "off" keeps visitors\' addresses on this server.',
     }),
@@ -477,12 +504,6 @@ const read = (env: Env, role: Role) => {
     baseUrl,
     /** Where a person opens a result: the public origin when there is one. */
     publicUrl: server.publicUrl ?? baseUrl,
-    token: r.secret("PHOTRIX_TOKEN", {
-      help: "The Photrix bearer the MCP server uses in shared-secret mode (MCP_AUTH_TOKEN set). In per-user mode each caller sends their own MCP key from the account panel instead.",
-    }),
-    authToken: r.secret("MCP_AUTH_TOKEN", {
-      help: "Legacy shared secret for the MCP endpoint. When set, callers send it as a bearer and the server reaches Photrix with PHOTRIX_TOKEN. Leave unset for per-user keys.",
-    }),
     timeoutMs: r.ms("PHOTRIX_MCP_TIMEOUT_MS", 30_000, {
       help: "Per-request timeout (ms) when the MCP server calls Photrix.",
     }),
@@ -498,11 +519,15 @@ const read = (env: Env, role: Role) => {
     },
   };
   if ((mcp.oauth.publicUrl === undefined) !== (mcp.oauth.secret === undefined)) {
-    r.problem("MCP_PUBLIC_URL and MCP_OAUTH_SECRET: set both to turn on OAuth, or neither");
-  }
-  if (mcp.oauth.publicUrl !== undefined && mcp.authToken !== undefined) {
     r.problem(
-      "MCP_PUBLIC_URL: OAuth signs people in with their own accounts, so it can't be used with the shared-secret MCP_AUTH_TOKEN",
+      "MCP_PUBLIC_URL and MCP_OAUTH_SECRET: set both to turn on OAuth, or neither",
+    );
+  }
+  // It was a gate, so ignoring it could leave an endpoint more open than its
+  // owner believes.
+  if (env.MCP_AUTH_TOKEN) {
+    r.problem(
+      "MCP_AUTH_TOKEN: no longer supported. Remove it (and PHOTRIX_TOKEN), and have each MCP client send its own MCP key from the account panel",
     );
   }
   if (mcp.oauth.publicUrl !== undefined && !/^https:\/\//.test(mcp.oauth.publicUrl)) {

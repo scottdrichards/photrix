@@ -14,8 +14,10 @@ import {
   extractToken,
   getShareScope,
   isAuthEnabled,
-  validateToken,
+  validTokenKind,
+  type TokenKind,
 } from "./auth/authService.ts";
+import { takeTokenRequest } from "./auth/tokenRateLimit.ts";
 import { resolveShareFilter, ShareScopeError } from "./shareScope/shareScope.ts";
 import { takeShareLinkRequest } from "./shareScope/shareLinkLimit.ts";
 import { resolveRouteCaller, type RouteCaller } from "./auth/routeAuth.ts";
@@ -89,6 +91,29 @@ const userActivityFor = (method: string | undefined, pathname: string) => {
   return isAssetServe || isSlowPhotoEndpoint ? "cooldown" : "lease";
 };
 
+const RATE_LIMIT_LOG_INTERVAL_MS = 60_000;
+const rateLimitLoggedAt = new Map<TokenKind, number>();
+
+/** Spends one of the token's requests, or answers 429 and returns false. */
+const withinRateLimit = (
+  token: string,
+  kind: TokenKind,
+  res: http.ServerResponse,
+): boolean => {
+  const retryAfter = takeTokenRequest(token, kind);
+  if (retryAfter === null) return true;
+  // Names the kind, never the token, and once a minute so a flood of requests
+  // isn't also a flood of warnings.
+  const now = Date.now();
+  if (now - (rateLimitLoggedAt.get(kind) ?? 0) >= RATE_LIMIT_LOG_INTERVAL_MS) {
+    rateLimitLoggedAt.set(kind, now);
+    log.warn({ tokenKind: kind }, "A token reached its request limit");
+  }
+  res.setHeader("Retry-After", String(retryAfter));
+  writeJson(res, 429, { error: "Too many requests" });
+  return false;
+};
+
 /**
  * Fail closed: with sign-in off, only this machine can reach the library
  * unless PHOTRIX_ALLOW_UNAUTHENTICATED says otherwise. Undefined means every
@@ -137,6 +162,10 @@ export const createServer = (
     // The link-preview page for a shared link. It validates the share token
     // itself, so it runs before the auth gate.
     if (req.method === "GET" && pathname === "/share") {
+      // It resolves the link's filter, so it costs what an API request does.
+      const shareToken = new URL(req.url, "http://localhost").searchParams.get("token");
+      const isLiveLink = shareToken !== null && getShareScope(shareToken) !== null;
+      if (isLiveLink && !withinRateLimit(shareToken, "share", res)) return;
       await sharePreviewRequestHandler(req, res, database);
       return;
     }
@@ -160,10 +189,12 @@ export const createServer = (
         req.headers["authorization"],
         new URL(req.url, "http://localhost").searchParams.get("token"),
       );
-      if (!token || !validateToken(token)) {
+      const kind = token ? validTokenKind(token) : null;
+      if (!token || !kind) {
         writeJson(res, 401, { error: "Unauthorized" });
         return;
       }
+      if (!withinRateLimit(token, kind, res)) return;
     }
     const shareScope = token ? getShareScope(token) : null;
 

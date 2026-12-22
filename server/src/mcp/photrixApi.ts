@@ -145,9 +145,8 @@ export type OptimizeProposal =
 // ---- API calls ----
 
 // Each MCP request builds its own token-bound api so a remote agent
-// authenticates to Photrix with *its own* key (falling back to the env
-// PHOTRIX_TOKEN for single-user setups). Photrix is the single source of auth:
-// a revoked key simply produces a 401 here.
+// authenticates to Photrix with *its own* key; this server has none. Photrix is
+// the single source of auth: a revoked key simply produces a 401 here.
 export type PhotrixApi = {
   searchPhotos: (opts: {
     q: string;
@@ -190,15 +189,20 @@ export type PhotrixApi = {
     height: number,
     extra?: Record<string, string>,
   ) => Promise<FetchedImage>;
-  /** "ok", "unauthorized" (Photrix refused the token), or a reachability error. */
-  checkAuth: () => Promise<"ok" | "unauthorized">;
+  /**
+   * "ok", "unauthorized" (Photrix refused the token), or how long Photrix asks
+   * a rate-limited token to wait. Throws when Photrix can't be reached.
+   */
+  checkAuth: () => Promise<"ok" | "unauthorized" | { retryAfterSeconds: number }>;
 };
 
-export const createPhotrixApi = (token?: string): PhotrixApi => {
-  const authToken = token ?? config().mcp.token;
-  const authHeaders = (): Record<string, string> =>
-    authToken ? { Authorization: `Bearer ${authToken}` } : {};
+const RATE_LIMITED = 429;
+const retryAfterOf = (res: Response): number =>
+  Math.max(1, Number(res.headers.get("retry-after")) || 1);
+const rateLimitedMessage = (res: Response): string =>
+  `Photrix is limiting requests from this key. Try again in ${retryAfterOf(res)} s.`;
 
+export const createPhotrixApi = (token: string): PhotrixApi => {
   const apiFetch = async (
     pathWithQuery: string,
     init: { method?: "POST" | "PATCH"; body?: object } = {},
@@ -210,7 +214,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
         signal: controller.signal,
         ...(init.method ? { method: init.method } : {}),
         headers: {
-          ...authHeaders(),
+          Authorization: `Bearer ${token}`,
           ...(init.body ? { "content-type": "application/json" } : {}),
         },
         ...(init.body ? { body: JSON.stringify(init.body) } : {}),
@@ -239,6 +243,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
     }
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
+      if (res.status === RATE_LIMITED) throw new Error(rateLimitedMessage(res));
       throw new Error(
         `Photrix API returned ${res.status} for ${pathWithQuery.split("?")[0]}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
       );
@@ -249,7 +254,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
   // A write can rename, merge or move faces, so the cached people list is stale.
   const forgetPeople = () => {
     for (const key of peopleCache.keys()) {
-      if (key.startsWith(`${authToken ?? ""}\u0000`)) peopleCache.delete(key);
+      if (key.startsWith(`${token}\u0000`)) peopleCache.delete(key);
     }
   };
 
@@ -265,7 +270,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
     listPeople: (includeSubfolders = true) => {
       const params = new URLSearchParams({ aggregate: "people" });
       if (includeSubfolders) params.set("includeSubfolders", "true");
-      const key = `${authToken ?? ""}\u0000${params.toString()}`;
+      const key = `${token}\u0000${params.toString()}`;
       const hit = peopleCache.get(key);
       if (hit && Date.now() - hit.at < PEOPLE_CACHE_TTL_MS) return hit.value;
       const value = apiJson<FaceClusterResult>(`/api/files/?${params.toString()}`);
@@ -374,6 +379,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
       );
       if (!res.ok) {
         const detail = await res.text().catch(() => "");
+        if (res.status === RATE_LIMITED) throw new Error(rateLimitedMessage(res));
         throw new Error(
           `Could not fetch image ${relativePath} (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ""}`,
         );
@@ -389,6 +395,7 @@ export const createPhotrixApi = (token?: string): PhotrixApi => {
       const res = await apiFetch("/api/feature-flags");
       await res.body?.cancel();
       if (res.status === 401) return "unauthorized";
+      if (res.status === RATE_LIMITED) return { retryAfterSeconds: retryAfterOf(res) };
       if (!res.ok) throw new Error(`Photrix auth check returned ${res.status}`);
       return "ok";
     },

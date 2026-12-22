@@ -117,7 +117,6 @@ describe("MCP OAuth sign-in", () => {
       PHOTRIX_TRUSTED_PROXY_HOPS: "1",
       MCP_PUBLIC_URL: PUBLIC_URL,
       MCP_OAUTH_SECRET: SECRET,
-      MCP_AUTH_TOKEN: undefined,
       ...extra,
     });
     const { startMcpServer } = await import("../mcpServer.ts");
@@ -651,13 +650,6 @@ describe("MCP OAuth settings", () => {
         MCP_OAUTH_SECRET: SECRET,
       }),
     ).toContain("/mcp");
-    expect(
-      problems({
-        MCP_PUBLIC_URL: PUBLIC_URL,
-        MCP_OAUTH_SECRET: SECRET,
-        MCP_AUTH_TOKEN: "gate",
-      }),
-    ).toContain("MCP_AUTH_TOKEN");
     expect(
       problems({ MCP_PUBLIC_URL: PUBLIC_URL, MCP_OAUTH_SECRET: SECRET }),
     ).not.toContain("MCP_");

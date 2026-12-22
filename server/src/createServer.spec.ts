@@ -14,6 +14,7 @@ import { createTaskOrchestrator } from "./taskOrchestrator/taskOrchestrator.ts";
 import { FeatureFlagStore } from "./featureFlags/featureFlagStore.ts";
 import { issueApiToken, issueShareToken, issueToken } from "./auth/authService.ts";
 import { resetLoginThrottle } from "./auth/loginThrottle.ts";
+import { resetTokenRateLimits, trackedTokenCount } from "./auth/tokenRateLimit.ts";
 import { resetShareLinkLimits } from "./shareScope/shareLinkLimit.ts";
 import { overrideConfig } from "./config/config.fixture.ts";
 import { DATABASE_TEST_TIMEOUT_MS } from "./indexDatabase/withTempDb.fixture.ts";
@@ -290,7 +291,11 @@ describe("createServer", () => {
       overrideConfig({ AUTH_PASSWORD: "test-password" });
       overrideConfig({
         PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+        PHOTRIX_RATE_API_BURST: undefined,
+        PHOTRIX_RATE_SHARE_BURST: undefined,
+        PHOTRIX_RATE_SHARE_PER_SECOND: undefined,
       });
+      resetTokenRateLimits();
     });
 
     it("refuses a request with no token", async () => {
@@ -335,6 +340,59 @@ describe("createServer", () => {
       const share = issueShareToken(shareScope);
       expect((await request("/api/account", { token: share })).status).toBe(403);
       expect((await request("/api/account", { token: issueToken() })).status).toBe(200);
+    });
+
+    it("answers 429 with Retry-After once a token has spent its burst, and only that token", async () => {
+      overrideConfig({
+        PHOTRIX_RATE_SHARE_BURST: "3",
+        PHOTRIX_RATE_SHARE_PER_SECOND: "0.01",
+      });
+      const token = issueShareToken(shareScope);
+      const get = (as: string) => request("/api/folders/", { token: as });
+      for (let n = 0; n < 3; n++) expect((await get(token)).status).toBe(200);
+      const refused = await get(token);
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers["retry-after"])).toBeGreaterThan(90);
+      expect(refused.body).not.toContain(token);
+
+      expect((await get(issueShareToken(shareScope))).status).toBe(200);
+      expect((await get(issueToken())).status).toBe(200);
+      expect((await get(issueApiToken("admin", "k").token)).status).toBe(200);
+      expect((await request("/api/health")).status).toBe(200);
+    });
+
+    it("counts the link preview page against the same share link", async () => {
+      overrideConfig({
+        PHOTRIX_RATE_SHARE_BURST: "2",
+        PHOTRIX_RATE_SHARE_PER_SECOND: "0.01",
+      });
+      const token = issueShareToken(shareScope);
+      const preview = (as: string) => request(`/share?token=${encodeURIComponent(as)}`);
+      expect((await preview(token)).status).not.toBe(429);
+      expect((await request("/api/folders/", { token })).status).toBe(200);
+      expect((await preview(token)).status).toBe(429);
+    });
+
+    it("sends an unknown token away with 401 and tracks nothing for it", async () => {
+      overrideConfig({ PHOTRIX_RATE_API_BURST: "1", PHOTRIX_RATE_SHARE_BURST: "1" });
+      for (let n = 0; n < 5; n++) {
+        expect((await request("/api/folders/", { token: `nope-${n}` })).status).toBe(401);
+        expect((await request(`/share?token=nope-${n}`)).status).toBe(403);
+      }
+      expect(trackedTokenCount()).toBe(0);
+    });
+
+    it("lets the grid load pages of 200 thumbnails at once with the default limits", async () => {
+      for (const token of [issueToken(), issueShareToken(shareScope)]) {
+        resetTokenRateLimits();
+        const page = () =>
+          Promise.all(
+            Array.from({ length: 200 }, () => request("/api/folders/", { token })),
+          );
+        for (let n = 0; n < 4; n++) {
+          expect(new Set((await page()).map((r) => r.status))).toEqual(new Set([200]));
+        }
+      }
     });
 
     it("narrows a share link's library to the share's filter", async () => {
