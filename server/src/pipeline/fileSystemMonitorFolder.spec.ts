@@ -230,8 +230,9 @@ describe("fileSystemMonitorFolder", () => {
       fs.mkdir(path.join(dir, "old", "inner"), { recursive: true }),
     );
     await fs.rename(path.join(root, "old"), path.join(root, "new"));
-    await waitFor(() => callsTo("removeFolder").length > 0);
-    expect(callsTo("removeFolder")[0].args[0]).toBe("old");
+    // The moved folder's own watch also reports the move, as a path inside the
+    // folder ("old/old"), and either one can be handled first.
+    await waitFor(() => callsTo("removeFolder").some(({ args }) => args[0] === "old"));
     calls.length = 0;
 
     await fs.writeFile(path.join(root, "new", "inner", "photo.txt"), "hello");

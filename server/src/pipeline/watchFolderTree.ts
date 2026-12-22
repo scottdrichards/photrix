@@ -1,7 +1,7 @@
-import { watch, type FSWatcher } from "node:fs";
-import { lstat, readdir, stat } from "node:fs/promises";
+import { lstatSync, watch, type FSWatcher } from "node:fs";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { attempt, isNotFound } from "../common/result.ts";
+import { attempt, attemptSync, isNotFound } from "../common/result.ts";
 
 type WatchFolderTreeHandlers = {
   /** A path relative to the root was created, removed, renamed or written. */
@@ -33,36 +33,35 @@ export const watchFolderTree = async (
     return;
   }
 
-  // Keyed by path relative to the root. The inode tells a folder that is still
-  // the same one from a new folder that took over its name.
-  const watched = new Map<string, { watcher: FSWatcher; inode: bigint }>();
+  // Keyed by path relative to the root.
+  const watched = new Map<string, FSWatcher>();
 
   const unwatch = (folder: string) => {
     if (!watched.has(folder)) return;
-    for (const [candidate, { watcher }] of watched) {
+    for (const [candidate, watcher] of watched) {
       if (candidate !== folder && !candidate.startsWith(folder + path.sep)) continue;
       watcher.close();
       watched.delete(candidate);
     }
   };
 
+  /** Watches `folder` and everything under it, replacing any watches it had. */
   const watchFolder = async (folder: string): Promise<void> => {
     const absolutePath = path.join(root, folder);
-    const { ino: inode } = await stat(absolutePath, { bigint: true });
-    // No await between this check and the `set` below, so the walk and an event
-    // that reach the same folder together can't both watch it.
-    if (watched.get(folder)?.inode === inode) return;
-    unwatch(folder);
     const watcher = watch(absolutePath, (eventType, fileName) => {
       if (fileName) void handleEvent(eventType, path.join(folder, fileName));
     });
     watcher.on("error", onError);
-    watched.set(folder, { watcher, inode });
+    // The old watch goes only once the new one is on. If both are on the same
+    // folder they share one kernel watch, and no event is dropped in between.
+    unwatch(folder);
+    watched.set(folder, watcher);
 
     // Listed only after the watch is on, so a subfolder made in between is seen
-    // by one or the other.
+    // by one or the other. One that is watched already was seen by its event.
     for (const entry of await readdir(absolutePath, { withFileTypes: true })) {
-      if (entry.isDirectory()) await watchSubfolder(path.join(folder, entry.name));
+      const subfolder = path.join(folder, entry.name);
+      if (entry.isDirectory() && !watched.has(subfolder)) await watchSubfolder(subfolder);
     }
   };
 
@@ -75,15 +74,26 @@ export const watchFolderTree = async (
   const handleEvent = async (eventType: string, relativePath: string): Promise<void> => {
     // Only a "rename" can add or remove a folder.
     if (eventType === "rename") {
-      const stats = await attempt(lstat(path.join(root, relativePath)));
-      if (stats.ok) {
+      // Synchronous, so that looking at the path and changing its watch are one
+      // step. Awaiting here let a slow answer about a deleted folder arrive after
+      // the folder was made again, and take down the new folder's watch. This is
+      // a worker thread, so nothing else waits for the disk.
+      const stats = attemptSync(() =>
+        lstatSync(path.join(root, relativePath), { throwIfNoEntry: false }),
+      );
+      if (!stats.ok) {
+        onError(stats.error);
+      } else if (stats.value?.isDirectory()) {
+        // Always a fresh watch. One held already may belong to a deleted folder
+        // that had this name, and nothing shows that: Linux often gives the new
+        // folder the old one's inode number.
+        //
         // Reported only once the new folder is watched: the listener scans it,
         // and a file added after that scan needs the watch to be noticed.
-        if (stats.value.isDirectory()) await watchSubfolder(relativePath);
-      } else if (isNotFound(stats.error)) {
-        unwatch(relativePath);
+        await watchSubfolder(relativePath);
       } else {
-        onError(stats.error);
+        // Gone, or no longer a folder.
+        unwatch(relativePath);
       }
     }
     onEvent(relativePath);
