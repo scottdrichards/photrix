@@ -4,9 +4,14 @@
 # a PR caught before merge, or a throwaway branch, emails just as loudly as a
 # broken master. With the owner's Actions emails turned off (GitHub Settings →
 # Notifications → System → Actions), this is the one alert left: a failed CI
-# run on master opens an issue assigned to the owner ("Master is failing"),
-# a later failure comments on it, and the next green master run closes it.
-# Assignment and comments arrive as ordinary issue emails.
+# run on master opens an issue ("Master is failing") that mentions the owner,
+# and the next green master run closes it.
+#
+# It aims for two emails per break: one when the issue opens and one when it
+# closes. Nothing else notifies: the issue is not assigned (assigning sends an
+# email of its own), and further failures while it is open, and the green run
+# that ends it, are added to the issue's text by editing it, which sends no
+# email, rather than as comments, which each send one.
 name: Master alert
 
 on:
@@ -43,13 +48,20 @@ jobs:
           open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
             --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
           short=${SHA:0:7}
+          # Editing an issue's text sends no email; a comment would.
+          append() {
+            body=$(gh issue view "$open" --json body --jq .body)
+            gh issue edit "$open" --body "$body
+          $1"
+          }
           if [ "$CONCLUSION" = failure ]; then
-            body="CI failed on master at $short: $RUN_URL"
             if [ -n "$open" ]; then
-              gh issue comment "$open" --body "Still failing. $body"
+              append "- Still failing at $short: $RUN_URL"
             else
-              gh issue create --title "$TITLE" --assignee "$OWNER" --body "@$OWNER $body"
+              gh issue create --title "$TITLE" \
+                --body "@$OWNER CI failed on master at $short: $RUN_URL"
             fi
           elif [ -n "$open" ]; then
-            gh issue close "$open" --comment "Master is green again at $short: $RUN_URL"
+            append "- Green again at $short: $RUN_URL"
+            gh issue close "$open"
           fi
