@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { buildPhotrixMcpServer } from "./buildServer.ts";
@@ -28,24 +28,14 @@ const log = getLogger("mcpServer");
 // request/response tool calls), so no session state is needed and horizontal
 // scaling is trivial.
 
-// Per-user mode checks the caller's key with Photrix before serving anything, so
+// The caller's key is checked with Photrix before anything is served, so
 // a wrong or revoked key fails the client's connect with a 401 instead of
 // connecting fine and failing on every tool call. A key that passed is
 // remembered briefly so each request doesn't pay a round trip; a revocation
 // still takes effect at once on the tool calls, which Photrix itself checks.
 const VERIFIED_KEY_TTL_MS = 5 * 60_000;
 const verifiedKeys = new Map<string, number>();
-const keyId = (bearer: string | undefined) =>
-  createHash("sha256")
-    .update(bearer ?? "")
-    .digest("hex");
-
-// Length-safe constant-time comparison of the presented header to the gate token
-// (both are hashed first so the buffers are always the same length).
-const matchesGateToken = (header: string | undefined, secret: string): boolean => {
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${secret}`));
-};
+const keyId = (bearer: string) => createHash("sha256").update(bearer).digest("hex");
 
 const jsonRpcError = (
   res: http.ServerResponse,
@@ -92,14 +82,6 @@ const handleRequest = async (
       return;
     }
 
-    // Optional shared-secret gate for the MCP endpoint itself, distinct from
-    // the PHOTRIX_TOKEN used to authenticate to Photrix.
-    const gateToken = config().mcp.authToken;
-    if (gateToken && !matchesGateToken(req.headers["authorization"], gateToken)) {
-      jsonRpcError(res, 401, "Unauthorized");
-      return;
-    }
-
     if (req.method !== "POST") {
       // Stateless mode has no SSE stream to open, so only POST is meaningful.
       jsonRpcError(res, 405, "Method not allowed. Use POST for stateless MCP.", {
@@ -108,22 +90,20 @@ const handleRequest = async (
       return;
     }
 
-    // Per-user mode (no MCP_AUTH_TOKEN gate): forward the caller's bearer to
-    // Photrix so each agent authenticates with its own personal MCP key. In
-    // legacy shared-secret mode the bearer *is* the gate token, so we fall back
-    // to the env PHOTRIX_TOKEN for the Photrix connection instead.
+    // This server has no credential of its own: the caller's bearer goes to
+    // Photrix, so each agent acts with its own MCP key and nothing more.
     const authHeader = req.headers["authorization"];
     const presented =
       typeof authHeader === "string" && authHeader.startsWith("Bearer ")
         ? authHeader.slice(7)
         : undefined;
     // With OAuth on, a 401 tells the app where to sign in.
-    const oauth = gateToken ? null : oauthSettings();
+    const oauth = oauthSettings();
     const challenge = (invalidToken = false) =>
       oauth ? bearerChallenge(oauth, invalidToken) : 'Bearer realm="photrix"';
     // An OAuth access token carries the MCP key it was issued for; anything
     // else is taken as a raw MCP key.
-    const fromToken = presented && !gateToken ? mcpKeyFromBearer(presented) : null;
+    const fromToken = presented ? mcpKeyFromBearer(presented) : null;
     if (fromToken === "invalid") {
       jsonRpcError(res, 401, "Unauthorized: this access token is invalid or expired.", {
         "www-authenticate": challenge(true),
@@ -131,8 +111,7 @@ const handleRequest = async (
       return;
     }
     const callerBearer = fromToken?.key ?? presented;
-    // Per-user mode never falls back to the service token: no bearer, no access.
-    if (!gateToken && !callerBearer) {
+    if (!callerBearer) {
       jsonRpcError(
         res,
         401,
@@ -143,25 +122,28 @@ const handleRequest = async (
       );
       return;
     }
-    const photrixToken = gateToken ? undefined : callerBearer;
-    const api = createPhotrixApi(photrixToken);
+    const api = createPhotrixApi(callerBearer);
 
-    if (!gateToken) {
-      const id = keyId(photrixToken);
-      const verifiedAt = verifiedKeys.get(id);
-      if (verifiedAt === undefined || Date.now() - verifiedAt > VERIFIED_KEY_TTL_MS) {
-        // Photrix being unreachable is not the caller's fault: let the request
-        // through and the tools report it, rather than failing the connect.
-        const verdict = await api.checkAuth().catch(() => "unreachable" as const);
-        if (verdict === "unauthorized") {
-          verifiedKeys.delete(id);
-          jsonRpcError(res, 401, "Unauthorized: Photrix rejected this MCP key.", {
-            "www-authenticate": challenge(true),
-          });
-          return;
-        }
-        if (verdict === "ok") verifiedKeys.set(id, Date.now());
+    const id = keyId(callerBearer);
+    const verifiedAt = verifiedKeys.get(id);
+    if (verifiedAt === undefined || Date.now() - verifiedAt > VERIFIED_KEY_TTL_MS) {
+      // Photrix being unreachable is not the caller's fault: let the request
+      // through and the tools report it, rather than failing the connect.
+      const verdict = await api.checkAuth().catch(() => "unreachable" as const);
+      if (verdict === "unauthorized") {
+        verifiedKeys.delete(id);
+        jsonRpcError(res, 401, "Unauthorized: Photrix rejected this MCP key.", {
+          "www-authenticate": challenge(true),
+        });
+        return;
       }
+      if (typeof verdict === "object") {
+        jsonRpcError(res, 429, "Too many requests with this MCP key.", {
+          "retry-after": String(verdict.retryAfterSeconds),
+        });
+        return;
+      }
+      if (verdict === "ok") verifiedKeys.set(id, Date.now());
     }
 
     const body = await readJsonBody(req, { ifEmpty: null }).then((b) => b ?? undefined);

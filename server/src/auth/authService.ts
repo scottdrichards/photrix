@@ -85,6 +85,8 @@ const tokens = new Map<string, TokenData>();
 const apiTokens = new Map<string, ApiTokenData>();
 const revokedShareTokens = new Set<string>();
 const SHARE_TOKEN_PREFIX = "photrix-share-v1";
+const SHARE_TOKEN_IV_BYTES = 12;
+const SHARE_TOKEN_TAG_BYTES = 16;
 
 // A selection link: a short random id whose files live in the database
 // (share_link_selections), not in the URL. A filter link encrypts its whole
@@ -258,20 +260,24 @@ const decodeShareScopePayload = (token: string): ShareScope<unknown> | null => {
     return null;
   }
 
-  const [, ivRaw, ciphertextRaw, tagRaw] = token.split(".");
-  if (!ivRaw || !ciphertextRaw || !tagRaw) {
+  // Only the exact token that was issued: everything that tracks a link goes by
+  // its text, so one link must have one spelling.
+  const parts = token.split(".").slice(1);
+  const [iv, ciphertext, tag] = parts.map((part) => Buffer.from(part, "base64url"));
+  if (
+    parts.length !== 3 ||
+    iv.length !== SHARE_TOKEN_IV_BYTES ||
+    tag.length !== SHARE_TOKEN_TAG_BYTES ||
+    [iv, ciphertext, tag].some((bytes, i) => bytes.toString("base64url") !== parts[i])
+  ) {
     return null;
   }
 
   try {
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      getShareTokenKey(),
-      Buffer.from(ivRaw, "base64url"),
-    );
-    decipher.setAuthTag(Buffer.from(tagRaw, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", getShareTokenKey(), iv);
+    decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(ciphertextRaw, "base64url")),
+      decipher.update(ciphertext),
       decipher.final(),
     ]).toString("utf-8");
     const parsed = JSON.parse(plaintext) as { shareScope?: ShareScope<unknown> };
@@ -297,7 +303,7 @@ export const issueToken = (username = "_test_", ip: string | null = null): strin
 };
 
 export const issueShareToken = (shareScope: ShareScope<unknown>): string => {
-  const iv = randomBytes(12);
+  const iv = randomBytes(SHARE_TOKEN_IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", getShareTokenKey(), iv);
   const payload = Buffer.from(JSON.stringify({ shareScope }), "utf-8");
   const ciphertext = Buffer.concat([cipher.update(payload), cipher.final()]);
@@ -361,6 +367,15 @@ export const getShareScope = (token: string): ShareScope<unknown> | null => {
 
 export const isShareToken = (token: string): boolean =>
   isStatelessShareToken(token) || isSelectionToken(token);
+
+export type TokenKind = "session" | "api" | "share";
+
+/** Which kind of credential a token is, or null when it isn't valid. A use of it, like validateToken. */
+export const validTokenKind = (token: string): TokenKind | null => {
+  if (!validateToken(token)) return null;
+  if (isShareToken(token)) return "share";
+  return tokens.has(storedKey(token)) ? "session" : "api";
+};
 
 const forgetRevokedShareToken = (token: string): void => {
   revokedShareTokens.add(tokenDigest(token));

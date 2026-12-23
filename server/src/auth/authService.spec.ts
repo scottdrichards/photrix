@@ -203,3 +203,33 @@ describe("canonical usernames", () => {
     overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: undefined });
   });
 });
+
+describe("share token spelling", () => {
+  it("accepts a share link only exactly as issued", async () => {
+    jest.resetModules();
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
+    const { getShareScope, issueShareToken, validateToken } =
+      await import("./authService.ts");
+    const token = issueShareToken({ filter: { rating: { min: 5 } } });
+    expect(getShareScope(token)).toEqual({ filter: { rating: { min: 5 } } });
+
+    const [prefix, iv, ciphertext, tag] = token.split(".");
+    const shortTag = Buffer.from(tag, "base64url").subarray(0, 12).toString("base64url");
+    const variants = [
+      `${token}.`,
+      `${token}.extra`,
+      `${token}=`,
+      `${prefix}.${iv}=.${ciphertext}.${tag}`,
+      `${prefix}.${iv}.${ciphertext}!.${tag}`,
+      `${prefix}.${iv}.${ciphertext}.${shortTag}`,
+      `${prefix}.${iv}.${ciphertext}`,
+    ];
+    for (const variant of variants) {
+      expect(getShareScope(variant)).toBeNull();
+      expect(validateToken(variant)).toBe(false);
+    }
+    overrideConfig({ PHOTRIX_SHARE_TOKEN_SECRET: undefined });
+  });
+});

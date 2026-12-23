@@ -9,7 +9,11 @@ describe("errors shown to MCP clients", () => {
 
   it.each([
     ["unreachable", new Error("connect ECONNREFUSED"), /Could not reach Photrix/],
-    ["too slow", Object.assign(new Error("aborted"), { name: "AbortError" }), /timed out/],
+    [
+      "too slow",
+      Object.assign(new Error("aborted"), { name: "AbortError" }),
+      /timed out/,
+    ],
   ])("don't name the server's address when it is %s", async (_name, cause, expected) => {
     jest.spyOn(globalThis, "fetch").mockRejectedValue(cause);
     const failure = await createPhotrixApi("token")
@@ -21,5 +25,19 @@ describe("errors shown to MCP clients", () => {
     expect(failure?.message).toMatch(expected);
     expect(failure?.message).not.toContain(config().mcp.baseUrl);
     expect(failure?.message).not.toContain("ECONNREFUSED");
+  });
+
+  it("say how long to wait when Photrix is limiting the key", async () => {
+    jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json(
+          { error: "Too many requests" },
+          { status: 429, headers: { "retry-after": "4" } },
+        ),
+      );
+    const api = createPhotrixApi("token");
+    await expect(api.getDateRange()).rejects.toThrow(/limiting requests.*4 s/);
+    await expect(api.fetchImage("/a.jpg", 320)).rejects.toThrow(/limiting requests.*4 s/);
   });
 });
