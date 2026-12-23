@@ -4,6 +4,8 @@ import type { StandardHeight } from "../common/standardHeights.ts";
 import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
 import { attempt } from "../common/result.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
+import type { FaceClusterFace } from "../indexDatabase/indexDatabase.type.ts";
+import type { FileFingerprint } from "../indexDatabase/unreadableFileStore.ts";
 import { getLogger } from "../observability/logger.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { getNormalizedLoad } from "../taskOrchestrator/systemLoad.ts";
@@ -11,9 +13,14 @@ import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { generateVideoThumbnail } from "../videoProcessing/videoUtils.ts";
 import { convertImageToMultipleSizes, IMAGE_OUTPUT_EXTENSION } from "./convertImage.ts";
 import { convertEmbeddedThumbnail } from "./embeddedThumbnail.ts";
+import { planFaceCropWork } from "./faceCropBackfill.ts";
 import { config } from "../config/config.ts";
 import { fileExists } from "../common/fileExists.ts";
-import { diagnoseUnreadable, readFingerprint, sameFingerprint } from "./diagnoseUnreadable.ts";
+import {
+  diagnoseUnreadable,
+  readFingerprint,
+  sameFingerprint,
+} from "./diagnoseUnreadable.ts";
 
 const log = getLogger("thumbnailBackfill");
 
@@ -26,7 +33,8 @@ const log = getLogger("thumbnailBackfill");
 // same files ahead of time: the 160 micro tile and the 320 tile for every
 // photo, and the 320 frame for every video. It walks the library in the grid's
 // own default order (newest first), so the tiles people scroll to first are
-// made first.
+// made first. Each pass starts with the People list's face crops (see
+// faceCropBackfill.ts).
 //
 // It runs at any hour as the lowest-priority background work there is:
 //   - one file at a time, pausing between files whenever the orchestrator sees
@@ -79,6 +87,12 @@ type ThumbnailBackfillLimits = {
 type ThumbnailBackfillConfig = ThumbnailBackfillLimits & {
   /** Read before every file, so switching the feature flag takes effect at once. */
   isEnabled: () => boolean;
+  /**
+   * The faces the People list shows. When given, each pass starts by making
+   * their crops (see faceCropBackfill.ts): there are few, and they are the
+   * slowest thing left on a first visit to the People tab.
+   */
+  listPeopleFaces?: () => Promise<FaceClusterFace[]>;
 };
 
 export const readThumbnailBackfillLimits = (
@@ -172,6 +186,19 @@ export const planThumbnailWork = async (
 const transientFailures = new Map<string, number>();
 const TRANSIENT_RETRY_MS = 60 * 60_000;
 
+/**
+ * Whether a file remembered as unreadable is still the same file. A file that
+ * can't be reached just now is no reason to think it has changed.
+ */
+const isStillUnreadable = async (
+  fullPath: string,
+  failedAs: FileFingerprint | undefined,
+): Promise<boolean> => {
+  if (!failedAs) return false;
+  const current = await attempt(readFingerprint(fullPath));
+  return !current.ok || sameFingerprint(failedAs, current.value);
+};
+
 type ThumbnailBackfillDeps = {
   getLoad: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -229,7 +256,64 @@ export const processThumbnailBackfill = (
     // CANDIDATE_REFRESH_MS) resumes where it was and only adds what is new.
     const done = new Set<string>();
 
-    for (let fresh = true; fresh; ) {
+    const failedRecently = (key: string) => {
+      const lastFailedAt = transientFailures.get(key);
+      return lastFailedAt !== undefined && now() - lastFailedAt < TRANSIENT_RETRY_MS;
+    };
+
+    // Does one file's work at the pass's pace, then rests for as long as it took.
+    const atPace = async (bytes: number, work: () => Promise<void>) => {
+      await pace(bytes);
+      // The pacing sleep can span the start of a user request; yield to it.
+      await waitForTurn();
+      const workStartedAt = now();
+      await work();
+      await sleep(restAfter(now() - workStartedAt));
+    };
+
+    // The crops are a convenience here: whatever goes wrong with one, or with
+    // the list, the grid's thumbnails are still worth making. A failure is only
+    // ever transient; the grid pass is what gives a verdict on a file.
+    const makeFaceCrops = async (listFaces: () => Promise<FaceClusterFace[]>) => {
+      await waitForTurn();
+      description = "Generating People face crops";
+      const listed = await attempt(
+        Promise.all([listFaces(), database.unreadable.getFingerprints()]),
+      );
+      if (!listed.ok) {
+        log.warn(
+          { err: listed.error },
+          "Could not list the People faces; skipping their crops",
+        );
+        return;
+      }
+      const [faces, remembered] = listed.value;
+      for (const face of faces) {
+        await waitForTurn();
+        description = "Generating People face crops";
+        const key = `face:${face.faceId}`;
+        if (failedRecently(key)) continue;
+        const work = await planFaceCropWork(database.storagePath, face);
+        if (!work) continue;
+        const fullPath = path.join(database.storagePath, stripLeadingSlash(face.path));
+        if (await isStillUnreadable(fullPath, remembered.get(face.path))) continue;
+        await atPace(work.readBytes, async () => {
+          const made = await attempt(work.run());
+          if (made.ok) {
+            generated += 1;
+            readBytes += work.readBytes;
+            transientFailures.delete(key);
+          } else {
+            failed += 1;
+            transientFailures.set(key, now());
+            log.debug({ err: made.error, path: face.path }, "Face crop backfill failed");
+          }
+        });
+      }
+    };
+    if (config.listPeopleFaces && !retryOnly) await makeFaceCrops(config.listPeopleFaces);
+
+    for (let fresh = true; fresh;) {
       fresh = false;
       const listedAt = now();
       const [allCandidates, remembered] = await Promise.all([
@@ -253,59 +337,45 @@ export const processThumbnailBackfill = (
         checked = done.size;
 
         const fullPath = path.join(database.storagePath, stripLeadingSlash(relativePath));
-        const lastFailedAt = transientFailures.get(fullPath);
-        if (
-          !retryOnly &&
-          lastFailedAt !== undefined &&
-          now() - lastFailedAt < TRANSIENT_RETRY_MS
-        )
-          continue;
+        if (!retryOnly && failedRecently(fullPath)) continue;
         const work = await planThumbnailWork(fullPath, mimeType, sizeInBytes);
         if (!work) {
           if (retryOnly) await database.unreadable.forget(relativePath);
           continue;
         }
         const failedAs = remembered.get(relativePath);
-        if (failedAs && !retryOnly) {
-          const current = await attempt(readFingerprint(fullPath));
-          // Unreachable just now is no reason to think it has changed.
-          if (!current.ok || sameFingerprint(failedAs, current.value)) {
-            unreadable += 1;
-            continue;
-          }
+        if (!retryOnly && (await isStillUnreadable(fullPath, failedAs))) {
+          unreadable += 1;
+          continue;
         }
 
-        await pace(work.readBytes);
-        // The pacing sleep can span the start of a user request; yield to it.
-        await waitForTurn();
-
-        const workStartedAt = now();
-        const before = await attempt(readFingerprint(fullPath));
-        try {
-          if (!before.ok) throw before.error;
-          await work.run();
-          generated += 1;
-          readBytes += work.readBytes;
-          transientFailures.delete(fullPath);
-          if (failedAs || retryOnly) await database.unreadable.forget(relativePath);
-        } catch (err) {
-          const diagnosis = before.ok
-            ? await diagnoseUnreadable(fullPath, before.value, err)
-            : null;
-          if (before.ok && diagnosis) {
-            unreadable += 1;
+        await atPace(work.readBytes, async () => {
+          const before = await attempt(readFingerprint(fullPath));
+          try {
+            if (!before.ok) throw before.error;
+            await work.run();
+            generated += 1;
+            readBytes += work.readBytes;
             transientFailures.delete(fullPath);
-            await database.unreadable.remember(relativePath, before.value, diagnosis);
-          } else {
-            failed += 1;
-            transientFailures.set(fullPath, now());
+            if (failedAs || retryOnly) await database.unreadable.forget(relativePath);
+          } catch (err) {
+            const diagnosis = before.ok
+              ? await diagnoseUnreadable(fullPath, before.value, err)
+              : null;
+            if (before.ok && diagnosis) {
+              unreadable += 1;
+              transientFailures.delete(fullPath);
+              await database.unreadable.remember(relativePath, before.value, diagnosis);
+            } else {
+              failed += 1;
+              transientFailures.set(fullPath, now());
+            }
+            log.debug(
+              { err, path: relativePath, unreadable: diagnosis?.reason },
+              "Thumbnail backfill failed for file",
+            );
           }
-          log.debug(
-            { err, path: relativePath, unreadable: diagnosis?.reason },
-            "Thumbnail backfill failed for file",
-          );
-        }
-        await sleep(restAfter(now() - workStartedAt));
+        });
       }
     }
 

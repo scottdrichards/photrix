@@ -15,6 +15,7 @@
     "types": ["vite/client", "vitest/globals"],
     "paths": {
       "@photrix/api-contract": ["../shared/api-contract/src/index.ts"],
+      "@photrix/api-contract/face-crop": ["../shared/api-contract/src/faceCrop.ts"],
       "@photrix/api-contract/feature-flags": ["../shared/api-contract/src/featureFlags.ts"],
       "@photrix/api-contract/hls-segment-headers": ["../shared/api-contract/src/hlsSegmentHeaders.ts"],
       "@photrix/api-contract/video-storyboard": ["../shared/api-contract/src/videoStoryboard.ts"],

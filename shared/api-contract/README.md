@@ -65,3 +65,12 @@ and the client finds a frame in it, so both read the same plan from here.
 - Frames are laid out left to right, top to bottom, `columns` to a row. Every
   frame is the same size, so the client positions them by percentage and never
   needs the pixel size.
+
+## `@photrix/api-contract/face-crop`: which part of a photo a face crop shows
+
+The detected face box, grown by a margin for hair and chin and kept inside the
+photo. The client asks for this region in the crop URL and the server caches the
+result under it. The server also makes the People list's crops ahead of time
+(`imageProcessing/faceCropBackfill.ts`), and a request only finds those if both
+sides compute the very same region, so both take it from here. Changing the
+margin orphans every cached crop.

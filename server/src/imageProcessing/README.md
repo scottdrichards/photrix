@@ -12,6 +12,7 @@ measurements.
 | `embeddedThumbnail.ts` | the `micro` tile from a JPEG's embedded EXIF thumbnail, read from the header only |
 | `microThumbnail.ts` | which `micro` tile to serve: a cached 160 decode, the embedded thumbnail, or a fresh 160 decode |
 | `thumbnailBackfill.ts` | background stage: makes grid tiles ahead of time, newest first |
+| `faceCropBackfill.ts` | the People list's face crops, which each backfill pass makes first |
 | `diagnoseUnreadable.ts` | whether a failed conversion is the file's own fault, and the plain reason shown to the owner |
 | `sharpness.ts` | Laplacian-variance sharpness, used to rank a burst |
 | `suggestRotation.ts`, `detect_horizon.py` | the editor's auto-straighten suggestion (Hough lines, confidence-gated) |
