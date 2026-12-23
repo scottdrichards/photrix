@@ -1,0 +1,77 @@
+.transcript {
+  margin: var(--space-m) 0 0;
+}
+
+.summary {
+  cursor: pointer;
+  font-size: 0.95rem;
+  font-weight: bold;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.lines {
+  list-style: none;
+  margin: var(--space-s) 0 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-s);
+  margin-bottom: 6px;
+  /* A long transcript only lays out the lines in view. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1.5em;
+}
+
+.time,
+.word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.time {
+  flex: none;
+  min-width: 3.2em;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.time:hover,
+.word:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+}
+
+/* The info panel docks under the video here and is itself short: let it do the
+   scrolling rather than nesting a taller scroll area inside it. */
+@media (max-width: 900px) {
+  .lines {
+    max-height: none;
+  }
+
+  /* Stays in reach, so a long transcript can be closed from anywhere in it. */
+  .summary {
+    position: sticky;
+    /* Past the panel's own padding, to its very top, and over the lines. */
+    top: calc(-1 * var(--space-m));
+    z-index: 1;
+    padding: var(--space-xs) 0;
+    background: rgb(14, 16, 19);
+  }
+}

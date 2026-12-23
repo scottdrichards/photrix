@@ -484,6 +484,10 @@ export function FullscreenViewer() {
                 photo={photo}
                 aiDescription={aiDescription}
                 onOpenFolder={openFolder}
+                transcript={{
+                  segments: transcript.transcriptSegments,
+                  onSeek: transcript.playFromCaption,
+                }}
                 onSaveDescription={(next) =>
                   persistTagging({ description: next.length > 0 ? next : null })
                 }

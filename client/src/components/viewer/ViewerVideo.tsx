@@ -59,7 +59,7 @@ export const ViewerVideo = ({
   onPlayerMenuOpenChange,
 }: Props) => {
   const { videoStatus, playback, bottleneck, retry, activeLevelHeight, videoAspectRatio, setVideoAspectRatio } = video;
-  const { transcriptTrackUrl, showCaptions, setShowCaptions, transcriptSegments } = transcript;
+  const { transcriptTrackUrl, showCaptions, transcriptSegments } = transcript;
 
   // Who is in this video and when.
   const peopleInVideo = videoTimelineRows(faces);
@@ -130,11 +130,7 @@ export const ViewerVideo = ({
         {transcript.showTranscriptSearch && transcriptSegments.length > 0 && (
           <TranscriptSearch
             segments={transcriptSegments}
-            onSeek={(seconds) => {
-              // Show the line that was searched for as it plays.
-              setShowCaptions(true);
-              seekVideo(seconds * 1000);
-            }}
+            onSeek={transcript.playFromCaption}
             onClose={() => transcript.setShowTranscriptSearch(false)}
           />
         )}
