@@ -64,6 +64,14 @@ export const fakeApi = (overrides: Partial<PhotrixApi> = {}) => {
       minDate: new Date(2019, 5, 1).getTime(),
       maxDate: new Date(2021, 5, 1).getTime(),
     }),
+    getDateHistogram: async () => ({
+      buckets: [],
+      bucketSizeMs: 0,
+      minDate: null,
+      maxDate: null,
+      grouping: "day",
+    }),
+    listFieldValues: async () => [],
     getCount: async () => ({ count: 0 }),
     fetchImage: async (_path, height) => {
       imageHeights.push(height);

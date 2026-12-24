@@ -137,6 +137,9 @@ Read-only tools:
 | `get_person_photos`    | Photos a person appears in, by id or name; date range, sort, paging.                                                       |
 | `on_this_day`          | Photos taken on a month/day across all years; highest-rated first, paged.                                                  |
 | `query_photos`         | Structured filters: date range, rating, tag, camera, folder, media type, people (all, any or only these), number of faces. |
+| `list_values`          | The tags, automatic tags, camera makes, camera models or lenses in the library, with counts.                               |
+| `photos_near`          | Photos taken near a point, by GPS. Searches the box around the radius; sort, paging.                                       |
+| `photo_timeline`       | How many photos were taken in each of about 40 equal slices of the library's dates.                                        |
 | `get_photo_image`      | Fetch a photo as an image (small 320px / medium 640px / large 1080px high).                                                |
 | `get_photo_details`    | One photo's rating, tags, description and every face in it (face id, person, box).                                         |
 | `list_person_faces`    | A person's individual faces with face id, photo and date; filter by date, oldest/newest/best first.                        |
@@ -177,13 +180,17 @@ every listing tool and accepted by `get_photo_image`.
   on response close. There are no server→client notifications, so no session
   state is needed. See `main.ts`.
 - **API proxy, not DB**: all data access goes through `photrixApi.ts`, a thin
-  `fetch` wrapper over the Photrix REST endpoints (`/api/search`, `/api/files/`
-  with `aggregate=people|peopleClusterDetail|dateRange`, etc.).
+  `fetch` wrapper over the Photrix REST endpoints (`/api/search`, `/api/suggestions`,
+  `/api/files/` with `aggregate=people|peopleClusterDetail|dateRange|dateHistogram`, etc.).
 - **Dates**: Photrix stores `dateTaken` as epoch-ms integers and its filter layer
   only converts `Date` instances (never JSON strings), so date filters are sent
   as epoch-ms numbers. `on_this_day` builds an `OR` of per-year day ranges.
 - **Sort and page on the server.** Every listing passes `sort` and `page` to
   Photrix and asks for exactly `limit` rows. Fetching a large page to sort it in
   the MCP server was two orders of magnitude slower on a large library.
+- **`photos_near` searches a box**: the filter layer has ranges, not distances, so
+  the radius becomes the latitude/longitude box that encloses it. A box across the
+  ±180° meridian is an `OR` of two longitude ranges, and one that reaches a pole
+  takes every longitude.
 - **People list cache**: the face aggregation behind `list_people` (and a
   name lookup) is cached per caller key for a minute.
