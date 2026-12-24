@@ -20,6 +20,7 @@ import {
   resolvePerson,
   resolvePersonArg,
 } from "./toolHelpers.ts";
+import { registerLibraryTools } from "./libraryTools.ts";
 import { registerPeopleTools } from "./peopleTools.ts";
 import { registerPhotoTools } from "./photoTools.ts";
 
@@ -29,7 +30,7 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
     { name: "photrix", version: "1.2.0" },
     {
       instructions:
-        "Work in a personal photo library (Photrix). Use search_photos for natural-language/semantic search, list_people / get_person_photos for face recognition, on_this_day for nostalgic picks, and query_photos for structured filters (dates, rating, tags, people, how many faces). Photos are identified by a relativePath like '/2023/trip/img.jpg'; pass that path to get_photo_image to view a picture, or get_photo_details for its metadata and faces. To fix people: list_person_faces (by date) or review_person finds suspect faces, view_face checks one, and assign_face / set_face_verdicts correct it. Edits change the owner's real library: check before you change, prefer the narrowest tool, and report what you changed. Listing tools take `page` for more results.",
+        "Work in a personal photo library (Photrix). Use search_photos for natural-language/semantic search, list_people / get_person_photos for face recognition, on_this_day for nostalgic picks, and query_photos for structured filters (dates, rating, tags, people, how many faces); list_values gives the tags and camera makes it accepts. Use photos_near for where photos were taken and photo_timeline for when. Photos are identified by a relativePath like '/2023/trip/img.jpg'; pass that path to get_photo_image to view a picture, or get_photo_details for its metadata and faces. To fix people: list_person_faces (by date) or review_person finds suspect faces, view_face checks one, and assign_face / set_face_verdicts correct it. Edits change the owner's real library: check before you change, prefer the narrowest tool, and report what you changed. Listing tools take `page` for more results.",
     },
   );
 
@@ -470,6 +471,7 @@ export const buildPhotrixMcpServer = (api: PhotrixApi): McpServer => {
     },
   );
 
+  registerLibraryTools(server, api);
   registerPhotoTools(server, api);
   registerPeopleTools(server, api);
 

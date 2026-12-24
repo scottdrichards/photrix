@@ -3,6 +3,7 @@
 // inherits auth, share-scoping, and all query/aggregation logic for free and can
 // run on a different host from Photrix itself.
 import type {
+  DateHistogramResult,
   FaceBox,
   FaceClusterDetailResult,
   FaceClusterResult,
@@ -88,6 +89,16 @@ type QueryResponse = {
 };
 type DateRangeResponse = { minDate: number | null; maxDate: number | null };
 type CountResponse = { count: number };
+
+/** The `/api/suggestions` fields `list_values` offers. */
+export const FIELD_VALUES_FIELDS = [
+  "tags",
+  "aiTags",
+  "cameraMake",
+  "cameraModel",
+  "lens",
+] as const;
+type FieldValue = { value: string; count: number };
 
 export type FilterElement = SharedFilterElement<FilterCondition>;
 export type SortParam = `${"date" | "rating"}:${"asc" | "desc"}`;
@@ -182,6 +193,14 @@ export type PhotrixApi = {
     includeSubfolders?: boolean;
   }) => Promise<QueryResponse>;
   getDateRange: () => Promise<DateRangeResponse>;
+  /** How many files were taken in each equal slice of the library's date span. */
+  getDateHistogram: () => Promise<DateHistogramResult>;
+  /** A field's distinct values, most used first. Photrix returns at most 100. */
+  listFieldValues: (opts: {
+    field: (typeof FIELD_VALUES_FIELDS)[number];
+    search?: string;
+    limit: number;
+  }) => Promise<FieldValue[]>;
   getCount: (filter?: FilterElement) => Promise<CountResponse>;
   /** `extra` adds query parameters, such as a `crop` region or a video frame's `t`. */
   fetchImage: (
@@ -359,6 +378,24 @@ export const createPhotrixApi = (token: string): PhotrixApi => {
       apiJson<DateRangeResponse>(
         `/api/files/?aggregate=dateRange&includeSubfolders=true`,
       ),
+
+    getDateHistogram: () =>
+      apiJson<DateHistogramResult>(
+        `/api/files/?aggregate=dateHistogram&includeSubfolders=true`,
+      ),
+
+    listFieldValues: async (opts) => {
+      const params = new URLSearchParams({
+        field: opts.field,
+        limit: String(opts.limit),
+        includeCounts: "true",
+      });
+      if (opts.search) params.set("q", opts.search);
+      const res = await apiJson<{ suggestions: FieldValue[] }>(
+        `/api/suggestions?${params.toString()}`,
+      );
+      return res.suggestions;
+    },
 
     getCount: (filter) => {
       const params = new URLSearchParams({ count: "true", includeSubfolders: "true" });

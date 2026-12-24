@@ -41,3 +41,43 @@ describe("errors shown to MCP clients", () => {
     await expect(api.fetchImage("/a.jpg", 320)).rejects.toThrow(/limiting requests.*4 s/);
   });
 });
+
+describe("library-wide reads", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("send the caller's key to the endpoints Photrix serves them from", async () => {
+    const fetched = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json({ suggestions: [{ value: "beach & sea", count: 2 }] }),
+      );
+    const api = createPhotrixApi("caller-key");
+
+    const values = await api.listFieldValues({
+      field: "tags",
+      search: "beach & sea",
+      limit: 10,
+    });
+    await api.getDateHistogram();
+
+    expect(values).toEqual([{ value: "beach & sea", count: 2 }]);
+    const urls = fetched.mock.calls.map(([url]) => new URL(String(url)));
+    expect(urls[0].pathname).toBe("/api/suggestions");
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({
+      field: "tags",
+      q: "beach & sea",
+      limit: "10",
+      includeCounts: "true",
+    });
+    expect(urls[1].pathname).toBe("/api/files/");
+    expect(Object.fromEntries(urls[1].searchParams)).toEqual({
+      aggregate: "dateHistogram",
+      includeSubfolders: "true",
+    });
+    for (const [, init] of fetched.mock.calls) {
+      expect(init?.headers).toMatchObject({ Authorization: "Bearer caller-key" });
+    }
+  });
+});
