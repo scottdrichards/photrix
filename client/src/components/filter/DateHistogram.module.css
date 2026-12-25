@@ -66,3 +66,39 @@
 .error {
   color: var(--danger);
 }
+
+.headerActions {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
+
+.field {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--fg2);
+  font-size: var(--fs-sm);
+}
+
+.field input {
+  min-width: 0;
+  /* Tall enough for a thumb, as the phone's own date picker opens from it. */
+  min-height: 36px;
+  box-sizing: border-box;
+  color: var(--fg1);
+  background: var(--bg1);
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}

@@ -86,3 +86,27 @@ export const buildTicks = (
   }
   return ticks;
 };
+
+/** Midnight that starts `ms`'s day, in local time. */
+export const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+
+/** The last millisecond of `ms`'s day, in local time. */
+export const endOfDay = (ms: number) => new Date(ms).setHours(23, 59, 59, 999);
+
+/** `YYYY-MM-DD` in local time, the value an `<input type="date">` holds. */
+export const toDateInputValue = (ms: number) => {
+  const date = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+/**
+ * Local midnight of an `<input type="date">` value, or null while it holds no
+ * whole date. A year before 1800 counts as not yet typed: Chrome reports
+ * "0002-06-01" after the first digit of the year.
+ */
+export const parseDateInputValue = (value: string): number | null => {
+  const match = /^(\d{4,})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match || Number(match[1]) < 1800) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
+};
