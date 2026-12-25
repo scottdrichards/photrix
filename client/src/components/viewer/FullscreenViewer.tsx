@@ -76,8 +76,19 @@ export function FullscreenViewer() {
   const openFolder = useFolderOpen(photo, setSelected);
   useViewerChrome(photo, dialogRef);
 
-  const [photoAspectRatio, setPhotoAspectRatio] = useState(1);
-  const [fullImageLoaded, setFullImageLoaded] = useState(false);
+  // Both are held against the photo they describe, not reset by an effect: a
+  // swipe commits the next photo from a transitionend, which React renders at
+  // default priority and paints before its effects run, so state reset in an
+  // effect showed the photo just swiped away, full size, for a frame.
+  const [measuredAspect, setMeasuredAspect] = useState<{ path: string; ratio: number } | null>(
+    null,
+  );
+  const photoAspectRatio =
+    measuredAspect && measuredAspect.path === photoPath
+      ? measuredAspect.ratio
+      : readMetadataAspectRatio(photo?.metadata);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const fullImageLoaded = photoPath !== null && loadedPath === photoPath;
   const [showLiveVideo, setShowLiveVideo] = useState(false);
   // Opening a photo starts on the still, unless the grid says the user clicked
   // that tile's live badge — then go straight to the motion clip.
@@ -98,8 +109,8 @@ export function FullscreenViewer() {
     const current = photo;
     setShowLiveVideo(false);
     setExportMode(null);
-    setPhotoAspectRatio(readMetadataAspectRatio(current?.metadata));
-    setFullImageLoaded(false);
+    // Reopening the same photo later starts from its placeholder again.
+    setLoadedPath((loaded) => (loaded === current?.path ? loaded : null));
 
     if (current?.mediaType === "video") {
       const clientOperationId = createClientOperationId();
@@ -373,8 +384,8 @@ export function FullscreenViewer() {
                   onPhotoClick={zoom.handlePhotoClick}
                   onPhotoWheel={zoom.handlePhotoWheel}
                   onSourceLoaded={(aspectRatio) => {
-                    setPhotoAspectRatio(aspectRatio);
-                    setFullImageLoaded(true);
+                    setMeasuredAspect({ path: photo.path, ratio: aspectRatio });
+                    setLoadedPath(photo.path);
                   }}
                 >
                   {faceOverlay}
@@ -389,10 +400,10 @@ export function FullscreenViewer() {
                   viewTransitionName={photoViewTransitionName(photo.path)}
                   editStyle={isDirty(savedAdj) ? computeStyle(savedAdj, savedSvgId) : undefined}
                   onImageLoad={(img) => {
-                    setFullImageLoaded(true);
+                    setLoadedPath(photo.path);
                     const { naturalWidth, naturalHeight } = img;
                     if (naturalWidth > 0 && naturalHeight > 0) {
-                      setPhotoAspectRatio(naturalWidth / naturalHeight);
+                      setMeasuredAspect({ path: photo.path, ratio: naturalWidth / naturalHeight });
                     }
                   }}
                   onNext={selectNext}

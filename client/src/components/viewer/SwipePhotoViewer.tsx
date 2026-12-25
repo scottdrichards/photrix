@@ -113,7 +113,11 @@ export function SwipePhotoViewer({
   // so halfway through both were half transparent and the black backdrop
   // showed through as a flash. The underlay now stays fully opaque until the
   // full image has finished fading in on top of it, and only then goes.
-  const [underlayRetired, setUnderlayRetired] = useState(false);
+  // Held against the photo it was set for, like everything here that a new
+  // photo starts without: reset in an effect, it stayed set for the frame a
+  // swipe lands on (see FullscreenViewer's loadedPath).
+  const [retiredPath, setRetiredPath] = useState<string | null>(null);
+  const underlayRetired = retiredPath === photo.path;
   // Streams the full-resolution image via fetch (rather than a bare <img src>)
   // so a slow load gets a real percentage/ETA instead of an indefinite gray
   // box — see useProgressiveImageFetch. Only the centre photo, not the
@@ -125,28 +129,27 @@ export function SwipePhotoViewer({
   // Fetched at the size this screen needs (viewerUrlFor), not the 2160 px
   // `fullUrl`: on a phone that was 2-4x the bytes and decoded pixels.
   const viewerUrl = useMemo(() => viewerUrlFor(photo), [photo]);
-  const fullImageFetch = useProgressiveImageFetch(viewerUrl);
+  // A photo swiped in from a neighbour pane is already loaded at this size:
+  // the <img> takes it from the memory cache at once, where a second fetch
+  // waited on the network and flashed the loading pill.
+  const loadedByNeighbor = useMemo(() => loadedViewerUrls.has(viewerUrl), [viewerUrl]);
+  const fullImageFetch = useProgressiveImageFetch(loadedByNeighbor ? undefined : viewerUrl);
+  const fullImageSrc = loadedByNeighbor ? viewerUrl : fullImageFetch.src;
   // Zooming in wants more pixels than the screen-sized image has, so the
   // 2160 px image is layered over it once the user zooms, and kept for this photo.
-  const [hiResWanted, setHiResWanted] = useState(false);
-  const [hiResShown, setHiResShown] = useState(false);
-
-  // Reset all interaction state whenever the centre photo changes.
-  useEffect(() => {
-    setUnderlayRetired(false);
-    setHiResWanted(false);
-    setHiResShown(false);
-  }, [photo.path]);
+  const [hiResWantedPath, setHiResWantedPath] = useState<string | null>(null);
+  const [hiResShownPath, setHiResShownPath] = useState<string | null>(null);
+  const hiResShown = hiResShownPath === photo.path;
 
   const hiResUrl =
-    hiResWanted && fullImageLoaded && photo.fullUrl !== viewerUrl ? photo.fullUrl : undefined;
+    hiResWantedPath === photo.path && fullImageLoaded && photo.fullUrl !== viewerUrl
+      ? photo.fullUrl
+      : undefined;
 
   useEffect(() => {
-    if (!fullImageLoaded) {
-      setUnderlayRetired(false);
-      return;
-    }
-    const timer = setTimeout(() => setUnderlayRetired(true), UNDERLAY_RETIRE_FALLBACK_MS);
+    if (!fullImageLoaded) return;
+    const path = photo.path;
+    const timer = setTimeout(() => setRetiredPath(path), UNDERLAY_RETIRE_FALLBACK_MS);
     return () => clearTimeout(timer);
   }, [fullImageLoaded, photo.path]);
 
@@ -192,8 +195,12 @@ export function SwipePhotoViewer({
       onSingleTap,
     });
 
+  // On the photo's own zoom only: the zoom carried over from the last photo
+  // until its reset must not fetch this one's 2160 px image.
+  const photoPathRef = useRef(photo.path);
+  photoPathRef.current = photo.path;
   useEffect(() => {
-    if (zoom.scale > 1.05) setHiResWanted(true);
+    if (zoom.scale > 1.05) setHiResWantedPath(photoPathRef.current);
   }, [zoom.scale]);
 
   const trackStyle: React.CSSProperties = {
@@ -263,14 +270,14 @@ export function SwipePhotoViewer({
               }}
             />
             <img
-              src={fullImageFetch.src}
+              src={fullImageSrc}
               alt={photo.name}
               data-role="image"
               className={css.image}
               decoding="async"
               draggable={false}
               onTransitionEnd={(e) => {
-                if (e.propertyName === "opacity" && fullImageLoaded) setUnderlayRetired(true);
+                if (e.propertyName === "opacity" && fullImageLoaded) setRetiredPath(photo.path);
               }}
               onLoad={(e) => {
                 const img = e.currentTarget;
@@ -303,8 +310,9 @@ export function SwipePhotoViewer({
                 draggable={false}
                 onLoad={(e) => {
                   const img = e.currentTarget;
+                  const path = photo.path;
                   const show = () => {
-                    if (img.isConnected) setHiResShown(true);
+                    if (img.isConnected) setHiResShownPath(path);
                   };
                   if (typeof img.decode === "function") img.decode().then(show, show);
                   else show();
