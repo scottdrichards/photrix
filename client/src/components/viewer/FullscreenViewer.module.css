@@ -646,7 +646,10 @@
   color: rgba(255, 255, 255, 0.75);
 }
 
-@media (max-width: 900px) {
+/* Stacked under the photo only when the screen stands upright. A phone on its
+   side has height to spare beside the photo and none under it: there the
+   panel stays on the right (see the max-height rule below). */
+@media (max-width: 900px) and (orientation: portrait) {
   .viewerLayout {
     flex-direction: column;
   }
@@ -926,8 +929,20 @@
 }
 
 /* Stacked under the photo here, so it needs no room for a toolbar row. */
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait) {
   .infoSidebar {
     padding-top: var(--space-m);
+  }
+}
+
+/* A phone on its side: the panel beside the photo, starting under the top
+   bar that spans the screen, and clear of the notch or camera cut-out. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .infoSidebar {
+    width: min(40vw, 360px);
+    min-width: 240px;
+    padding-top: calc(max(4px, env(safe-area-inset-top)) + 52px);
+    padding-right: max(var(--space-m), env(safe-area-inset-right));
+    padding-bottom: max(var(--space-m), env(safe-area-inset-bottom));
   }
 }
