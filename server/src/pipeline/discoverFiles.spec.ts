@@ -161,7 +161,7 @@ describe("discoverFiles", () => {
 
       const runner = fileSystemScanFolder({
         storagePath: rootDir,
-        files: { addPaths },
+        files: { addPaths, getIndexedPaths: async () => [] },
       } as unknown as IndexDatabase);
 
       await firstBatchEntered.promise;
