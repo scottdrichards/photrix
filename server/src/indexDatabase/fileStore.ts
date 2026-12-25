@@ -139,7 +139,7 @@ export class FileStore {
       ...deleteFacesStatements(at, atNew),
       ...["fileEmbeddings", "audioSegments", "unreadableFiles", "files"].map((table) => ({
         sql: `DELETE FROM ${table} WHERE ${at}`,
-        params: atNew as unknown[],
+        params: atNew,
       })),
       ...movePathStatements(oldFolder, oldFile, newFolder, newFile),
     ]);
