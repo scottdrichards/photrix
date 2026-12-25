@@ -47,7 +47,7 @@ export const VideoFaceStrip = ({
   const tiles = videoFaceTiles(faces);
   if (tiles.length === 0) return null;
   return (
-    <div className={css.strip} role="group" aria-label="Faces in this video">
+    <div className={css.strip} role="group" aria-label="Faces in this video" data-no-swipe>
       {tiles.map((face) => {
         const label = face.name ? `${face.name}: not them?` : "Who is this?";
         return (

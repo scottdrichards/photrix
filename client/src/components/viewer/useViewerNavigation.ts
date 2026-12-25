@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { PhotoItem } from "../../api";
 
 const SWIPE_THRESHOLD_PX = 60;
+// Where a touch belongs to a control, not to the swipe between items.
+const NO_SWIPE_SELECTOR = "[data-viewer-chrome], [data-no-swipe], input, button";
 
 /**
  * Moving between photos: arrow keys, Escape, and the touch swipe that backs up
@@ -50,6 +52,12 @@ export const useViewerNavigation = ({
   }, [photo, editMode, setEditMode, selectNext, selectPrevious, setSelected]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    // A drag along the seek bar, the faces strip or the people timeline is
+    // that control's own: it scrubbed the video and then moved to the next item.
+    if (e.target instanceof Element && e.target.closest(NO_SWIPE_SELECTOR)) {
+      setTouchStart(null);
+      return;
+    }
     const touch = e.changedTouches[0];
     setTouchStart({ x: touch.clientX, y: touch.clientY });
   };
