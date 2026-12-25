@@ -85,6 +85,60 @@ export class TaskQueueStore {
     });
   }
 
+  /**
+   * The next files to fingerprint (pipeline/processFileHashes.ts). "quick":
+   * files with no quick hash, once the info pass has read their size. "full":
+   * files with a quick hash and no full hash, rated or edited ones first, since
+   * a move of those has the most to lose.
+   */
+  async getFilesNeedingHash(
+    kind: "quick" | "full",
+    limit: number,
+  ): Promise<
+    Array<{
+      relativePath: string;
+      quickHash: string | null;
+      hashedSize: number | null;
+      hashedModified: number | null;
+    }>
+  > {
+    const queue =
+      kind === "quick"
+        ? "quickHash IS NULL AND hashErrorAt IS NULL AND infoProcessedAt IS NOT NULL"
+        : "fullHash IS NULL AND quickHash IS NOT NULL AND hashErrorAt IS NULL";
+    const pick = (extra: string) =>
+      this.db.all<{
+        folder: string;
+        fileName: string;
+        quickHash: string | null;
+        hashedSize: number | null;
+        hashedModified: number | null;
+      }>(
+        `SELECT folder, fileName, quickHash, hashedSize, hashedModified FROM files
+         WHERE ${queue}${extra} LIMIT ?`,
+        limit,
+      );
+    const edited =
+      kind === "full"
+        ? await pick(" AND (rating IS NOT NULL OR userMetadataDirtyAt IS NOT NULL)")
+        : [];
+    const rows = edited.length > 0 ? edited : await pick("");
+    return rows.map(({ folder, fileName, ...hashes }) => ({
+      relativePath: joinPath(folder, fileName),
+      ...hashes,
+    }));
+  }
+
+  /** How many files have a full hash, and how many are still waiting for one. */
+  async getFileHashProgress(): Promise<{ hashed: number; pending: number }> {
+    const row = await this.db.get<{ hashed: number | null; pending: number | null }>(
+      `SELECT SUM(fullHash IS NOT NULL) AS hashed,
+              SUM(fullHash IS NULL AND hashErrorAt IS NULL) AS pending
+       FROM files`,
+    );
+    return { hashed: row?.hashed ?? 0, pending: row?.pending ?? 0 };
+  }
+
   async getImagesMissingDimensions(
     limit = 200,
   ): Promise<Array<{ relativePath: string }>> {

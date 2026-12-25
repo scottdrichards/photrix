@@ -35,6 +35,7 @@ import { PushSubscriptionStore } from "./onThisDay/pushSubscriptionStore.ts";
 import { startOnThisDay } from "./onThisDay/startOnThisDay.ts";
 import { processFaceClustering } from "./pipeline/processFaceClustering.ts";
 import { processPlaceNames } from "./pipeline/processPlaceNames.ts";
+import { processFileHashes } from "./pipeline/processFileHashes.ts";
 import { processMomentClustering } from "./pipeline/processMomentClustering.ts";
 import { initAuthService } from "./auth/authService.ts";
 import { initPasskeyService } from "./auth/passkeyService.ts";
@@ -291,6 +292,12 @@ const startServer = async () => {
       name: "File metadata processing",
       start: () => processFileInfoMetadata(database),
       type: "mediaMetadata",
+    },
+    fileHashes: {
+      name: "File fingerprints (content hashes)",
+      start: () => processFileHashes(database),
+      // Reads every byte of the library once over the NAS; little CPU.
+      resources: { disk: 0.5, cpu: 0.25 },
     },
     exifMetadata: {
       name: "EXIF metadata processing",

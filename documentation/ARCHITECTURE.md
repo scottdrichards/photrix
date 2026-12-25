@@ -99,6 +99,7 @@ The face stages are described end to end in `FACES.md`.
 
 ```
 fileSystemScan ─► fileMetadata (pipeline/processFileInfo.ts)
+               │    └► fileHashes (pipeline/processFileHashes.ts, quick then full SHA-256)
                ├► exifMetadata (pipeline/processExifMetadata.ts)
                │    ├► placeNames (pipeline/processPlaceNames.ts, places/)
                │    ├► audioTranscription (audioProcessing/, Whisper)

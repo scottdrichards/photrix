@@ -105,7 +105,19 @@ export const tables = {
       // sharpness/exposure, which no part of this codebase currently derives
       // (see photoQuality.ts's doc comment for why that was scoped out).
       { name: "photoQualityScore", type: "REAL", indexExpression: true },
-      { name: "fileHash", type: "TEXT" },
+      // Content fingerprints (pipeline/processFileHashes.ts), how a file is
+      // recognised after its path changes. quickHash is SHA-256 over the size and
+      // three 64 KB samples: cheap, and only ever a candidate. fullHash is
+      // SHA-256 of every byte and is what confirms a match. hashedSize and
+      // hashedModified are the file's size and mtime (ms) when hashed, so a hash
+      // is never trusted for bytes that have changed since. hashErrorAt marks a
+      // file that could not be hashed (gone, unreadable, changed mid-read) so the
+      // queue moves past it; a re-sync clears all six.
+      { name: "quickHash", type: "TEXT" },
+      { name: "fullHash", type: "TEXT" },
+      { name: "hashedSize", type: "INTEGER" },
+      { name: "hashedModified", type: "INTEGER" },
+      { name: "hashErrorAt", type: "INTEGER" },
       { name: "infoProcessedAt", type: "INTEGER", indexExpression: true },
       { name: "exifProcessedAt", type: "INTEGER", indexExpression: true },
       { name: "imageVariantsGeneratedAt", type: "INTEGER", indexExpression: true },
@@ -152,6 +164,27 @@ export const tables = {
         name: "idx_files_path",
         expression: "folder, fileName",
         unique: true,
+      },
+      {
+        name: "needing_quick_hash",
+        expression: "folder, fileName",
+        where: "quickHash IS NULL AND hashErrorAt IS NULL",
+      },
+      {
+        name: "needing_full_hash",
+        expression: "folder, fileName",
+        where: "fullHash IS NULL AND quickHash IS NOT NULL AND hashErrorAt IS NULL",
+      },
+      {
+        // Candidate lookup when a new path might be a moved file.
+        name: "by_quick_hash",
+        expression: "sizeInBytes, quickHash",
+        where: "quickHash IS NOT NULL",
+      },
+      {
+        name: "by_full_hash",
+        expression: "fullHash",
+        where: "fullHash IS NOT NULL",
       },
       {
         // Drives the moment-clustering backfill's "next unprocessed images in

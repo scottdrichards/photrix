@@ -4,6 +4,7 @@ import type { Task, TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 type BackgroundTaskPlan = {
   fileSystemScan: Task;
   fileMetadata: Task;
+  fileHashes: Task;
   exifMetadata: Task;
   imageAnalysis: Task;
   videoFaceAnalysis: Task;
@@ -96,7 +97,11 @@ export const registerBackgroundTasks = (
     audioEmbedding.ensure();
     videoFaceAnalysis.ensure();
   });
-  const fileMetadata = reentrant(tasks.fileMetadata);
+  // Needs each file's size from the info pass before it can hash it.
+  const fileHashes = reentrant(tasks.fileHashes);
+  const fileMetadata = reentrant(tasks.fileMetadata, () => {
+    fileHashes.ensure();
+  });
   // Needs only the file list, so it rides along with the entry stages.
   const thumbnailBackfill = reentrant(tasks.thumbnailBackfill);
 
