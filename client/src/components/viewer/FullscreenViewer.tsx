@@ -25,6 +25,7 @@ import css from "./FullscreenViewer.module.css";
 import { useVideoPlayback } from "./useVideoPlayback";
 import { useAiDescription } from "./useAiDescription";
 import { FileInfoPanel } from "./FileInfoPanel";
+import { usePauseWhenAppHidden } from "./usePauseWhenAppHidden";
 import { EditPreviewFrame } from "./EditPreviewFrame";
 import { ViewerToolbar } from "./ViewerToolbar";
 import { ViewerTopBar } from "./ViewerTopBar";
@@ -100,6 +101,7 @@ export function FullscreenViewer() {
   const [exportMode, setExportMode] = useState<"share" | "download" | null>(null);
 
   const video = useVideoPlayback({ photo, videoRef, playbackOperationIdRef });
+  usePauseWhenAppHidden(videoRef);
 
   // Runs when the viewer moves to another photo, not on every new photo object
   // (a rating or tag edit produces one): it keys on the path. Each hook below
