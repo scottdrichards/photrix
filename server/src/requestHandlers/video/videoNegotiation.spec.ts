@@ -134,6 +134,58 @@ describe("negotiateVideoPlayback", () => {
     });
   });
 
+  it("transcodes an original whose sound the browser can't play, even on a fast link", async () => {
+    // Canon EOS R MP4s record Linear PCM: sent raw, they played with no sound.
+    const result = await negotiateVideoPlayback(
+      { path: "1V7A5396.MP4", bandwidthMbps: FAST, hevcSupported: true },
+      baseDeps({
+        isGpuAvailable: async () => true,
+        getFileMetadata: async () => ({
+          sizeInBytes: 100_000_000,
+          duration: 60,
+          videoCodec: "h264",
+          audioCodec: "pcm_s16le",
+        }),
+      }),
+    );
+
+    expect(result.reason).toBe(REASON_GPU_HLS);
+  });
+
+  it("sends AAC sound, or no sound track at all, untranscoded", async () => {
+    for (const audioCodec of ["aac", undefined]) {
+      const result = await negotiateVideoPlayback(
+        { path: "video.mp4", bandwidthMbps: FAST, hevcSupported: false },
+        baseDeps({
+          isGpuAvailable: async () => true,
+          getFileMetadata: async () => ({
+            sizeInBytes: 100_000_000,
+            duration: 60,
+            videoCodec: "h264",
+            audioCodec,
+          }),
+        }),
+      );
+      expect(result.mode).toBe("direct");
+    }
+  });
+
+  it("still plays the picture of a PCM original when there is no GPU to add AAC sound", async () => {
+    const result = await negotiateVideoPlayback(
+      { path: "1V7A5396.MP4", bandwidthMbps: FAST, hevcSupported: false },
+      baseDeps({
+        getFileMetadata: async () => ({
+          sizeInBytes: 100_000_000,
+          duration: 60,
+          videoCodec: "h264",
+          audioCodec: "pcm_s16le",
+        }),
+      }),
+    );
+
+    expect(result.reason).toBe(REASON_DIRECT_OVER_BUDGET);
+  });
+
   it("uses on-the-fly GPU HLS on a slow link", async () => {
     const result = await negotiateVideoPlayback(
       { path: "video.mp4", bandwidthMbps: SLOW, hevcSupported: false },

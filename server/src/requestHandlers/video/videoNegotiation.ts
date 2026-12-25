@@ -86,6 +86,14 @@ const canClientPlayCodec = (
   return false;
 };
 
+// Audio every browser decodes in an MP4/MOV. Anything else (Canon's EOS R
+// cameras record Linear PCM in ALL-I and IPB MP4s) plays with its picture and
+// no sound when sent untranscoded, so it goes through HLS, which encodes AAC.
+// No audio stream at all is fine, and so is a grid preview, which plays muted.
+const BROWSER_AUDIO_CODECS = new Set(["aac", "mp3", "opus"]);
+const canClientPlayAudio = (audioCodec: string | undefined): boolean =>
+  !audioCodec || BROWSER_AUDIO_CODECS.has(audioCodec.toLowerCase());
+
 // Measured throughput must clear the file's average bitrate by this margin before
 // we stream the raw original — VBR peaks run above average and playback needs a
 // little buffer headroom, so matching the average alone would stall.
@@ -197,7 +205,8 @@ export type NegotiationDeps = {
   getFileMetadata: (
     subPath: string,
   ) => Promise<
-    { sizeInBytes?: number; duration?: number; videoCodec?: string } | undefined
+    | { sizeInBytes?: number; duration?: number; videoCodec?: string; audioCodec?: string }
+    | undefined
   >;
   isVideoFile: (subPath: string) => boolean;
   fileExists: (filePath: string) => Promise<boolean>;
@@ -290,6 +299,7 @@ export const negotiateVideoPlayback = async (
   if (
     !request.forceTranscode &&
     clientCanPlay &&
+    canClientPlayAudio(metadata?.audioCodec) &&
     bandwidthCoversRawFile(
       effectiveBandwidth(request.bandwidthMbps, request.availableUploadMbps),
       metadata,
@@ -316,7 +326,8 @@ export const negotiateVideoPlayback = async (
   }
 
   // 2b. No GPU to make a smaller copy, but the viewer's own link can carry the
-  //     original: play it, past the budget, rather than not at all.
+  //     original: play it, past the budget, rather than not at all. Its picture
+  //     plays even when its sound can't (see BROWSER_AUDIO_CODECS).
   if (
     !request.forceTranscode &&
     clientCanPlay &&
@@ -358,6 +369,7 @@ const buildDeps = (database: IndexDatabase, storageRoot: string): NegotiationDep
       sizeInBytes: record.sizeInBytes,
       duration: record.duration,
       videoCodec: record.videoCodec,
+      audioCodec: record.audioCodec,
     };
   },
   isVideoFile: (subPath: string) => {
