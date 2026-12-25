@@ -152,6 +152,29 @@ describe("IndexDatabase", () => {
     });
   });
 
+  it("carries faces with a move and leaves everything in place when the move fails", async () => {
+    await withTempDb(async (db, sqlite) => {
+      await db.files.addFile(createRecord("old/file.heic"));
+      await db.files.addFile(createRecord("taken/name.heic"));
+      await sqlite.run("INSERT INTO faces (folder, fileName, clusterId) VALUES (?, ?, ?)", [
+        "/old/",
+        "file.heic",
+        7,
+      ]);
+      const facePaths = () =>
+        sqlite.all<{ folder: string; fileName: string }>("SELECT folder, fileName FROM faces");
+
+      // The destination is already indexed, so the unique path index rejects
+      // the move. Nothing may change, the face row included.
+      await expect(db.files.moveFile("old/file.heic", "taken/name.heic")).rejects.toThrow();
+      expect(await db.files.getFileRecord("old/file.heic")).toBeDefined();
+      expect(await facePaths()).toEqual([{ folder: "/old/", fileName: "file.heic" }]);
+
+      await expect(db.files.moveFile("old/file.heic", "new/renamed.heic")).resolves.toBe(true);
+      expect(await facePaths()).toEqual([{ folder: "/new/", fileName: "renamed.heic" }]);
+    });
+  });
+
   it("returns false when moving a missing file", async () => {
     await withTempDb(async (db) => {
       await expect(db.files.moveFile("missing.jpg", "new/missing.jpg")).resolves.toBe(

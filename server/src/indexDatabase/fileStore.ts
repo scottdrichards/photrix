@@ -73,13 +73,21 @@ export class FileStore {
     const { folder: oldFolder, fileName: oldFile } = splitPath(oldRelativePath);
     const { folder: newFolder, fileName: newFile } = splitPath(newRelativePath);
 
-    const result = await this.db.run(
-      "UPDATE files SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-      [newFolder, newFile, oldFolder, oldFile],
+    const source = await this.db.getFromWriteWorker(
+      "SELECT 1 AS found FROM files WHERE folder = ? AND fileName = ?",
+      oldFolder,
+      oldFile,
     );
-    if (result.changes === 0) return false;
+    if (!source) return false;
 
+    // One transaction for the file row and every row keyed by its path: a crash
+    // or a failed statement part way through must not leave faces, embeddings
+    // or audio segments behind on a path the file no longer has.
     await this.db.transaction([
+      {
+        sql: "UPDATE files SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
+        params: [newFolder, newFile, oldFolder, oldFile],
+      },
       {
         sql: "UPDATE faces SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
         params: [newFolder, newFile, oldFolder, oldFile],
