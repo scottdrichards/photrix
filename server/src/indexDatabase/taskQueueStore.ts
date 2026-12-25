@@ -45,6 +45,8 @@ export class TaskQueueStore {
         relativePath: string;
         mimeType: string | null;
         sizeInBytes?: number;
+        /** The rating, tags or caption were edited in photrix, so a re-read must keep them. */
+        hasUserEdits: boolean;
       } & { [key in `${keyof typeof MetadataGroups}ProcessedAt`]?: string | null }
     >
   > {
@@ -61,7 +63,7 @@ export class TaskQueueStore {
         ? " ORDER BY facesLastErrorAt IS NOT NULL, facesLastErrorAt, folder, fileName"
         : "";
     const rows = await this.db.all<Record<string, unknown>>(
-      `SELECT folder, fileName, mimeType, sizeInBytes, ${metadataGroupName}ProcessedAt FROM files
+      `SELECT folder, fileName, mimeType, sizeInBytes, userMetadataDirtyAt, ${metadataGroupName}ProcessedAt FROM files
        WHERE ${metadataGroupName}ProcessedAt IS NULL${mimeFilter}${orderBy}
        LIMIT ?`,
       limit,
@@ -77,6 +79,7 @@ export class TaskQueueStore {
         relativePath,
         mimeType,
         sizeInBytes: typeof row.sizeInBytes === "number" ? row.sizeInBytes : undefined,
+        hasUserEdits: row.userMetadataDirtyAt != null,
         [metadataGroupName + "ProcessedAt"]:
           typeof processedAt === "string" || processedAt === null
             ? processedAt

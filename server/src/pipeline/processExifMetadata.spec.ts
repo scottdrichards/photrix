@@ -441,4 +441,53 @@ describe("processExifMetadata", () => {
 
     expect(metadataFaceWrites.sort()).toEqual(["changed.jpg", "new.jpg"]);
   });
+
+  it("keeps the rating, tags and caption edited in photrix when the file is re-read", async () => {
+    jest.unstable_mockModule("../fileHandling/fileUtils.ts", () => ({
+      getExifMetadataFromFile: jest.fn(async () => ({
+        cameraMake: "Canon",
+        rating: 2,
+        tags: ["from-file"],
+        description: "From the file",
+      })),
+      getFastMediaDimensions: jest.fn().mockResolvedValue(null),
+    }));
+
+    const updates: Record<string, Record<string, unknown>> = {};
+    let callCount = 0;
+    const db = {
+      storagePath: path.join(os.tmpdir(), "photrix-exif-user-edits-test"),
+      faces: { saveFacesFromMetadataRegions: async () => undefined },
+      stats: { getStatusCounts: () => ({ allEntries: 2, missingMediaMetadata: 2 }) },
+      tasks: {
+        getFilesNeedingMetadataUpdate: () =>
+          ++callCount === 1
+            ? [
+                { relativePath: "edited.jpg", sizeInBytes: 100, hasUserEdits: true },
+                { relativePath: "untouched.jpg", sizeInBytes: 100, hasUserEdits: false },
+              ]
+            : [],
+        getImagesMissingDimensions: () => [],
+      },
+      files: {
+        getFileRecord: async () => undefined,
+        addOrUpdateFileData: async (relativePath: string, data: Record<string, unknown>) => {
+          updates[relativePath] = data;
+        },
+      },
+    } as unknown as IndexDatabase;
+
+    const { processExifMetadata } = await import("./processExifMetadata.ts");
+    await processExifMetadata(db).onComplete();
+
+    expect(updates["edited.jpg"]).toMatchObject({ cameraMake: "Canon" });
+    expect(updates["edited.jpg"]).not.toHaveProperty("rating");
+    expect(updates["edited.jpg"]).not.toHaveProperty("tags");
+    expect(updates["edited.jpg"]).not.toHaveProperty("description");
+    expect(updates["untouched.jpg"]).toMatchObject({
+      rating: 2,
+      tags: ["from-file"],
+      description: "From the file",
+    });
+  });
 });
