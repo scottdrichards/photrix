@@ -59,6 +59,8 @@ export const processFileHashes = (database: IndexDatabase): TaskRunner => {
           hashedSize: size,
           hashedModified: modified,
         });
+        // A file dropped from the index with edits may have come back here.
+        await database.files.restoreRemovedEdits(relativePath);
       })(),
     );
     if (result.ok) return;

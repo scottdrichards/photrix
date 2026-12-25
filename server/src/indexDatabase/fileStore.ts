@@ -32,6 +32,29 @@ const movePathStatements = (
     }),
   );
 
+/** How long a dropped file's edits wait for the same bytes to turn up again. */
+const REMOVED_EDITS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Keeps the edits of a file about to leave the index (see the removedFiles
+ * table), and forgets ones past their retention. Edited files only: an
+ * unedited one has nothing a re-detection can't rebuild.
+ */
+const rememberEditsStatements = (folder: string, fileName: string, now: number) => [
+  {
+    sql: `INSERT OR REPLACE INTO removedFiles
+            (folder, fileName, quickHash, fullHash, hashedSize, rating, tags, description, removedAt)
+          SELECT folder, fileName, quickHash, fullHash, hashedSize, rating, tags, description, ?
+          FROM files
+          WHERE folder = ? AND fileName = ? AND quickHash IS NOT NULL AND userMetadataDirtyAt IS NOT NULL`,
+    params: [now, folder, fileName] as unknown[],
+  },
+  {
+    sql: "DELETE FROM removedFiles WHERE removedAt < ?",
+    params: [now - REMOVED_EDITS_RETENTION_MS] as unknown[],
+  },
+];
+
 type FingerprintRow = {
   folder: string;
   fileName: string;
@@ -387,6 +410,71 @@ export class FileStore {
     );
   }
 
+  /**
+   * Gives an unedited file the edits of a dropped file with the same bytes (see
+   * the removedFiles table): same size and quick hash, confirmed by the full
+   * hash when the dropped file had one (waiting for this file's own full hash
+   * until then), otherwise by the same file name. Only when exactly one dropped
+   * file matches and no other indexed file has the same quick hash; the match
+   * is then forgotten. Returns whether edits were restored.
+   */
+  async restoreRemovedEdits(relativePath: string): Promise<boolean> {
+    const { folder, fileName } = splitPath(relativePath);
+    const candidates = await this.db.getFromWriteWorker<{ found: string }>(
+      `SELECT json_group_array(json_object(
+                'folder', r.folder, 'fileName', r.fileName, 'removedFull', r.fullHash,
+                'fileFull', f.fullHash, 'rating', r.rating, 'tags', r.tags,
+                'description', r.description)) AS found
+       FROM files f
+       JOIN removedFiles r ON r.hashedSize = f.hashedSize AND r.quickHash = f.quickHash
+       WHERE f.folder = ? AND f.fileName = ? AND f.rating IS NULL AND f.userMetadataDirtyAt IS NULL`,
+      folder,
+      fileName,
+    );
+    const rows = JSON.parse(candidates?.found ?? "[]") as Array<{
+      folder: string;
+      fileName: string;
+      removedFull: string | null;
+      fileFull: string | null;
+      rating: number | null;
+      tags: string | null;
+      description: string | null;
+    }>;
+    const confirmed = rows.filter((row) =>
+      row.removedFull !== null ? row.removedFull === row.fileFull : row.fileName === fileName,
+    );
+    if (confirmed.length !== 1) return false;
+    const [match] = confirmed;
+    // Two indexed files that look like these bytes: which one is the dropped
+    // file come back can't be told, so neither gets its edits. Counted by quick
+    // hash, which every file has before any full hash is taken.
+    const copies = await this.db.getFromWriteWorker<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM files c
+       JOIN files f ON c.sizeInBytes = f.sizeInBytes AND c.quickHash = f.quickHash
+       WHERE f.folder = ? AND f.fileName = ?`,
+      folder,
+      fileName,
+    );
+    if ((copies?.count ?? 0) !== 1) return false;
+    await this.db.transaction([
+      {
+        sql: `UPDATE files SET rating = ?, tags = ?, description = ?, userMetadataDirtyAt = ?
+              WHERE folder = ? AND fileName = ?`,
+        params: [match.rating, match.tags, match.description, Date.now(), folder, fileName],
+      },
+      {
+        sql: "DELETE FROM removedFiles WHERE folder = ? AND fileName = ?",
+        params: [match.folder, match.fileName],
+      },
+    ]);
+    this.invalidateStatusCounts();
+    log.info(
+      { path: relativePath, from: joinPath(match.folder, match.fileName) },
+      "Restored a dropped file's edits to the same bytes at a new path",
+    );
+    return true;
+  }
+
   /** Clears the writeback marker after a file's metadata has been persisted. */
   async clearMetadataWriteback(relativePath: string): Promise<boolean> {
     const { folder, fileName } = splitPath(relativePath);
@@ -471,6 +559,7 @@ export class FileStore {
   /** Removes a file and returns success status. */
   async removeFile(relativePath: string): Promise<boolean> {
     const { folder, fileName } = splitPath(relativePath);
+    await this.db.transaction(rememberEditsStatements(folder, fileName, Date.now()));
     const result = await this.db.run(
       "DELETE FROM files WHERE folder = ? AND fileName = ?",
       [folder, fileName],
@@ -561,9 +650,11 @@ export class FileStore {
   async removePaths(paths: string[]): Promise<void> {
     if (!paths.length) return;
 
+    const now = Date.now();
     const statements = paths.flatMap((relativePath) => {
       const { folder, fileName } = splitPath(relativePath);
       return [
+        ...rememberEditsStatements(folder, fileName, now),
         {
           sql: "DELETE FROM files WHERE folder = ? AND fileName = ?",
           params: [folder, fileName] as unknown[],
