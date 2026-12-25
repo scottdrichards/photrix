@@ -98,3 +98,25 @@ test.describe("the viewer on a phone", () => {
     await expect(hidden).toHaveCount(0);
   });
 });
+
+test.describe("the viewer on a phone on its side", () => {
+  test.setTimeout(180_000);
+  test.use({ viewport: { width: 915, height: 412 }, isMobile: true, hasTouch: true });
+
+  test("puts the file info beside the photo, full height, not squeezed under it", async ({
+    page,
+  }) => {
+    await openItem(page, PHOTO);
+    await page.getByRole("button", { name: "More options" }).click();
+    await page.getByRole("menuitem", { name: "Info" }).click();
+    const panel = await page.getByRole("complementary", { name: "File info panel" }).boundingBox();
+    if (!panel) throw new Error("the file info panel should be on screen");
+    expect(panel.x).toBeGreaterThan(915 / 2);
+    expect(panel.x + panel.width).toBeGreaterThanOrEqual(914);
+    expect(panel.height).toBeGreaterThanOrEqual(400);
+    // The photo keeps the rest of the width, to the panel's left.
+    const photo = await page.locator('dialog[open] [data-role="image"]').boundingBox();
+    if (!photo) throw new Error("the photo should be on screen");
+    expect(photo.x + photo.width).toBeLessThanOrEqual(panel.x + 1);
+  });
+});
