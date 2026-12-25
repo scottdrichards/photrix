@@ -184,7 +184,7 @@ describe("IndexDatabase", () => {
   });
 
   it("clears processed markers on markFileForResync and keeps faces until re-detection", async () => {
-    await withTempDb(async (db) => {
+    await withTempDb(async (db, sqlite) => {
       await db.files.addOrUpdateFileData("edited.jpg", {
         sizeInBytes: 1234,
         dateTaken: new Date("2026-07-01T00:00:00Z"),
@@ -214,6 +214,12 @@ describe("IndexDatabase", () => {
       // Faces stay until the re-detection replaces them.
       const before = await db.faces.getFacesForFile("edited.jpg");
       expect(before).toHaveLength(1);
+      await sqlite.run(
+        "INSERT INTO faceVerdicts (faceId, personId, verdict, decidedAt) VALUES (?, 5, 'confirmed', 1)",
+        [before[0].id],
+      );
+      const verdicts = () =>
+        sqlite.all<{ faceId: number }>("SELECT faceId FROM faceVerdicts");
 
       // The same face found again keeps its row (and so its verdicts and cluster).
       await db.faces.saveFaceDetectionResult("edited.jpg", [
@@ -225,6 +231,8 @@ describe("IndexDatabase", () => {
       ]);
       const again = await db.faces.getFacesForFile("edited.jpg");
       expect(again.map((face) => face.id)).toEqual(before.map((face) => face.id));
+      expect(again[0].confidence).toBeCloseTo(0.95, 5);
+      expect(await verdicts()).toEqual([{ faceId: before[0].id }]);
 
       // A different person in the same place is a new face.
       await db.faces.saveFaceDetectionResult("edited.jpg", [
@@ -236,7 +244,9 @@ describe("IndexDatabase", () => {
       ]);
       const replaced = await db.faces.getFacesForFile("edited.jpg");
       expect(replaced).toHaveLength(1);
-      expect(replaced[0].id).not.toBe(before[0].id);
+      expect(replaced[0].confidence).toBeCloseTo(0.9, 5);
+      // The old face's verdict went with it, so a reused row id can't inherit it.
+      expect(await verdicts()).toEqual([]);
     });
   });
 
