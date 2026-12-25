@@ -1,0 +1,41 @@
+# Throwaway: lives only on ux-tour branches. Takes screenshots and pushes them
+# to a ux-screenshots/run-N branch. Never merge.
+name: UX screenshots
+on:
+  push:
+    branches: ["ux-tour*"]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: (grep -l packages.microsoft.com /etc/apt/sources.list.d/* || true) | xargs -r sudo rm -f
+      - working-directory: e2e
+        run: bunx playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - working-directory: e2e
+        run: bunx playwright test --config playwright.ux.config.ts
+        env:
+          CI: "true"
+      - name: Push the screenshots to their own branch
+        if: always()
+        run: |
+          set -e
+          remote="$(git remote get-url origin)"
+          auth="$(git config --get http.https://github.com/.extraheader || true)"
+          mkdir /tmp/out && cd /tmp/out
+          cp -r "$GITHUB_WORKSPACE/e2e/ux-shots-out/." . || true
+          mkdir -p failure && find "$GITHUB_WORKSPACE/e2e/test-results" \( -name "*.png" -o -name "*.md" \) -exec cp {} failure/ \; || true
+          git init -q -b out
+          git config user.name "ux-shots" && git config user.email "ux-shots@users.noreply.github.com"
+          git add -A
+          git commit -qm "Screenshots for run ${{ github.run_number }}" --allow-empty
+          git -c http.https://github.com/.extraheader="$auth" push "$remote" "HEAD:refs/heads/ux-screenshots/run-${{ github.run_number }}"
