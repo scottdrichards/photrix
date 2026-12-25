@@ -14,6 +14,7 @@ import { NamedPeopleQueries } from "./namedPeopleQueries.ts";
 import { FileFacesQueries } from "./fileFacesQueries.ts";
 import { FaceAttributeQueries } from "./faceAttributeQueries.ts";
 import { deleteFacesStatements } from "./deleteFacesStatements.ts";
+import { matchRedetectedFaces } from "./matchRedetectedFaces.ts";
 
 const log = getLogger("faces");
 
@@ -106,15 +107,73 @@ export class FaceStore {
     const { folder, fileName } = splitPath(relativePath);
     const detectedAtMs = detectedAt.getTime();
 
-    // Re-detection replaces this file's face rows; subtract the outgoing faces
-    // from their clusters' running means so the replacements don't count twice.
-    await this.withdrawFaceClusterAssignments(folder, fileName);
+    // A face found again in the same place, as the same person, keeps its row,
+    // so its verdicts and its (possibly manual) cluster assignment survive.
+    const stored = await this.db.all<{
+      id: number;
+      boxX: number;
+      boxY: number;
+      boxWidth: number;
+      boxHeight: number;
+      frameTimeMs: number | null;
+      embedding: Buffer | null;
+    }>(
+      `SELECT f.id, f.boxX, f.boxY, f.boxWidth, f.boxHeight, f.frameTimeMs, fe.embedding
+       FROM faces f LEFT JOIN faceEmbeddings fe ON fe.faceId = f.id
+       WHERE f.folder = ? AND f.fileName = ?`,
+      folder,
+      fileName,
+    );
+    const kept = matchRedetectedFaces(
+      stored.map((face) => ({
+        id: face.id,
+        box: { x: face.boxX, y: face.boxY, width: face.boxWidth, height: face.boxHeight },
+        frameTimeMs: face.frameTimeMs,
+        embedding: face.embedding,
+      })),
+      faces.map((face) => ({ ...face, box: toCenterBoxFromTopLeft(face.box) })),
+    );
+    const keptIds = [...kept.values()];
+    const notKept = keptIds.length ? ` AND id NOT IN (${keptIds.map(() => "?").join(", ")})` : "";
+    const replaced = { where: `folder = ? AND fileName = ?${notKept}`, params: [folder, fileName, ...keptIds] };
+
+    // Re-detection replaces this file's other face rows; subtract them from
+    // their clusters' running means so the replacements don't count twice.
+    await this.withdrawFaceClusterAssignments(replaced);
 
     const statements: Array<{ sql: string; params: unknown[] }> = [
-      ...deleteFacesStatements("folder = ? AND fileName = ?", [folder, fileName]),
+      ...deleteFacesStatements(replaced.where, replaced.params),
     ];
 
-    for (const face of faces) {
+    const added = faces.filter((_, index) => !kept.has(index));
+    faces.forEach((face, index) => {
+      const keptId = kept.get(index);
+      if (keptId === undefined) return;
+      const box = toCenterBoxFromTopLeft(face.box);
+      const attributes = face.attributes;
+      statements.push({
+        sql: `UPDATE faces SET boxX = ?, boxY = ?, boxWidth = ?, boxHeight = ?, confidence = ?,
+                detectedAt = ?, smileScore = ?, eyesOpenScore = ?, focusScore = ?,
+                exposureScore = ?, faceAttrVersion = ?
+              WHERE id = ?`,
+        params: [
+          box.x,
+          box.y,
+          box.width,
+          box.height,
+          face.confidence,
+          detectedAtMs,
+          attributes?.smile ?? null,
+          attributes?.eyesOpen ?? null,
+          attributes?.focus ?? null,
+          attributes?.exposure ?? null,
+          attributes ? FACE_ATTRIBUTE_VERSION : null,
+          keptId,
+        ],
+      });
+    });
+
+    for (const face of added) {
       const centeredBox = toCenterBoxFromTopLeft(face.box);
       // The detection pass derives attributes from landmarks it already ran and
       // from the image it already decoded, so they arrive with the detection and
@@ -169,18 +228,17 @@ export class FaceStore {
 
     await this.db.transaction(statements);
 
-    // `faces.id` is an autoincrement rowid, so the embeddings can only be
-    // written once the rows exist. The delete-then-insert above means every row
-    // for this file was just created in `faces` order, so reading the ids back
-    // ordered by id pairs them with the input array positionally.
+    // `faces.id` is a rowid, so the embeddings can only be written once the
+    // rows exist. Every row for this file other than the kept ones was just
+    // created in `added` order, so reading those ids back ordered by id pairs
+    // them with `added` positionally.
     const insertedIds = await this.db.all<{ id: number }>(
-      "SELECT id FROM faces WHERE folder = ? AND fileName = ? ORDER BY id",
-      folder,
-      fileName,
+      `SELECT id FROM faces WHERE ${replaced.where} ORDER BY id`,
+      ...replaced.params,
     );
-    if (insertedIds.length === faces.length) {
+    if (insertedIds.length === added.length) {
       const perFaceStatements: Array<{ sql: string; params: unknown[] }> = [];
-      faces.forEach((face, index) => {
+      added.forEach((face, index) => {
         for (const { startMs, endMs } of face.appearances ?? []) {
           perFaceStatements.push({
             sql: "INSERT OR REPLACE INTO faceAppearances (faceId, startMs, endMs) VALUES (?, ?, ?)",
@@ -207,7 +265,7 @@ export class FaceStore {
       }
     } else {
       log.warn(
-        { path: relativePath, inserted: insertedIds.length, expected: faces.length },
+        { path: relativePath, inserted: insertedIds.length, expected: added.length },
         "Face row count did not match detection count; skipping embedding and appearance write",
       );
     }
@@ -227,9 +285,8 @@ export class FaceStore {
         `SELECT f.id, fe.embedding, f.confidence
          FROM faces f
          JOIN faceEmbeddings fe ON fe.faceId = f.id
-         WHERE f.folder = ? AND f.fileName = ?`,
-        folder,
-        fileName,
+         WHERE f.folder = ? AND f.fileName = ?${notKept.replace("id NOT IN", "f.id NOT IN")}`,
+        ...replaced.params,
       );
       await this.faceClusters.assignFaces(inserted);
     } catch (error) {
@@ -252,22 +309,21 @@ export class FaceStore {
    * the face rows. Best-effort: a missed withdrawal only leaves ghost weight in
    * a centroid (displayed counts always come from live rows).
    */
-  private async withdrawFaceClusterAssignments(
-    folder: string,
-    fileName: string,
-  ): Promise<void> {
+  private async withdrawFaceClusterAssignments(faces: {
+    where: string;
+    params: unknown[];
+  }): Promise<void> {
     try {
       const assigned = await this.db.all<{ clusterId: number; embedding: Buffer }>(
         `SELECT f.clusterId, fe.embedding FROM faces f
          JOIN faceEmbeddings fe ON fe.faceId = f.id
-         WHERE f.folder = ? AND f.fileName = ? AND f.clusterId IS NOT NULL`,
-        folder,
-        fileName,
+         WHERE f.id IN (SELECT id FROM faces WHERE ${faces.where}) AND f.clusterId IS NOT NULL`,
+        ...faces.params,
       );
       await this.faceClusters.removeFaces(assigned);
     } catch (error) {
       log.warn(
-        { err: error, folder, fileName },
+        { err: error },
         "Face cluster withdrawal failed; centroids keep ghost weight",
       );
     }
@@ -309,7 +365,10 @@ export class FaceStore {
     const { folder, fileName } = splitPath(relativePath);
     const detectedAtMs = detectedAt.getTime();
 
-    await this.withdrawFaceClusterAssignments(folder, fileName);
+    await this.withdrawFaceClusterAssignments({
+      where: "folder = ? AND fileName = ?",
+      params: [folder, fileName],
+    });
 
     const statements: Array<{ sql: string; params: unknown[] }> = [
       ...deleteFacesStatements("folder = ? AND fileName = ?", [folder, fileName]),
