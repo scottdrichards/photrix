@@ -63,9 +63,9 @@ describe("processFileHashes", () => {
 
   describe("edits of a file dropped from the index", () => {
     const PHOTO = Buffer.alloc(300 * 1024, 5);
-    const put = async (db: IndexDatabase, relativePath: string) => {
+    const put = async (db: IndexDatabase, relativePath: string, bytes = PHOTO) => {
       await mkdir(path.dirname(path.join(db.storagePath, relativePath)), { recursive: true });
-      await writeFile(path.join(db.storagePath, relativePath), PHOTO);
+      await writeFile(path.join(db.storagePath, relativePath), bytes);
     };
     const index = async (db: IndexDatabase) => {
       await fileSystemScanFolder(db).onComplete();
@@ -75,6 +75,8 @@ describe("processFileHashes", () => {
 
     it("come back when the same bytes turn up again", async () => {
       await withTempDb(async (db) => {
+        // Another photo, so a scan without a.jpg doesn't read as an unmounted share.
+        await put(db, "other.jpg", Buffer.alloc(1000, 9));
         await put(db, "a.jpg");
         await index(db);
         await db.files.updateUserMetadata("a.jpg", { rating: 4, tags: ["kept"] });
@@ -95,6 +97,8 @@ describe("processFileHashes", () => {
 
     it("stay put when two files with those bytes turn up", async () => {
       await withTempDb(async (db) => {
+        // Another photo, so a scan without a.jpg doesn't read as an unmounted share.
+        await put(db, "other.jpg", Buffer.alloc(1000, 9));
         await put(db, "a.jpg");
         await index(db);
         await db.files.updateUserMetadata("a.jpg", { rating: 4 });
