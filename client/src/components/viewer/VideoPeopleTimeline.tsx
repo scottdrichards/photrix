@@ -33,7 +33,7 @@ export const VideoPeopleTimeline = ({
   const pct = (ms: number) => `${Math.min(100, Math.max(0, (ms / spanMs) * 100))}%`;
 
   return (
-    <div className={css.timeline} data-testid="video-people">
+    <div className={css.timeline} data-testid="video-people" data-no-swipe>
       {people.map((person) => {
         const label =
           person.name ??

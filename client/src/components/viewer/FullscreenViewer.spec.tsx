@@ -811,6 +811,35 @@ describe("FullscreenViewer", () => {
     expect(selectPrevious).toHaveBeenCalledTimes(1);
   });
 
+  it("scrubs a video on the seek bar without moving to the next item", async () => {
+    negotiateVideoPlaybackMock.mockResolvedValue({
+      mode: "direct",
+      url: "http://localhost/a/v.mp4",
+      reason: "Direct playback",
+    });
+    const selectNext = vi.fn();
+    useSelectionContextMock.mockReturnValue({
+      selected: createPhoto({ path: "a/v.mp4", name: "v.mp4", mediaType: "video" }),
+      selectionMode: false,
+      setSelected: vi.fn(),
+      selectNext,
+      selectPrevious: vi.fn(),
+    });
+
+    const { container } = render(<FullscreenViewer />);
+    const drag = (target: Element) => {
+      fireEvent.touchStart(target, { changedTouches: [{ clientX: 300, clientY: 400 }] });
+      fireEvent.touchEnd(target, { changedTouches: [{ clientX: 100, clientY: 400 }] });
+    };
+
+    drag(await screen.findByRole("slider", { name: "Seek" }));
+    expect(selectNext).not.toHaveBeenCalled();
+
+    // The same drag on the picture itself still moves on.
+    drag(container.querySelector("dialog video") as HTMLVideoElement);
+    expect(selectNext).toHaveBeenCalledTimes(1);
+  });
+
   it("locks body scroll when open and restores on close", () => {
     const setSelected = vi.fn();
     useSelectionContextMock.mockReturnValue({
