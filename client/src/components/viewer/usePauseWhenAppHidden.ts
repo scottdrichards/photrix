@@ -22,9 +22,8 @@ export const usePauseWhenAppHidden = (videoRef: RefObject<HTMLVideoElement | nul
     // negotiating, a seek's play) stops again at once.
     const onPlay = (e: Event) => {
       const video = videoRef.current;
-      if (e.target === video && document.visibilityState === "hidden" && !keepsPlaying(video)) {
-        video.pause();
-      }
+      if (!video || e.target !== video) return;
+      if (document.visibilityState === "hidden" && !keepsPlaying(video)) video.pause();
     };
     const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     document.addEventListener("visibilitychange", onVisibility);
