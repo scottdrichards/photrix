@@ -251,6 +251,9 @@ describe("FullscreenViewer", () => {
       createPhoto({ path: "a/1.jpg", name: "1.jpg", previewUrl: "http://localhost/a/1.jpg" }),
       createPhoto({ path: "a/2.jpg", name: "2.jpg", previewUrl: "http://localhost/a/2.jpg" }),
     ];
+    // jsdom lays nothing out, and the swipe panes draw only once they have a size.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(844);
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(() => Promise.reject(new Error("offline")));
