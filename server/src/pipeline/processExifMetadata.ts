@@ -97,7 +97,12 @@ export const processExifMetadata = (database: IndexDatabase): TaskRunner => {
             );
             const now = new Date();
             try {
-              const exif = await getExifMetadataFromFile(fullPath);
+              const read = await getExifMetadataFromFile(fullPath);
+              // The rating, tags and caption are seeded from the file once; after
+              // an edit in photrix, the edit wins over whatever the file says, or
+              // a re-sync (any change to the file's bytes) would undo it.
+              const { rating: _rating, tags: _tags, description: _description, ...fromFile } = read;
+              const exif = entry.hasUserEdits ? fromFile : read;
               const hasRegions = Array.isArray(exif.regions) && exif.regions.length > 0;
               // Re-saving region faces deletes and re-inserts the file's face
               // rows, so a re-read (a metadata backfill) that finds the same
