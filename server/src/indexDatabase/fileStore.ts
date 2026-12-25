@@ -284,6 +284,36 @@ export class FileStore {
     });
   }
 
+  /**
+   * Stores a file's fingerprints with the size and mtime (ms) its bytes had when
+   * they were hashed, and clears any earlier hash failure.
+   */
+  async setFileHashes(
+    relativePath: string,
+    hashes: { quickHash: string; fullHash: string | null; hashedSize: number; hashedModified: number },
+  ): Promise<void> {
+    const { folder, fileName } = splitPath(relativePath);
+    await this.runWithRetry(() =>
+      this.db.run(
+        `UPDATE files SET quickHash = ?, fullHash = ?, hashedSize = ?, hashedModified = ?, hashErrorAt = NULL
+         WHERE folder = ? AND fileName = ?`,
+        [hashes.quickHash, hashes.fullHash, hashes.hashedSize, hashes.hashedModified, folder, fileName],
+      ),
+    );
+  }
+
+  /** Takes a file out of the hash queue until it is re-synced (it could not be read, or changed mid-read). */
+  async markFileHashFailed(relativePath: string): Promise<void> {
+    const { folder, fileName } = splitPath(relativePath);
+    await this.runWithRetry(() =>
+      this.db.run("UPDATE files SET hashErrorAt = ? WHERE folder = ? AND fileName = ?", [
+        Date.now(),
+        folder,
+        fileName,
+      ]),
+    );
+  }
+
   /** Clears the writeback marker after a file's metadata has been persisted. */
   async clearMetadataWriteback(relativePath: string): Promise<boolean> {
     const { folder, fileName } = splitPath(relativePath);
@@ -430,7 +460,12 @@ export class FileStore {
          audioTranscribedAt = NULL,
          audioTranscribeErrorAt = NULL,
          audioEmbeddingProcessedAt = NULL,
-         audioEmbeddingErrorAt = NULL
+         audioEmbeddingErrorAt = NULL,
+         quickHash = NULL,
+         fullHash = NULL,
+         hashedSize = NULL,
+         hashedModified = NULL,
+         hashErrorAt = NULL
        WHERE folder = ? AND fileName = ?`,
       [folder, fileName],
     );

@@ -12,6 +12,7 @@ They hold no state of their own between batches.
 | `folderWatcher.ts`, `watchFolderTree.ts` | the events themselves: one watch per folder, set up in a worker thread so a slow share never blocks requests, and retried when the root is missing |
 | `fileSystemRescanRecent.ts` | the periodic rescan of recently changed folders, for writes the watcher never sees (another client on the share) |
 | `processFileInfo.ts` | file-level facts: size, created, modified |
+| `processFileHashes.ts` | content fingerprints (`fileHandling/fileFingerprint.ts`): a quick hash of three 64 KB samples for every file, then a full SHA-256 in the background, so a file can be recognised after a move |
 | `processExifMetadata.ts` | EXIF/XMP/probe output mapped onto `files` columns (the mapping is `fileHandling/fileUtils.ts`) |
 | `processPlaceNames.ts` | GPS to the place words search matches on (`places/placeNames.ts`) |
 | `processFaceClustering.ts` | drains the unclustered-face backlog into people (`people/store/faceClusterEdits.ts`) |

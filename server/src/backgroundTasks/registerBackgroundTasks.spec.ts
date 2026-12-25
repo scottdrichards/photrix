@@ -31,6 +31,10 @@ describe("registerBackgroundTasks", () => {
         name: "File metadata processing",
         start: () => createRunner(Promise.resolve()),
       },
+      fileHashes: {
+        name: "File fingerprints",
+        start: () => createRunner(Promise.resolve()),
+      },
       exifMetadata: {
         name: "EXIF metadata processing",
         start: () => createRunner(exif.promise),
@@ -140,6 +144,7 @@ describe("registerBackgroundTasks", () => {
     const { notifyFilesChanged } = registerBackgroundTasks(taskOrchestrator, {
       fileSystemScan: immediate("File system scan"),
       fileMetadata: immediate("File metadata processing"),
+      fileHashes: immediate("File fingerprints"),
       exifMetadata: immediate("EXIF metadata processing"),
       imageAnalysis: immediate("Image analysis (faces + CLIP)"),
       videoFaceAnalysis: immediate("Video faces"),
@@ -173,6 +178,43 @@ describe("registerBackgroundTasks", () => {
     ]);
   });
 
+  it("fingerprints files once the info pass drains", async () => {
+    const queued: Array<{ queue: string; task: Task }> = [];
+    const taskOrchestrator = {
+      addTask: (task: Task, queue: string) => {
+        queued.push({ task, queue });
+      },
+    } as TaskOrchestrator;
+    const immediate = (name: string): Task => ({
+      name,
+      start: () => createRunner(Promise.resolve()),
+    });
+
+    registerBackgroundTasks(taskOrchestrator, {
+      fileSystemScan: immediate("File system scan"),
+      fileMetadata: immediate("File metadata processing"),
+      fileHashes: immediate("File fingerprints"),
+      exifMetadata: immediate("EXIF metadata processing"),
+      imageAnalysis: immediate("Image analysis (faces + CLIP)"),
+      videoFaceAnalysis: immediate("Video faces"),
+      faceAttributes: immediate("Face attributes (photo ready)"),
+      faceClustering: immediate("Face clustering"),
+      momentClustering: immediate("Moment clustering"),
+      placeNames: immediate("Place names"),
+      audioTranscription: immediate("Audio transcription (Whisper)"),
+      audioEmbedding: immediate("Audio embedding (CLAP)"),
+      thumbnailBackfill: immediate("Grid thumbnail backfill"),
+    });
+
+    const startNamed = (name: string) =>
+      queued.find(({ task }) => task.name === name)!.task.start().onComplete();
+    await startNamed("File system scan");
+    expect(queued.map(({ task }) => task.name)).not.toContain("File fingerprints");
+
+    await startNamed("File metadata processing");
+    expect(queued.map(({ task }) => task.name)).toContain("File fingerprints");
+  });
+
   it("clusters the faces a video pass found once it drains", async () => {
     const queued: Array<{ queue: string; task: Task }> = [];
     const taskOrchestrator = {
@@ -188,6 +230,7 @@ describe("registerBackgroundTasks", () => {
     registerBackgroundTasks(taskOrchestrator, {
       fileSystemScan: immediate("File system scan"),
       fileMetadata: immediate("File metadata processing"),
+      fileHashes: immediate("File fingerprints"),
       exifMetadata: immediate("EXIF metadata processing"),
       imageAnalysis: immediate("Image analysis (faces + CLIP)"),
       videoFaceAnalysis: immediate("Video faces"),
@@ -230,6 +273,7 @@ describe("registerBackgroundTasks", () => {
         name: "File metadata processing",
         start: () => createRunner(fileMetadata.promise),
       },
+      fileHashes: immediate("File fingerprints"),
       exifMetadata: immediate("EXIF metadata processing"),
       imageAnalysis: immediate("Image analysis (faces + CLIP)"),
       videoFaceAnalysis: immediate("Video faces"),
