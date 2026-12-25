@@ -245,6 +245,65 @@ describe("FullscreenViewer", () => {
     await waitFor(() => expect(placeholder).toHaveStyle({ opacity: "0" }));
   });
 
+  it("never paints the photo just swiped away over the one a swipe lands on", async () => {
+    const items = [
+      createPhoto({ path: "a/0.jpg", name: "0.jpg", previewUrl: "http://localhost/a/0.jpg" }),
+      createPhoto({ path: "a/1.jpg", name: "1.jpg", previewUrl: "http://localhost/a/1.jpg" }),
+      createPhoto({ path: "a/2.jpg", name: "2.jpg", previewUrl: "http://localhost/a/2.jpg" }),
+    ];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() => Promise.reject(new Error("offline")));
+    const select = (photo: PhotoItem) =>
+      useSelectionContextMock.mockReturnValue({
+        items,
+        selected: photo,
+        selectionMode: false,
+        setSelected: vi.fn(),
+        selectNext: vi.fn(),
+        selectPrevious: vi.fn(),
+      });
+
+    // What each commit put on screen, read before any effect of that commit
+    // runs: that is the frame a swipe lands on.
+    const frames: Array<{ src: string | null; opacity: string }> = [];
+    const Probe = (_: { tick: number }) => {
+      React.useLayoutEffect(() => {
+        const image = document.querySelector<HTMLImageElement>('[data-role="image"]');
+        frames.push({ src: image?.getAttribute("src") ?? null, opacity: image?.style.opacity ?? "" });
+      });
+      return null;
+    };
+    const Harness = ({ tick }: { tick: number }) => (
+      <>
+        <FullscreenViewer />
+        <Probe tick={tick} />
+      </>
+    );
+
+    select(items[1]);
+    const { container, rerender } = render(<Harness tick={0} />);
+    const image = screen.getByRole("img", { name: "1.jpg" });
+    await waitFor(() => expect(image).toHaveAttribute("src", "http://localhost/a/1.jpg"));
+    fireEvent.load(image);
+    await waitFor(() => expect(image).toHaveStyle({ opacity: "1" }));
+
+    // The next pane has finished loading the next photo at the viewer's size.
+    const next = container.querySelectorAll<HTMLImageElement>(`.${swipeCss.neighborImage}`)[1];
+    expect(next).toHaveAttribute("src", "http://localhost/a/2.jpg");
+    fireEvent.load(next);
+    fetchSpy.mockClear();
+
+    frames.length = 0;
+    select(items[2]);
+    rerender(<Harness tick={1} />);
+
+    expect(frames[0]).toEqual({ src: "http://localhost/a/2.jpg", opacity: "0" });
+    // Shown from what the pane loaded, not fetched over again.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it("opens share and download quality options from preview actions", () => {
     useSelectionContextMock.mockReturnValue({
       selected: createPhoto(),

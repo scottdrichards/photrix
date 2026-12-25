@@ -101,4 +101,16 @@
   font-size: 12px;
   white-space: nowrap;
   pointer-events: none;
+  /* Only for a load the eye can wait on: a photo that arrives within a moment
+     (the usual swipe) never shows the pill as a blink over the photo. */
+  animation: loadingPillAppear 150ms ease-out 400ms both;
+}
+
+@keyframes loadingPillAppear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

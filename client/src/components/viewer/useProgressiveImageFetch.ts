@@ -47,11 +47,14 @@ const RATE_EMA_WEIGHT = 0.3;
  * regression from a plain <img src={url}>.
  */
 export function useProgressiveImageFetch(url: string | undefined): ProgressiveImageFetch {
-  const [state, setState] = useState<ProgressiveImageFetch>(IDLE_STATE);
+  // Kept with the URL it is for: on the render where `url` changes, before the
+  // effect below has run, the last URL's image must not be handed out as this
+  // one's (the viewer painted the photo just swiped away for a frame).
+  const [state, setState] = useState<ProgressiveImageFetch & { url?: string }>(IDLE_STATE);
   const blobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setState(IDLE_STATE);
+    setState({ ...IDLE_STATE, url });
     if (!url) return;
 
     let cancelled = false;
@@ -104,13 +107,13 @@ export function useProgressiveImageFetch(url: string | undefined): ProgressiveIm
         const blob = new Blob(chunks as BlobPart[]);
         const objectUrl = URL.createObjectURL(blob);
         blobUrlRef.current = objectUrl;
-        setState({ src: objectUrl, hasStarted: true, progress: 1, etaSeconds: 0, isLoaded: true });
+        setState({ url, src: objectUrl, hasStarted: true, progress: 1, etaSeconds: 0, isLoaded: true });
       } catch {
         if (cancelled || controller.signal.aborted) return;
         // Streaming didn't work out (older browser, a proxy that strips
         // Content-Length, a network hiccup mid-stream) — fall back to a plain
         // load with no progress signal rather than showing nothing at all.
-        setState({ src: url, hasStarted: true, progress: null, etaSeconds: null, isLoaded: true });
+        setState({ url, src: url, hasStarted: true, progress: null, etaSeconds: null, isLoaded: true });
       }
     };
 
@@ -126,7 +129,7 @@ export function useProgressiveImageFetch(url: string | undefined): ProgressiveIm
     };
   }, [url]);
 
-  return state;
+  return state.url === url ? state : IDLE_STATE;
 }
 
 /** Human-readable "62% · 4s left" style label for the loading pill. */
