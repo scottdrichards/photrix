@@ -120,3 +120,12 @@ type AllMetadataKeysInGroups = SymmetricDifference<
   keyof ExifMetadata | keyof AIMetadata | keyof FileInfo
 >;
 type _ErrorsIfUnassignedMetadataKeys = AssertNever<AllMetadataKeysInGroups>;
+
+/** A file's stored content hashes, and the size and mtime they were taken at (see processFileHashes.ts). */
+export type FileFingerprint = {
+  relativePath: string;
+  quickHash: string | null;
+  fullHash: string | null;
+  hashedSize: number | null;
+  hashedModified: number | null;
+};

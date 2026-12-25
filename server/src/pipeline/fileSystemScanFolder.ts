@@ -7,6 +7,7 @@ import type { TaskRunner } from "../taskOrchestrator/taskTypes.ts";
 import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { attempt, isNotFound } from "../common/result.ts";
 import { getLogger } from "../observability/logger.ts";
+import { reconcileMovedFiles } from "./reconcileMovedFiles.ts";
 
 const log = getLogger("fileSystemScan");
 
@@ -27,6 +28,12 @@ export const fileSystemScanFolder = (
   subFolder?: string,
   /** Settles when the scan may start reading the disk. */
   startAfter?: Promise<void>,
+  /**
+   * Hands the scan's missing and newly found paths to the caller instead of
+   * reconciling and pruning them here, so a caller scanning several folders can
+   * match a file moved between two of them (see fileSystemRescanRecent.ts).
+   */
+  deferPrune?: (missingPaths: string[], newPaths: string[]) => void,
 ): TaskRunner => {
   const base = path.join(database.storagePath, subFolder ?? "");
   const relativeBase = path.relative(database.storagePath, base);
@@ -61,8 +68,10 @@ export const fileSystemScanFolder = (
     }
 
     // Track every path seen on disk so we can prune index entries whose files
-    // were moved or deleted while the watcher wasn't running.
+    // were moved or deleted while the watcher wasn't running, and which ones
+    // are new, so a moved file can be recognised before its old path is pruned.
     const seenPaths = new Set<string>();
+    const indexedBefore = new Set(await database.files.getIndexedPaths(relativeBase || undefined));
 
     for await (const absolutePathsBatch of fileBatches(base, batchSize)) {
       ctrl.checkCancelled();
@@ -128,8 +137,12 @@ export const fileSystemScanFolder = (
     }
 
     const missingPaths = indexedPaths.filter((p) => !seenPaths.has(p));
-    if (missingPaths.length) {
-      await database.files.removePaths(missingPaths);
+    const newPaths = [...seenPaths].filter((p) => !indexedBefore.has(p));
+    if (deferPrune) {
+      deferPrune(missingPaths, newPaths);
+    } else if (missingPaths.length) {
+      const unmatched = await reconcileMovedFiles(database, missingPaths, newPaths);
+      if (unmatched.length) await database.files.removePaths(unmatched);
     }
 
     ctrl.markComplete();

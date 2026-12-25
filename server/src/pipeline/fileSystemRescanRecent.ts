@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
+import { reconcileMovedFiles } from "./reconcileMovedFiles.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
 import { attempt, isNotFound } from "../common/result.ts";
@@ -96,9 +97,20 @@ export const startPeriodicRescan = (
           { count: scoped.length },
           "Periodic rescan found changed folders, scanning",
         );
+        // A file moved from one changed folder to another is missing from one
+        // scan and new in the other, so match across all of them before pruning.
+        const missingPaths: string[] = [];
+        const newPaths: string[] = [];
         for (const absoluteDir of scoped) {
           const relativeDir = path.relative(database.storagePath, absoluteDir);
-          await fileSystemScanFolder(database, relativeDir).onComplete();
+          await fileSystemScanFolder(database, relativeDir, undefined, (missing, added) => {
+            missingPaths.push(...missing);
+            newPaths.push(...added);
+          }).onComplete();
+        }
+        if (missingPaths.length) {
+          const unmatched = await reconcileMovedFiles(database, missingPaths, newPaths);
+          if (unmatched.length) await database.files.removePaths(unmatched);
         }
         onChange?.();
       }

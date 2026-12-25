@@ -3,7 +3,7 @@ import { attemptSync } from "../common/result.ts";
 import { mimeTypeForFilename } from "../fileHandling/mimeTypes.ts";
 import { getLogger } from "../observability/logger.ts";
 import { deleteFacesStatements } from "../people/store/deleteFacesStatements.ts";
-import type { FileRecord } from "./fileRecord.type.ts";
+import type { FileFingerprint, FileRecord } from "./fileRecord.type.ts";
 import {
   fileRecordToColumnNamesAndValues,
   rowToFileRecord,
@@ -13,6 +13,38 @@ import { joinPath, normalizeFolderPath, splitPath } from "./utils/pathUtils.ts";
 import type { VectorIndex } from "./vectorIndex/vectorIndex.ts";
 
 const log = getLogger("IndexDatabase");
+
+/** Re-keys a file's row and every row keyed by its path, as one transaction's statements. */
+const movePathStatements = (
+  oldFolder: string,
+  oldFile: string,
+  newFolder: string,
+  newFile: string,
+): Array<{ sql: string; params: unknown[] }> =>
+  // fileEmbeddings is keyed by (folder, fileName), so a move has to carry the
+  // row across or the file silently loses its CLIP vectors and drops out of
+  // semantic search. faceEmbeddings is keyed by faceId and needs no update:
+  // the `faces` rename is enough.
+  ["files", "faces", "audioSegments", "fileEmbeddings", "OR REPLACE unreadableFiles"].map(
+    (table) => ({
+      sql: `UPDATE ${table} SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?`,
+      params: [newFolder, newFile, oldFolder, oldFile],
+    }),
+  );
+
+type FingerprintRow = {
+  folder: string;
+  fileName: string;
+  quickHash: string | null;
+  fullHash: string | null;
+  hashedSize: number | null;
+  hashedModified: number | null;
+};
+const FINGERPRINT_COLUMNS = "folder, fileName, quickHash, fullHash, hashedSize, hashedModified";
+const toFingerprint = ({ folder, fileName, ...hashes }: FingerprintRow): FileFingerprint => ({
+  relativePath: joinPath(folder, fileName),
+  ...hashes,
+});
 
 /**
  * Single-file and path-set writes on the `files` table: insert/update, user
@@ -83,37 +115,70 @@ export class FileStore {
     // One transaction for the file row and every row keyed by its path: a crash
     // or a failed statement part way through must not leave faces, embeddings
     // or audio segments behind on a path the file no longer has.
-    await this.db.transaction([
-      {
-        sql: "UPDATE files SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-        params: [newFolder, newFile, oldFolder, oldFile],
-      },
-      {
-        sql: "UPDATE faces SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-        params: [newFolder, newFile, oldFolder, oldFile],
-      },
-      {
-        sql: "UPDATE audioSegments SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-        params: [newFolder, newFile, oldFolder, oldFile],
-      },
-      {
-        // fileEmbeddings is keyed by (folder, fileName), so a move has to carry
-        // the row across or the file silently loses its CLIP vectors and drops
-        // out of semantic search. faceEmbeddings is keyed by faceId and needs no
-        // update — the `faces` rename above is enough.
-        sql: "UPDATE fileEmbeddings SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-        params: [newFolder, newFile, oldFolder, oldFile],
-      },
-      {
-        sql: "UPDATE OR REPLACE unreadableFiles SET folder = ?, fileName = ? WHERE folder = ? AND fileName = ?",
-        params: [newFolder, newFile, oldFolder, oldFile],
-      },
-    ]);
+    await this.db.transaction(movePathStatements(oldFolder, oldFile, newFolder, newFile));
     await this.vectorIndex.move(
       { folder: oldFolder, fileName: oldFile },
       { folder: newFolder, fileName: newFile },
     );
     return true;
+  }
+
+  /**
+   * Gives a file found at a new path the index rows of the missing path it was
+   * moved from: the new path's own rows (a bare entry the scan just added, or
+   * an unedited copy) are dropped, then the old rows are re-keyed onto it, all
+   * in one transaction. The caller has already proven both paths hold the same
+   * bytes (pipeline/reconcileMovedFiles.ts).
+   */
+  async adoptMovedFile(oldRelativePath: string, newRelativePath: string): Promise<void> {
+    const { folder: oldFolder, fileName: oldFile } = splitPath(oldRelativePath);
+    const { folder: newFolder, fileName: newFile } = splitPath(newRelativePath);
+    const at = "folder = ? AND fileName = ?";
+    const atNew = [newFolder, newFile];
+    await this.db.transaction([
+      ...deleteFacesStatements(at, atNew),
+      ...["fileEmbeddings", "audioSegments", "unreadableFiles", "files"].map((table) => ({
+        sql: `DELETE FROM ${table} WHERE ${at}`,
+        params: atNew,
+      })),
+      ...movePathStatements(oldFolder, oldFile, newFolder, newFile),
+    ]);
+    await this.removeFromVectorIndex(newFolder, newFile);
+    await this.vectorIndex.move(
+      { folder: oldFolder, fileName: oldFile },
+      { folder: newFolder, fileName: newFile },
+    );
+    this.invalidateFaceClusterPCACache();
+    this.invalidateStatusCounts();
+  }
+
+  /** The stored fingerprints of the given paths; paths that aren't indexed are left out. */
+  async getFingerprints(relativePaths: string[]): Promise<FileFingerprint[]> {
+    const found: FileFingerprint[] = [];
+    for (let i = 0; i < relativePaths.length; i += 200) {
+      const chunk = relativePaths.slice(i, i + 200).map(splitPath);
+      const rows = await this.db.all<FingerprintRow>(
+        `SELECT ${FINGERPRINT_COLUMNS} FROM files WHERE ${chunk.map(() => "(folder = ? AND fileName = ?)").join(" OR ")}`,
+        ...chunk.flatMap(({ folder, fileName }) => [folder, fileName]),
+      );
+      found.push(...rows.map(toFingerprint));
+    }
+    return found;
+  }
+
+  /**
+   * Indexed files with this size and quick hash that carry no in-app edits of
+   * their own: the copies a moved file's rows may be handed to.
+   */
+  async findUneditedByQuickHash(sizeInBytes: number, quickHash: string): Promise<FileFingerprint[]> {
+    const rows = await this.db.all<FingerprintRow>(
+      `SELECT ${FINGERPRINT_COLUMNS} FROM files
+       WHERE sizeInBytes = ? AND quickHash = ? AND hashedSize = sizeInBytes
+         AND rating IS NULL AND userMetadataDirtyAt IS NULL`,
+      sizeInBytes,
+      quickHash,
+    );
+    return rows.map(toFingerprint);
   }
 
   async addOrUpdateFileData(
