@@ -4,7 +4,8 @@ import css from "./DateHistogram.module.css";
 import { fetchDateHistogram } from "../../api";
 import type { DateHistogramBucket } from "../../api";
 import { useFilter } from "./FilterContext";
-import { buildTicks, formatDate, formatTick, type Grouping } from "./dateAxis";
+import { buildTicks, endOfDay, formatDate, formatTick, startOfDay, type Grouping } from "./dateAxis";
+import { DateRangeControls } from "./DateRangeControls";
 
 type Range = { start: number; end: number } | null;
 
@@ -40,10 +41,6 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
     (range: Range) => setFilter({ dateRange: range ?? undefined }),
     [setFilter],
   );
-  // Read the current selection inside the fetch effect without listing it as a
-  // dependency — otherwise every drag would re-trigger a histogram reload.
-  const valueRef = useRef(value);
-  valueRef.current = value;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(640);
   const height = 140;
@@ -64,9 +61,14 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
   const [error, setError] = useState<string | null>(null);
   const [dragRange, setDragRange] = useState<Range>(null);
   const isDragging = useRef(false);
+  // The dates the bars are drawn over when zoomed in on a choice, so its days
+  // get bars of their own. Set by the button, not by the choice itself, so a
+  // drag inside the zoomed chart doesn't redraw the chart under the pointer.
+  const [zoom, setZoom] = useState<Range>(null);
 
   const clearSelection = useCallback(() => {
     setDragRange(null);
+    setZoom(null);
     onChange(null);
   }, [onChange]);
 
@@ -97,8 +99,9 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
           mediaTypeFilter,
           locationBounds,
           // Every other filter narrows the bars (feedback #189); the date
-          // range alone is left out, since the bars are what it is picked from.
-          dateRange: null,
+          // range alone is left out, since the bars are what it is picked
+          // from. Zoomed in, the bars cover the zoomed dates only.
+          dateRange: zoom,
           peopleInImageFilter,
           faceClusterFilter,
           faceClusterMatchMode,
@@ -113,29 +116,14 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
           return;
         }
 
+        // The chosen dates are left as they are, even past the bars' ends:
+        // clamping them to the first and last photo turned a picked day into
+        // the minute of its first photo, and dropped the photos before the
+        // bars' start (which leaves out the earliest 1% as outliers).
         setBuckets(result.buckets);
         setMinDate(result.minDate);
         setMaxDate(result.maxDate);
         setGrouping(result.grouping);
-
-        const current = valueRef.current;
-        if (result.minDate !== null && result.maxDate !== null) {
-          if (current) {
-            const clampedStart = Math.max(
-              result.minDate,
-              Math.min(current.start, result.maxDate),
-            );
-            const clampedEnd = Math.max(
-              clampedStart,
-              Math.min(current.end, result.maxDate),
-            );
-            if (current.start !== clampedStart || current.end !== clampedEnd) {
-              onChange({ start: clampedStart, end: clampedEnd });
-            }
-          }
-        } else if (current) {
-          onChange(null);
-        }
       } catch (err) {
         if ((err as Error).name === "AbortError") {
           return;
@@ -167,7 +155,7 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
     cameraModelFilter,
     lensFilter,
     desiredBuckets,
-    onChange,
+    zoom,
   ]);
 
   const domain = useMemo(() => {
@@ -258,9 +246,9 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
       const bucketAt = (ms: number) =>
         buckets.find((b) => ms >= b.start && ms <= b.end) ??
         (ms < buckets[0].start ? buckets[0] : buckets[buckets.length - 1]);
-      const startBucket = bucketAt(lo);
-      const endBucket = bucketAt(hi);
-      return { start: startBucket.start, end: endBucket.end };
+      // Whole days, as the From and To fields show them: a bar's edges fall
+      // at any minute of the day.
+      return { start: startOfDay(bucketAt(lo).start), end: endOfDay(bucketAt(hi).end - 1) };
     },
     [buckets],
   );
@@ -383,18 +371,37 @@ export const DateHistogram = ({ label = "Date range" }: DateHistogramProps) => {
   }, [bars, buckets, hoverIndex, width]);
 
   const showEmpty = !loading && (buckets.length === 0 || !domain);
-  const canClear = Boolean(value);
 
   return (
     <div className={css.root}>
       <div className={css.header}>
         <small>{label}</small>
-        {canClear ? (
-          <button className="btn btn-sm btn-subtle" onClick={clearSelection}>
-            Clear
-          </button>
-        ) : null}
+        <span className={css.headerActions}>
+          {zoom ? (
+            <button type="button" className="btn btn-sm btn-subtle" onClick={() => setZoom(null)}>
+              Show all dates
+            </button>
+          ) : value ? (
+            <button type="button" className="btn btn-sm btn-subtle" onClick={() => setZoom(value)}>
+              Zoom in
+            </button>
+          ) : null}
+          {value ? (
+            <button type="button" className="btn btn-sm btn-subtle" onClick={clearSelection}>
+              Clear
+            </button>
+          ) : null}
+        </span>
       </div>
+      <DateRangeControls
+        value={value ?? null}
+        minDate={minDate}
+        maxDate={maxDate}
+        onChange={(range) => {
+          setDragRange(null);
+          onChange(range);
+        }}
+      />
       <div ref={containerRef} className={css.chartShell}>
         {showEmpty ? (
           <div className={css.overlayText}>No date metadata available</div>
