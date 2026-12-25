@@ -702,6 +702,26 @@ export const tables = {
     ],
     compositeIndexes: [],
   },
+  // The rating, tags and caption of an edited file that a scan or the watcher
+  // dropped from the index, kept with its fingerprint for
+  // REMOVED_EDITS_RETENTION_MS (fileStore.ts). When a file with the same bytes
+  // turns up later (moved out of the library and back, or deleted and
+  // restored), the fingerprint stage gives it those edits back. Faces are not
+  // kept: they are re-detected.
+  removedFiles: {
+    columns: [
+      { name: "folder", type: "TEXT", isPrimaryKey: true },
+      { name: "fileName", type: "TEXT", isPrimaryKey: true },
+      { name: "quickHash", type: "TEXT" },
+      { name: "fullHash", type: "TEXT" },
+      { name: "hashedSize", type: "INTEGER" },
+      { name: "rating", type: "INTEGER" },
+      { name: "tags", type: "TEXT" },
+      { name: "description", type: "TEXT" },
+      { name: "removedAt", type: "INTEGER", indexExpression: true },
+    ],
+    compositeIndexes: [{ name: "by_removed_hash", expression: "hashedSize, quickHash" }],
+  },
   // Devices subscribed to the daily "on this day" notification (onThisDay/).
   push_subscriptions: {
     columns: [
