@@ -544,11 +544,11 @@ export class FileStore {
     );
     if (result.changes === 0) return false;
 
-    // Face/audio detections are keyed by path and describe the old content, so
-    // drop them; the analysis pass regenerates them from the new bytes.
-    await this.db.transaction(
-      deleteFacesStatements("folder = ? AND fileName = ?", [folder, fileName]),
-    );
+    // Faces stay: the re-detection that facesProcessedAt = NULL queues keeps
+    // each face it finds again (same place, same person) with its verdicts and
+    // cluster, and replaces the rest (people/store/matchRedetectedFaces.ts).
+    // Audio segments describe the old content, so they go; the audio pass
+    // regenerates them from the new bytes.
     await this.db.run("DELETE FROM audioSegments WHERE folder = ? AND fileName = ?", [
       folder,
       fileName,

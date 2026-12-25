@@ -183,7 +183,7 @@ describe("IndexDatabase", () => {
     });
   });
 
-  it("clears processed markers and derived faces on markFileForResync", async () => {
+  it("clears processed markers on markFileForResync and keeps faces until re-detection", async () => {
     await withTempDb(async (db) => {
       await db.files.addOrUpdateFileData("edited.jpg", {
         sizeInBytes: 1234,
@@ -211,9 +211,32 @@ describe("IndexDatabase", () => {
       expect(record?.embeddingProcessedAt ?? null).toBeNull();
       // Value columns are left in place until reprocessing overwrites them.
       expect(record?.dateTaken).toEqual(new Date("2026-07-01T00:00:00Z"));
-      // Old face detections are dropped.
-      const faces = await db.faces.getFacesForFile("edited.jpg");
-      expect(faces).toHaveLength(0);
+      // Faces stay until the re-detection replaces them.
+      const before = await db.faces.getFacesForFile("edited.jpg");
+      expect(before).toHaveLength(1);
+
+      // The same face found again keeps its row (and so its verdicts and cluster).
+      await db.faces.saveFaceDetectionResult("edited.jpg", [
+        {
+          box: { x: 0.01, y: 0, width: 10, height: 10 },
+          confidence: 0.95,
+          embedding: new Float64Array([0.1, 0.2, 0.31]),
+        },
+      ]);
+      const again = await db.faces.getFacesForFile("edited.jpg");
+      expect(again.map((face) => face.id)).toEqual(before.map((face) => face.id));
+
+      // A different person in the same place is a new face.
+      await db.faces.saveFaceDetectionResult("edited.jpg", [
+        {
+          box: { x: 0, y: 0, width: 10, height: 10 },
+          confidence: 0.9,
+          embedding: new Float64Array([0.3, -0.2, -0.1]),
+        },
+      ]);
+      const replaced = await db.faces.getFacesForFile("edited.jpg");
+      expect(replaced).toHaveLength(1);
+      expect(replaced[0].id).not.toBe(before[0].id);
     });
   });
 
