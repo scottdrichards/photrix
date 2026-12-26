@@ -10,17 +10,22 @@ import { config } from "../config/config.ts";
 const log = getLogger("fileSystemRescanRecent");
 
 /**
- * Recursively collects every directory (absolute path) under `dir` whose own
- * mtime is at or after `cutoffMs` — i.e. a directory whose *immediate*
- * contents changed (a file was added/removed/renamed directly in it) since
- * the last check. A directory's mtime does not bubble up to its ancestors, so
- * every directory still has to be visited; this only costs a `readdir` +
- * `stat` per directory, not per file, so it stays cheap as the library grows
- * in photo count (it scales with folder count, e.g. by year/month/day).
+ * Recursively collects every directory (absolute path) under `dir` that
+ * changed since the last check: its own mtime is at or after `cutoffMs` (a
+ * file was added, removed or renamed directly in it), or it wasn't there on
+ * the last walk. The second test matters because copy tools such as
+ * `rsync -a`, `robocopy /DCOPY:T` and Finder put a copied folder's original
+ * date back, so a new folder can carry an mtime from years ago. A
+ * directory's mtime does not bubble up to its ancestors, so every directory
+ * still has to be visited; this only costs a `readdir` + `stat` per
+ * directory, not per file, so it scales with folder count, not photo count.
+ * Every directory visited goes into `seen`, for the next walk to compare.
  */
 const collectChangedDirs = async (
   dir: string,
   cutoffMs: number,
+  previouslySeen: ReadonlySet<string> | undefined,
+  seen: Set<string>,
   changed: string[],
 ): Promise<void> => {
   // A directory that vanished mid-walk (moved or deleted concurrently) has
@@ -32,15 +37,42 @@ const collectChangedDirs = async (
     return;
   }
   const [entries, stats] = listed.value;
-  if (stats.mtimeMs >= cutoffMs) {
+  seen.add(dir);
+  const isNew = previouslySeen !== undefined && !previouslySeen.has(dir);
+  if (stats.mtimeMs >= cutoffMs || isNew) {
     changed.push(dir);
   }
 
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      await collectChangedDirs(path.join(dir, entry.name), cutoffMs, changed);
+      await collectChangedDirs(path.join(dir, entry.name), cutoffMs, previouslySeen, seen, changed);
     }
   }
+};
+
+/**
+ * Indexes files sitting directly in the media root. A scoped scan of the root
+ * would walk the whole library, so the rescan never scans it; this adds just
+ * its own new files. A file removed from the root is left to the watcher or
+ * the next full scan.
+ */
+const addRootFiles = async (database: IndexDatabase): Promise<number> => {
+  const listed = await attempt(readdir(database.storagePath, { withFileTypes: true }));
+  if (!listed.ok) {
+    log.warn({ err: listed.error }, "Could not read the media root while rescanning");
+    return 0;
+  }
+  const names = await Promise.all(
+    listed.value
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const stats = await attempt(stat(path.join(database.storagePath, entry.name)));
+        return stats.ok && stats.value.size > 0 ? entry.name : null;
+      }),
+  );
+  const files = names.filter((name) => name !== null);
+  await database.files.addPaths(files);
+  return files.length;
 };
 
 // Drop any changed directory that's a descendant of another changed directory
@@ -66,19 +98,61 @@ const dropNestedDuplicates = (dirs: string[]): string[] => {
  * an inotify event on this host, so files can land on disk and sit unindexed
  * until something else (a restart's full scan) notices them.
  *
- * Runs a cheap, scoped rescan on an interval: walks the directory tree
- * checking only directory mtimes (not a full recursive file scan), then runs
- * the existing `fileSystemScanFolder` scoped to just the directories that
- * actually changed since the last check. Returns a stop function.
+ * Each pass walks the directory tree checking only directory mtimes and which
+ * directories are new (not a full recursive file scan), then runs the
+ * existing `fileSystemScanFolder` scoped to just those directories, plus the
+ * media root's own files when the root changed. A copy into an existing
+ * folder by a tool that then puts that folder's old date back changes nothing
+ * this can see, so every `fullRescanIntervalMs` a pass walks the whole
+ * library instead.
  */
-export const startPeriodicRescan = (
-  database: IndexDatabase,
-  onChange?: () => void,
-): (() => void) => {
-  const intervalMs = config().media.rescanIntervalMs;
-
+export const createRescanner = (database: IndexDatabase, onChange?: () => void) => {
   let lastScanMs = Date.now();
+  // The startup scan just walked everything, so the first full rescan is due
+  // one interval from now.
+  let lastFullScanMs = Date.now();
+  // Unknown until the first pass, which only seeds it.
+  let previouslySeen: Set<string> | undefined;
   let rescanInProgress = false;
+
+  const runFullScan = async (scanStartedAt: number) => {
+    log.info("Periodic full rescan of the library");
+    await fileSystemScanFolder(database).onComplete();
+    lastFullScanMs = scanStartedAt;
+    onChange?.();
+  };
+
+  const runScopedScan = async (cutoffMs: number) => {
+    const changedDirs: string[] = [];
+    const seen = new Set<string>();
+    await collectChangedDirs(database.storagePath, cutoffMs, previouslySeen, seen, changedDirs);
+    const rootChanged = changedDirs.includes(database.storagePath);
+    const scoped = dropNestedDuplicates(
+      changedDirs.filter((dir) => dir !== database.storagePath),
+    );
+
+    const rootFiles = rootChanged ? await addRootFiles(database) : 0;
+    if (scoped.length) {
+      log.info({ count: scoped.length }, "Periodic rescan found changed folders, scanning");
+      // A file moved from one changed folder to another is missing from one
+      // scan and new in the other, so match across all of them before pruning.
+      const missingPaths: string[] = [];
+      const newPaths: string[] = [];
+      for (const absoluteDir of scoped) {
+        const relativeDir = path.relative(database.storagePath, absoluteDir);
+        await fileSystemScanFolder(database, relativeDir, undefined, (missing, added) => {
+          missingPaths.push(...missing);
+          newPaths.push(...added);
+        }).onComplete();
+      }
+      if (missingPaths.length) {
+        const unmatched = await reconcileMovedFiles(database, missingPaths, newPaths);
+        if (unmatched.length) await database.files.removePaths(unmatched);
+      }
+    }
+    if (scoped.length || rootFiles) onChange?.();
+    previouslySeen = seen;
+  };
 
   const runRescan = async () => {
     if (rescanInProgress) return;
@@ -86,37 +160,16 @@ export const startPeriodicRescan = (
     const cutoffMs = lastScanMs;
     const scanStartedAt = Date.now();
     try {
-      const changedDirs: string[] = [];
-      await collectChangedDirs(database.storagePath, cutoffMs, changedDirs);
-      const scoped = dropNestedDuplicates(changedDirs).filter(
-        (dir) => dir !== database.storagePath,
-      );
-
-      if (scoped.length) {
-        log.info(
-          { count: scoped.length },
-          "Periodic rescan found changed folders, scanning",
-        );
-        // A file moved from one changed folder to another is missing from one
-        // scan and new in the other, so match across all of them before pruning.
-        const missingPaths: string[] = [];
-        const newPaths: string[] = [];
-        for (const absoluteDir of scoped) {
-          const relativeDir = path.relative(database.storagePath, absoluteDir);
-          await fileSystemScanFolder(database, relativeDir, undefined, (missing, added) => {
-            missingPaths.push(...missing);
-            newPaths.push(...added);
-          }).onComplete();
-        }
-        if (missingPaths.length) {
-          const unmatched = await reconcileMovedFiles(database, missingPaths, newPaths);
-          if (unmatched.length) await database.files.removePaths(unmatched);
-        }
-        onChange?.();
+      const fullIntervalMs = config().media.fullRescanIntervalMs;
+      if (fullIntervalMs > 0 && scanStartedAt - lastFullScanMs >= fullIntervalMs) {
+        await runFullScan(scanStartedAt);
+        // The full scan covered every folder, so the next scoped pass starts
+        // from here and learns the folder list afresh.
+        previouslySeen = undefined;
       }
-      // Only advance the watermark once the scoped scans above have
-      // committed, so a directory that changes again mid-run isn't skipped
-      // next cycle.
+      await runScopedScan(cutoffMs);
+      // Only advance the watermark once the scans above have committed, so a
+      // directory that changes again mid-run isn't skipped next cycle.
       lastScanMs = scanStartedAt;
     } catch (err) {
       log.warn({ err }, "Periodic rescan failed (will retry next interval)");
@@ -125,8 +178,16 @@ export const startPeriodicRescan = (
     }
   };
 
-  const timer = setInterval(() => void runRescan(), intervalMs);
-  timer.unref();
+  return { runRescan };
+};
 
+/** Runs `createRescanner`'s pass every `rescanIntervalMs`. Returns a stop function. */
+export const startPeriodicRescan = (
+  database: IndexDatabase,
+  onChange?: () => void,
+): (() => void) => {
+  const { runRescan } = createRescanner(database, onChange);
+  const timer = setInterval(() => void runRescan(), config().media.rescanIntervalMs);
+  timer.unref();
   return () => clearInterval(timer);
 };

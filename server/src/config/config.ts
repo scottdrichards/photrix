@@ -79,6 +79,9 @@ const read = (env: Env, role: Role) => {
     rescanIntervalMs: r.ms("FILE_SYSTEM_RESCAN_INTERVAL_MS", 5 * 60_000, {
       help: "How often to rescan recently changed folders (ms). Catches writes the file watcher misses, such as ones made to a network share from another machine.",
     }),
+    fullRescanIntervalMs: r.msOrZero("FILE_SYSTEM_FULL_RESCAN_INTERVAL_MS", 24 * 60 * 60_000, {
+      help: "How often to walk the whole library for files the folder rescan missed (ms), such as ones copied into an existing folder by a tool that puts the folder's old date back. 0 turns it off; a restart always runs one.",
+    }),
     conversionConcurrency: r.count("PHOTRIX_MEDIA_CONVERSION_CONCURRENCY", 2, {
       help: "How many image and video conversions run at once.",
     }),
