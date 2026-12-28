@@ -2,9 +2,9 @@ import { lstat, rename as fsRename } from "node:fs/promises";
 import path from "node:path";
 import { stripLeadingSlash } from "../common/stripLeadingSlash.ts";
 import { getMirroredCacheBaseDirectory } from "../common/cacheUtils.ts";
-import { clearMirroredCacheForFile } from "../fileHandling/clearMirroredCacheForFile.ts";
 import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
 import { startFolderWatcher } from "./folderWatcher.ts";
+import { resyncFile } from "./resyncChangedFiles.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
 import { attempt, isNotFound } from "../common/result.ts";
@@ -117,10 +117,7 @@ export const fileSystemMonitorFolder = (
   // Debounced per path via CHANGE_SETTLE_MS to coalesce a save's write burst.
   const commitResync = async (relativePath: string) => {
     pendingResyncs.delete(relativePath);
-    if (!(await db.files.markFileForResync(relativePath))) return;
-    await clearMirroredCacheForFile(path.join(rootPath, relativePath));
-    log.info({ path: relativePath }, "Change detected, re-syncing");
-    onChange?.();
+    if (await resyncFile(db, relativePath)) onChange?.();
   };
 
   const scheduleResync = (relativePath: string) => {

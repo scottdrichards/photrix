@@ -113,7 +113,9 @@ fileSystemScan ─► fileMetadata (pipeline/processFileInfo.ts)
 ```
 
 File changes after boot: `pipeline/fileSystemMonitorFolder.ts` (watcher)
-and `fileSystemRescanRecent.ts` re-queue the entry stages. A scan that finds a path
+and `fileSystemRescanRecent.ts` re-queue the entry stages. A file whose size or date
+changed since it was indexed is read again in full (`pipeline/resyncChangedFiles.ts`),
+keeping its rating, tags, caption and face fixes. A scan that finds a path
 missing first looks for the same bytes elsewhere (`pipeline/reconcileMovedFiles.ts`,
 using the `fileHashes` fingerprints), so a file moved by another computer on the
 share keeps its rating, tags and faces.

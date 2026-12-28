@@ -8,6 +8,7 @@ import { createTaskController } from "../taskOrchestrator/taskController.ts";
 import { attempt, isNotFound } from "../common/result.ts";
 import { getLogger } from "../observability/logger.ts";
 import { reconcileMovedFiles } from "./reconcileMovedFiles.ts";
+import { matchesDisk, resyncChangedFiles } from "./resyncChangedFiles.ts";
 
 const log = getLogger("fileSystemScan");
 
@@ -47,6 +48,11 @@ export const fileSystemScanFolder = (
   // media root is mounted — a subfolder scan legitimately sees an empty
   // slice of a populated library.
   const isRootScan = !relativeBase;
+  const resumed = async () => {
+    ctrl.checkCancelled();
+    await ctrl.waitUntilResumed();
+    ctrl.checkCancelled();
+  };
 
   const completion: Promise<void> = (async () => {
     await startAfter;
@@ -71,12 +77,18 @@ export const fileSystemScanFolder = (
     // were moved or deleted while the watcher wasn't running, and which ones
     // are new, so a moved file can be recognised before its old path is pruned.
     const seenPaths = new Set<string>();
-    const indexedBefore = new Set(await database.files.getIndexedPaths(relativeBase || undefined));
+    const indexedBefore = new Map(
+      (await database.files.getIndexedFiles(relativeBase || undefined)).map((file) => [
+        file.relativePath,
+        file,
+      ]),
+    );
+    // Indexed files whose size or modified time moved on since they were read.
+    // Every file is stat'ed anyway, so finding them costs nothing on the share.
+    const changedPaths: string[] = [];
 
     for await (const absolutePathsBatch of fileBatches(base, batchSize)) {
-      ctrl.checkCancelled();
-      await ctrl.waitUntilResumed();
-      ctrl.checkCancelled();
+      await resumed();
 
       const discoveredPaths = await Promise.all(
         absolutePathsBatch.map(async (absolutePath) => {
@@ -98,7 +110,13 @@ export const fileSystemScanFolder = (
           if (!stats.value.isFile() || stats.value.size === 0) {
             return null;
           }
-          return path.relative(database.storagePath, absolutePath);
+          const relativePath = path.relative(database.storagePath, absolutePath);
+          const canonical = canonicalRelativePath(relativePath);
+          const indexed = indexedBefore.get(canonical);
+          if (indexed?.infoRead && !matchesDisk(indexed, stats.value)) {
+            changedPaths.push(canonical);
+          }
+          return relativePath;
         }),
       );
       const relativePathsBatch = discoveredPaths.filter(
@@ -135,6 +153,9 @@ export const fileSystemScanFolder = (
     if (isRootScan) {
       database.setMediaRootUnavailable?.(false);
     }
+
+    // Before matching moved files, which trusts the hashes of indexed ones.
+    await resyncChangedFiles(database, changedPaths, resumed);
 
     const missingPaths = indexedPaths.filter((p) => !seenPaths.has(p));
     const newPaths = [...seenPaths].filter((p) => !indexedBefore.has(p));

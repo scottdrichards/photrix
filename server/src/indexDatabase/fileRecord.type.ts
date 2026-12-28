@@ -121,6 +121,15 @@ type AllMetadataKeysInGroups = SymmetricDifference<
 >;
 type _ErrorsIfUnassignedMetadataKeys = AssertNever<AllMetadataKeysInGroups>;
 
+/** What the index holds about a file on disk: its size and mtime (ms) when it was last read. */
+export type IndexedFile = {
+  relativePath: string;
+  sizeInBytes: number | null;
+  modified: number | null;
+  /** False while the file waits to be read, so its size and time say nothing yet. */
+  infoRead: boolean;
+};
+
 /** A file's stored content hashes, and the size and mtime they were taken at (see processFileHashes.ts). */
 export type FileFingerprint = {
   relativePath: string;

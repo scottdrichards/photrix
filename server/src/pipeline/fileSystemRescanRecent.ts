@@ -2,12 +2,24 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
 import { reconcileMovedFiles } from "./reconcileMovedFiles.ts";
+import { matchesDisk, resyncChangedFiles } from "./resyncChangedFiles.ts";
 import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getLogger } from "../observability/logger.ts";
+import { batch } from "../common/batch.ts";
 import { attempt, isNotFound } from "../common/result.ts";
 import { config } from "../config/config.ts";
 
 const log = getLogger("fileSystemRescanRecent");
+
+// How far back a pass looks for files read mid-write: longer than any one file
+// takes to copy, short enough that the list stays small. The daily full rescan
+// catches the rest.
+const MID_WRITE_WINDOW_MS = 6 * 60 * 60_000;
+// A file modified more recently than this is probably still being written.
+const SETTLED_AFTER_MS = 30_000;
+const STAT_PARALLELISM = 32;
+
+const noPause = () => Promise.resolve();
 
 /**
  * Recursively collects every directory (absolute path) under `dir` that
@@ -51,7 +63,7 @@ const collectChangedDirs = async (
 };
 
 /**
- * Indexes files sitting directly in the media root. A scoped scan of the root
+ * Indexes files sitting directly in the media root, and re-syncs changed ones. A scoped scan of the root
  * would walk the whole library, so the rescan never scans it; this adds just
  * its own new files. A file removed from the root is left to the watcher or
  * the next full scan.
@@ -72,7 +84,39 @@ const addRootFiles = async (database: IndexDatabase): Promise<number> => {
   );
   const files = names.filter((name) => name !== null);
   await database.files.addPaths(files);
+  await resyncChangedFiles(database, files, noPause);
   return files.length;
+};
+
+/**
+ * Re-syncs files that were indexed while another computer was still copying
+ * them to the share. Their folder doesn't change when the copy finishes, only
+ * the file does, so the folder walk below can't see it. One still being written
+ * is left for a later pass, so a long copy isn't read again on every pass.
+ * Costs one `stat` per recently written file. Returns how many were re-synced.
+ */
+const resyncFilesReadMidWrite = async (database: IndexDatabase): Promise<number> => {
+  const suspects = await database.files.getFilesPossiblyReadMidWrite(
+    Date.now() - MID_WRITE_WINDOW_MS,
+  );
+  const finished: string[] = [];
+  for (const chunk of batch(suspects, STAT_PARALLELISM)) {
+    await Promise.all(
+      chunk.map(async (file) => {
+        const stats = await attempt(stat(path.join(database.storagePath, file.relativePath)));
+        if (!stats.ok) {
+          // A file that is gone is the watcher's or the next scan's to prune.
+          if (!isNotFound(stats.error)) {
+            log.warn({ err: stats.error, path: file.relativePath }, "Could not re-check a recent file");
+          }
+          return;
+        }
+        const settled = Math.abs(Date.now() - stats.value.mtimeMs) >= SETTLED_AFTER_MS;
+        if (settled && !matchesDisk(file, stats.value)) finished.push(file.relativePath);
+      }),
+    );
+  }
+  return resyncChangedFiles(database, finished, noPause);
 };
 
 // Drop any changed directory that's a descendant of another changed directory
@@ -104,7 +148,8 @@ const dropNestedDuplicates = (dirs: string[]): string[] => {
  * media root's own files when the root changed. A copy into an existing
  * folder by a tool that then puts that folder's old date back changes nothing
  * this can see, so every `fullRescanIntervalMs` a pass walks the whole
- * library instead.
+ * library instead. Last, it looks again at files that may have been read while
+ * they were still being copied.
  */
 export const createRescanner = (database: IndexDatabase, onChange?: () => void) => {
   let lastScanMs = Date.now();
@@ -168,6 +213,7 @@ export const createRescanner = (database: IndexDatabase, onChange?: () => void) 
         previouslySeen = undefined;
       }
       await runScopedScan(cutoffMs);
+      if (await resyncFilesReadMidWrite(database)) onChange?.();
       // Only advance the watermark once the scans above have committed, so a
       // directory that changes again mid-run isn't skipped next cycle.
       lastScanMs = scanStartedAt;

@@ -109,6 +109,7 @@ const createFakeDb = (storagePath: string) => {
         record("markFileForResync", relativePath);
         return Promise.resolve(records.has(relativePath));
       },
+      getIndexedFiles: () => Promise.resolve([]),
       getIndexedPaths: () => Promise.resolve([...records.keys()]),
     },
   } as unknown as IndexDatabase;

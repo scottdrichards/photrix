@@ -119,7 +119,7 @@ describe("discoverFiles", () => {
 
       const runner = fileSystemScanFolder({
         storagePath: rootDir,
-        files: { addPaths, getIndexedPaths: async () => [], removePaths: async () => {} },
+        files: { addPaths, getIndexedFiles: async () => [], getIndexedPaths: async () => [], removePaths: async () => {} },
       } as unknown as IndexDatabase);
 
       await firstBatchEntered.promise;
@@ -161,7 +161,7 @@ describe("discoverFiles", () => {
 
       const runner = fileSystemScanFolder({
         storagePath: rootDir,
-        files: { addPaths, getIndexedPaths: async () => [] },
+        files: { addPaths, getIndexedFiles: async () => [], getIndexedPaths: async () => [] },
       } as unknown as IndexDatabase);
 
       await firstBatchEntered.promise;

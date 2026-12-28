@@ -8,6 +8,7 @@ import { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { openIndexSqlite } from "../indexDatabase/openIndexSqlite.ts";
 import { fileSystemScanFolder } from "./fileSystemScanFolder.ts";
 import { createRescanner } from "./fileSystemRescanRecent.ts";
+import { processFileInfoMetadata } from "./processFileInfo.ts";
 
 jest.setTimeout(DATABASE_TEST_TIMEOUT_MS);
 
@@ -101,6 +102,37 @@ describe("createRescanner", () => {
 
       expect(await db.files.getFileRecord("2024/late.jpg")).toBeDefined();
       expect(await db.files.getFileRecord("2024/old.jpg")).toBeDefined();
+    });
+  });
+
+  it("re-reads a file indexed mid-copy once the copy is done, and not before", async () => {
+    await withLibrary(async (rootDir, db) => {
+      const onChange = jest.fn();
+      const { runRescan } = createRescanner(db, onChange);
+      await runRescan();
+      await tick();
+
+      const clip = path.join(rootDir, "2024", "clip.mp4");
+      await fs.writeFile(clip, "first part");
+      await runRescan();
+      await processFileInfoMetadata(db).onComplete();
+      expect((await db.files.getFileRecord("2024/clip.mp4"))?.sizeInBytes).toBe(10);
+      await tick();
+      onChange.mockClear();
+
+      // Still being written: the folder doesn't change, only the file grows.
+      await fs.appendFile(clip, ", second part");
+      await runRescan();
+      expect((await db.files.getFileRecord("2024/clip.mp4"))?.infoProcessedAt).toBeDefined();
+      expect(onChange).not.toHaveBeenCalled();
+
+      // Done: the copy tool puts the original date on the file.
+      await setOldDate(clip);
+      await runRescan();
+      expect((await db.files.getFileRecord("2024/clip.mp4"))?.infoProcessedAt).toBeUndefined();
+      expect(onChange).toHaveBeenCalled();
+      await processFileInfoMetadata(db).onComplete();
+      expect((await db.files.getFileRecord("2024/clip.mp4"))?.sizeInBytes).toBe(23);
     });
   });
 });
