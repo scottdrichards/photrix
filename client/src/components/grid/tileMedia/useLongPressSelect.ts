@@ -5,22 +5,27 @@ const LONG_PRESS_MS = 500;
 const MOVE_TOLERANCE_PX = 10;
 
 /**
- * Drops the click that lifting the finger makes, since the press already acted.
- * It is caught at the window because selecting changes the page: by now the
- * selection bar, or another tile, may be what lies under the finger. Some
- * phones send no such click, so the next press or key stops the wait.
+ * Drops what the rest of an acted-on press still sends: the browser's menu, if
+ * it comes after the page's own timer, and the click that lifting the finger
+ * makes. They are caught at the window because selecting changes the page: by
+ * now the selection bar, or another tile, may be what lies under the finger.
+ * Some phones send no such click, so the next press or key ends the wait.
  */
-const ignoreLiftClick = () => {
+const ignoreRestOfPress = () => {
   const wait = new AbortController();
   const options = { capture: true, signal: wait.signal };
   const stop = () => wait.abort();
+  const drop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
   window.addEventListener("pointerdown", stop, options);
   window.addEventListener("keydown", stop, options);
+  window.addEventListener("contextmenu", drop, options);
   window.addEventListener(
     "click",
     (e) => {
-      e.stopPropagation();
-      e.preventDefault();
+      drop(e);
       stop();
     },
     options,
@@ -41,7 +46,6 @@ const ignoreLiftClick = () => {
  */
 export const useLongPressSelect = (onLongPress: () => void) => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const triggeredRef = useRef(false);
   const pressRef = useRef({ x: 0, y: 0, isTouch: false });
 
   const cancel = () => clearTimeout(timerRef.current);
@@ -50,15 +54,13 @@ export const useLongPressSelect = (onLongPress: () => void) => {
 
   const trigger = () => {
     cancel();
-    triggeredRef.current = true;
-    ignoreLiftClick();
+    ignoreRestOfPress();
     onLongPress();
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
     cancel();
     if (!e.isPrimary) return;
-    triggeredRef.current = false;
     pressRef.current = { x: e.clientX, y: e.clientY, isTouch: e.pointerType !== "mouse" };
     if (e.button === 0) timerRef.current = setTimeout(trigger, LONG_PRESS_MS);
   };
@@ -72,7 +74,7 @@ export const useLongPressSelect = (onLongPress: () => void) => {
     cancel();
     if (!pressRef.current.isTouch) return;
     e.preventDefault();
-    if (!triggeredRef.current) trigger();
+    trigger();
   };
 
   const onDragStart = (e: React.DragEvent) => {

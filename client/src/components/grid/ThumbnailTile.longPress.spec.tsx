@@ -134,6 +134,8 @@ describe("holding a thumbnail", () => {
     fireEvent.pointerDown(first, finger);
     wait(600);
     expect(contextMenuRefused(first)).toBe(true);
+    // Refused wherever it lands: the selection bar may now be under the finger.
+    expect(contextMenuRefused(state)).toBe(true);
     expect(state).toHaveTextContent("checked: a/1.jpg");
   });
 
