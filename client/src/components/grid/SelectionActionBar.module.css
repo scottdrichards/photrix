@@ -21,6 +21,10 @@
   font-size: 0.88rem;
   font-weight: 600;
   white-space: nowrap;
+  /* The bar can come up under the finger that is holding a photo, and a phone
+     would then select this text. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .divider {
@@ -69,9 +73,17 @@
 
 @media (max-width: 900px) {
   .bar {
+    /* left: 50% alone would cap the bar at half the screen: four rows on a
+       phone, over the photos still to be picked. */
+    width: max-content;
+    box-sizing: border-box;
     flex-wrap: wrap;
     justify-content: center;
     border-radius: var(--radius-md, 8px);
+  }
+
+  .divider {
+    display: none;
   }
 }
 

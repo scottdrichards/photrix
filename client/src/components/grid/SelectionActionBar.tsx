@@ -30,7 +30,7 @@ export function SelectionActionBar() {
     [items, checkedPaths],
   );
 
-  if (!selectionMode || checkedPaths.size === 0) return null;
+  if (!selectionMode) return null;
 
   const paths = [...checkedPaths];
   const byPath = new Map(items.map((item) => [item.path, item]));

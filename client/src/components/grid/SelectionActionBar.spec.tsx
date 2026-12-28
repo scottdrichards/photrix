@@ -21,36 +21,17 @@ const createPhoto = (overrides: Partial<PhotoItem> = {}): PhotoItem => ({
   ...overrides,
 });
 
-const SelectionModeActivator = () => {
-  const { enterSelectionMode } = useSelectionContext();
-
-  useEffect(() => {
-    enterSelectionMode();
-  }, [enterSelectionMode]);
-
-  return null;
-};
-
 const SelectionModeWithCheckedItem = () => {
-  const { enterSelectionMode, setItems, toggleChecked } = useSelectionContext();
+  const { setItems, toggleChecked } = useSelectionContext();
 
   useEffect(() => {
     const photo = createPhoto();
     setItems([photo]);
-    enterSelectionMode();
     toggleChecked(photo);
-  }, [enterSelectionMode, setItems, toggleChecked]);
+  }, [setItems, toggleChecked]);
 
   return null;
 };
-
-const renderSelectionMode = () =>
-  render(
-    <SelectionProvider>
-      <SelectionModeActivator />
-      <SelectionActionBar />
-    </SelectionProvider>,
-  );
 
 const renderSelectionModeWithCheckedItem = () =>
   render(
@@ -61,7 +42,7 @@ const renderSelectionModeWithCheckedItem = () =>
   );
 
 describe("SelectionActionBar", () => {
-  it("renders nothing outside selection mode, or with nothing checked", () => {
+  it("renders nothing while nothing is checked", () => {
     render(
       <SelectionProvider>
         <SelectionActionBar />
@@ -69,10 +50,6 @@ describe("SelectionActionBar", () => {
     );
 
     expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
-
-    const { container } = renderSelectionMode();
-    // Selection mode is on, but nothing is checked yet.
-    expect(container.querySelector('[role="toolbar"]')).not.toBeInTheDocument();
   });
 
   // Feedback #142: Share/Download used to live in a second, independent

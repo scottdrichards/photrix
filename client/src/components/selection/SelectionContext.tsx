@@ -29,9 +29,9 @@ type SelectionContextValue = {
   setItems: (items: PhotoItem[]) => void;
   selectNext: () => void;
   selectPrevious: () => void;
+  /** On while anything is checked: unchecking the last item leaves the mode. */
   selectionMode: boolean;
   checkedPaths: Set<string>;
-  enterSelectionMode: () => void;
   exitSelectionMode: () => void;
   toggleChecked: (photo: PhotoItem) => void;
   /**
@@ -57,7 +57,6 @@ export const SelectionProvider = ({ children }: { children: ReactNode }) => {
   const [overrides, setOverrides] = useState<Record<string, PhotoMetadataOverride>>({});
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [standalone, setStandalone] = useState<PhotoItem | null>(null);
-  const [selectionMode, setSelectionMode] = useState(false);
   const [checkedPaths, setCheckedPaths] = useState<Set<string>>(new Set());
 
   // Merge any optimistic tagging overrides onto the grid-provided items so the
@@ -136,12 +135,7 @@ export const SelectionProvider = ({ children }: { children: ReactNode }) => {
     setSelectedPath(items[index - 1].path);
   }, [items, selectedPath]);
 
-  const enterSelectionMode = useCallback(() => {
-    setSelectionMode(true);
-  }, []);
-
   const exitSelectionMode = useCallback(() => {
-    setSelectionMode(false);
     setCheckedPaths(new Set());
   }, []);
 
@@ -167,9 +161,8 @@ export const SelectionProvider = ({ children }: { children: ReactNode }) => {
       setItems,
       selectNext,
       selectPrevious,
-      selectionMode,
+      selectionMode: checkedPaths.size > 0,
       checkedPaths,
-      enterSelectionMode,
       exitSelectionMode,
       toggleChecked,
       applyMetadataOverride,
@@ -183,9 +176,7 @@ export const SelectionProvider = ({ children }: { children: ReactNode }) => {
       setItems,
       selectNext,
       selectPrevious,
-      selectionMode,
       checkedPaths,
-      enterSelectionMode,
       exitSelectionMode,
       toggleChecked,
       applyMetadataOverride,
