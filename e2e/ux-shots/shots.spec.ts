@@ -71,7 +71,7 @@ test("share a search", async ({ browser }) => {
     }),
   );
   await page.goto("/");
-  await page.getByLabel(/username/i).fill("admin").catch(() => {});
+  await page.getByPlaceholder("Username").fill("admin");
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(box(page)).toBeVisible({ timeout: 60_000 });
@@ -90,7 +90,7 @@ test("share a search", async ({ browser }) => {
   });
   let link = "";
   await step("owner-share-link", page, async () => {
-    await page.getByRole("button", { name: "Share", exact: true }).tap();
+    await page.getByTitle("Share current view").tap();
     const more = page.getByRole("button", { name: "Share anyway" });
     const field = page.locator('input[value*="/share?token="]');
     await expect(more.or(field)).toBeVisible({ timeout: 60_000 });
