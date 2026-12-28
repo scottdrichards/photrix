@@ -5,7 +5,7 @@ The React app (Vite, CSS modules). Which file owns which screen is the
 
 | Path | What lives there |
 | --- | --- |
-| `main.tsx`, `App.tsx` | entry point and app shell: auth gate, theme, layout. `AppHeader.tsx` and `ShareButton.tsx` are its pieces; `appNavigation.ts` (reducer) + `useAppNavigation.ts` hold which tab, which person and which photo is open, in step with the URL (`filterUrlState.ts`) |
+| `main.tsx`, `App.tsx` | entry point and app shell: auth gate, theme, layout. `AppHeader.tsx` and `ShareButton.tsx` are its pieces; `useViewShare.tsx` makes a link to the current view, for that button and for the photo and selection share sheets; `appNavigation.ts` (reducer) + `useAppNavigation.ts` hold which tab, which person and which photo is open, in step with the URL (`filterUrlState.ts`) |
 | `api/` | every server call. Import from `api/index.ts` (`../api`), the one barrel; requests go through `api/http.ts` `fetchWithDiagnostics` |
 | `components/<area>/` | one directory per area (grid, viewer, people, filter, search, map, share, status, account, feedback, selection); shared widgets sit loose in `components/` |
 | `hooks/` | hooks used by more than one area |

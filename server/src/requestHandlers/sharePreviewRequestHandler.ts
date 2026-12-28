@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { getShareLinkLabel, getShareScope } from "../auth/authService.ts";
 import { resolveShareFilter } from "../shareScope/shareScope.ts";
+import { sharedViewHref } from "../shareScope/shareView.ts";
 import { attempt } from "../common/result.ts";
 import { getLogger } from "../observability/logger.ts";
 import { config } from "../config/config.ts";
@@ -121,8 +122,10 @@ export const sharePreviewRequestHandler = async (
   const { previewPaths, totalCount } = preview.ok ? preview.value : { previewPaths: [], totalCount: 0 };
 
   const origin = config().server.publicUrl ?? getOrigin(req);
-  const appUrl = `${origin}/?token=${encodeURIComponent(token)}`;
-  const openSharedViewHref = `./?token=${encodeURIComponent(token)}`;
+  // This page, not the view it opens: a client that follows og:url instead of
+  // the link itself still lands on the view, and the tag repeats no search words.
+  const shareUrl = `${origin}/share?token=${encodeURIComponent(token)}`;
+  const openSharedViewHref = sharedViewHref(token, shareScope.view);
   const countLabel =
     totalCount > 0
       ? `${totalCount.toLocaleString("en-US")} ${totalCount === 1 ? "item" : "items"}`
@@ -165,7 +168,7 @@ export const sharePreviewRequestHandler = async (
   <title>${escapeHtml(description)} – Photrix</title>
 
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="${escapeHtml(appUrl)}" />
+  <meta property="og:url" content="${escapeHtml(shareUrl)}" />
   <meta property="og:title" content="${escapeHtml(description)}" />
   <meta property="og:description" content="${escapeHtml(ogDescription)}" />
   <meta property="og:site_name" content="Photrix" />

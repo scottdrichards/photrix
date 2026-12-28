@@ -341,14 +341,11 @@ const constraintToSQL = (
           params: pairs.flatMap(({ folder, fileName }) => [folder, fileName]),
         };
       }
-      // Multiple string constraints
-      const conditions = constraint.map(() => {
-        // For now, treat as exact matches. Could be enhanced for glob
-        return `${sqlField} = ?`;
-      });
+      // Exact matches. IN rather than an OR chain: a chain past ~1000 terms
+      // exceeds SQLite's expression-depth limit.
       return {
-        where: `(${conditions.join(" OR ")})`,
-        params: constraint, // NOTE: Should this be string[] if multiple conditions??
+        where: `${sqlField} IN (${constraint.map(() => "?").join(", ")})`,
+        params: constraint,
       };
     }
 

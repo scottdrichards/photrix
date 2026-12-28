@@ -10,17 +10,10 @@ import {
 } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { filterToSQL } from "../indexDatabase/filterToSQL.ts";
-import { embedText } from "../imageAnalysis/imageAnalysisWorker.ts";
-import { embedTextWithClap } from "../audioProcessing/clapWorker.ts";
 import { getLogger } from "../observability/logger.ts";
 import { writeJson } from "../common/writeJson.ts";
-import { config } from "../config/config.ts";
-import {
-  countFilesPerSource,
-  fuseRankings,
-  sortSearchResults,
-  type SearchResult,
-} from "./searchRanking.ts";
+import { countFilesPerSource, sortSearchResults } from "../librarySearch/searchRanking.ts";
+import { CLOSEST_RESULTS, searchLibrary } from "../librarySearch/searchLibrary.ts";
 import {
   getSubSourceStates,
   partOutcome,
@@ -28,42 +21,8 @@ import {
   type SearchPartOutcome,
   type SearchSourceOutcome,
 } from "./searchSourceStatus.ts";
-import { judgeMatchStrength } from "./searchMatchStrength.ts";
-import type { ScoredSearchHits } from "../indexDatabase/analysisSearch.ts";
 
 const log = getLogger("searchRequestHandler");
-
-const reasonText = (reason: unknown): string =>
-  reason instanceof Error ? reason.message : String(reason);
-
-/**
- * What a client may be told about a failed source: never the error text, which
- * can carry paths, addresses or SQL. The text goes to the log.
- */
-const coarseReason = (reason: unknown): "timeout" | "error" =>
-  reasonText(reason).includes("timed out") ? "timeout" : "error";
-
-/** How many results a search with no good match shows, unless asked for all. */
-const CLOSEST_RESULTS = 8;
-
-// Each embedding source ranks the *whole* library and returns its top-N, so a
-// source always contributes results even when nothing genuinely matches the
-// query — e.g. "sunset" has no characteristic sound, yet CLAP still hands back
-// its least-dissimilar videos as pure noise. Rank fusion then ranks that noise.
-// We drop hits below an absolute cosine floor so a modality only contributes
-// when it actually matched. Both floors are env-tunable; defaults come from
-// measuring real queries (see the `?debug=1` diagnostics on this endpoint).
-//
-// The floor is a precision/recall knob, not a clean separator: neither model's
-// cosine is relevance-calibrated *across* queries. CLIP image scores cluster
-// ~0.27-0.29 for essentially any text query, so its floor is kept low — it is
-// the primary text->image signal for a photo library and a higher floor would
-// discard genuine matches (real "sunset" images score ~0.28). CLAP is biased
-// toward precision: its noise can score ~0.40 (sunset) — higher than some real
-// matches (dog barking ~0.34) — so a high floor lets CLAP contribute only when
-// it is confident (music/waves/laughing ~0.50+) at the cost of weak audio
-// recall. Transcript search now requires whole-word matches (all query terms for
-// multi-word queries), so it stays precise enough without a separate floor.
 
 type Options = {
   database: IndexDatabase;
@@ -175,235 +134,33 @@ export const searchRequestHandler = async (
   const enabledSources = new Set(
     [...requestedSources].filter((source) => shareSources.has(source)),
   );
-  const useSemantic = enabledSources.has("semantic");
-  const useText = enabledSources.has("text");
-  const useImage = useSemantic;
-  const useAudio = useSemantic;
-  const useTranscript = useText;
-  const useCaption = useText;
-  const useMetadata = useText;
-  const usePath = useText;
 
-  // Cap how long the whole search waits on any one source. The embedding-based
-  // searches depend on Python ML workers that can be slow or wedged (a stuck
-  // forward pass, a model still loading, CPU starvation from background work).
-  // Without a bound the handler would block on the slowest worker's internal
-  // timeout (CLIP 120s, CLAP 10min), so a single slow worker makes the whole
-  // request appear to hang. Time the laggards out and return whatever resolved.
-  const SEARCH_TIMEOUT_MS = config().search.timeoutMs;
-  const withTimeout = <T>(p: Promise<T>, label: string): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`${label} search timed out after ${SEARCH_TIMEOUT_MS}ms`)),
-        SEARCH_TIMEOUT_MS,
-      );
-      p.then(
-        (v) => {
-          clearTimeout(timer);
-          resolve(v);
-        },
-        (e: unknown) => {
-          clearTimeout(timer);
-          reject(e instanceof Error ? e : new Error(String(e)));
-        },
-      );
+  const { ranked, fused, strength, parts, truncated, timings, stageTimings, diagnostics } =
+    await searchLibrary(database, {
+      query: q,
+      filter: dbFilter,
+      sources: enabledSources,
+      candidateLimit: CANDIDATE_LIMIT,
     });
 
-  // Time each source independently so the latency budget is attributable: which
-  // source is the laggard that pushes the request to the timeout ceiling.
-  const timings: Record<string, number> = {};
-  // Sub-stage timings within a source (e.g. the ML text-embed vs the SQL vector
-  // scan) so a slow source can be attributed to the worker or the database. The
-  // embed depends on a CPU-contended Python worker; the scan is a brute-force
-  // cosine over every image vector — they fail for different reasons and need
-  // different fixes, so keep them separately attributable.
-  const stageTimings: Record<string, number> = {};
-  const timeStage = async <T>(label: string, p: Promise<T>): Promise<T> => {
-    const start = Date.now();
-    try {
-      return await p;
-    } finally {
-      stageTimings[label] = Date.now() - start;
-    }
+  const outcomeFor = (part: SearchSubSource): SearchPartOutcome => {
+    const { enabled, result, hits, ms } = parts[part];
+    return partOutcome({
+      enabled,
+      result,
+      count: hits.length,
+      ms,
+      stateAtStart: statesAtStart[part],
+    });
   };
-  const timed = <T>(label: string, p: Promise<T>): Promise<T> => {
-    const start = Date.now();
-    const record = () => {
-      timings[label] = Date.now() - start;
-    };
-    return withTimeout(p, label).then(
-      (v) => {
-        record();
-        return v;
-      },
-      (e: unknown) => {
-        record();
-        throw e;
-      },
-    );
-  };
-
-  // Run the enabled searches in parallel; failures in audio workers are
-  // non-fatal. A disabled source resolves to `[]` without touching its worker,
-  // so the slow embedding models are never invoked when their source is off.
-  const noResults = Promise.resolve<Array<SearchResult>>([]);
-  const [clipResult, clapResult, transcriptResult, metadataResult, captionResult, pathResult] =
-    await Promise.allSettled([
-    useImage
-      ? timed(
-          "clip",
-          (async () => {
-            const queryVector = await timeStage("clipEmbed", embedText(q));
-            return timeStage(
-              "clipScan",
-              database.analysis.semanticSearch(queryVector, dbFilter, CANDIDATE_LIMIT),
-            );
-          })(),
-        )
-      : noResults,
-    useAudio
-      ? timed(
-          "clap",
-          (async () => {
-            const queryVector = await timeStage("clapEmbed", embedTextWithClap(q));
-            return timeStage(
-              "clapScan",
-              database.analysis.audioSemanticSearch(queryVector, dbFilter, CANDIDATE_LIMIT),
-            );
-          })(),
-        )
-      : noResults,
-    useTranscript
-      ? timed("transcript", database.analysis.audioTranscriptSearch(q, dbFilter, CANDIDATE_LIMIT))
-      : noResults,
-    useMetadata
-      ? timed("metadata", database.analysis.metadataSearch(q, dbFilter, CANDIDATE_LIMIT))
-      : noResults,
-    useCaption
-      ? timed("caption", database.analysis.captionSearch(q, dbFilter, CANDIDATE_LIMIT))
-      : noResults,
-    usePath
-      ? timed("path", database.analysis.pathSearch(q, dbFilter, CANDIDATE_LIMIT))
-      : noResults,
-  ]);
-
-  // Apply the per-source relevance floor and record the raw cosine distribution
-  // so the floors can be calibrated against real queries. `applyFloor` runs
-  // before fusion: results dropped here never enter the ranking at all.
-  const diagnostics: Record<string, unknown> = {};
-  const applyFloor = (
-    label: string,
-    enabled: boolean,
-    result: PromiseSettledResult<Array<SearchResult>>,
-    floor: number,
-  ): Array<SearchResult> => {
-    if (!enabled) {
-      diagnostics[label] = { status: "skipped" };
-      return [];
-    }
-    if (result.status !== "fulfilled") {
-      diagnostics[label] = {
-        status: "rejected",
-        ms: timings[label],
-        reason: coarseReason(result.reason),
-      };
-      log.warn(
-        {
-          source: label,
-          reason: reasonText(result.reason),
-          embedMs: stageTimings[`${label}Embed`],
-          scanMs: stageTimings[`${label}Scan`],
-        },
-        "search source failed",
-      );
-      return [];
-    }
-    const all = result.value;
-    const kept = all.filter((r) => r.similarity >= floor);
-    const info = {
-      status: "fulfilled",
-      ms: timings[label],
-      embedMs: stageTimings[`${label}Embed`],
-      scanMs: stageTimings[`${label}Scan`],
-      floor,
-      returned: all.length,
-      kept: kept.length,
-      topSimilarity: all[0]?.similarity,
-      keptFloorSimilarity: kept[kept.length - 1]?.similarity,
-      droppedTopSimilarity: all[kept.length]?.similarity,
-    };
-    diagnostics[label] = info;
-    log.debug({ source: label, ...info }, "search source scores");
-    return kept;
-  };
-
-  const outcomeFor = (
-    part: SearchSubSource,
-    label: string,
-    enabled: boolean,
-    result: PromiseSettledResult<unknown>,
-    count: number,
-  ): SearchPartOutcome =>
-    partOutcome({ enabled, result, count, ms: timings[label], stateAtStart: statesAtStart[part] });
-
-  const clipHits = applyFloor("clip", useImage, clipResult, config().search.clipMinSimilarity);
-  const clapHits = applyFloor("clap", useAudio, clapResult, config().search.clapMinSimilarity);
-  const fulfilledOrEmpty = (enabled: boolean, result: PromiseSettledResult<Array<SearchResult>>) =>
-    enabled && result.status === "fulfilled" ? result.value : [];
-  const transcriptHits = fulfilledOrEmpty(useTranscript, transcriptResult);
-  const metadataHits = fulfilledOrEmpty(useMetadata, metadataResult);
-  const captionHits = fulfilledOrEmpty(useCaption, captionResult);
-  const pathHits = fulfilledOrEmpty(usePath, pathResult);
-
   const partStatus: Record<SearchSubSource, SearchPartOutcome> = {
-    image: outcomeFor("image", "clip", useImage, clipResult, clipHits.length),
-    audio: outcomeFor("audio", "clap", useAudio, clapResult, clapHits.length),
-    metadata: outcomeFor("metadata", "metadata", useMetadata, metadataResult, metadataHits.length),
-    caption: outcomeFor("caption", "caption", useCaption, captionResult, captionHits.length),
-    transcript: outcomeFor(
-      "transcript",
-      "transcript",
-      useTranscript,
-      transcriptResult,
-      transcriptHits.length,
-    ),
-    path: outcomeFor("path", "path", usePath, pathResult, pathHits.length),
+    image: outcomeFor("image"),
+    audio: outcomeFor("audio"),
+    metadata: outcomeFor("metadata"),
+    caption: outcomeFor("caption"),
+    transcript: outcomeFor("transcript"),
+    path: outcomeFor("path"),
   };
-
-  // The SQL text searches report a plain count; the embedding ones were
-  // already recorded by applyFloor with their score distribution.
-  const recordTextDiagnostics = (
-    label: SearchSubSource,
-    enabled: boolean,
-    result: PromiseSettledResult<Array<SearchResult>>,
-    hits: Array<SearchResult>,
-  ) => {
-    if (enabled && result.status === "rejected") {
-      log.warn({ source: label, reason: reasonText(result.reason) }, "search source failed");
-    }
-    diagnostics[label] = !enabled
-      ? { status: "skipped" }
-      : result.status === "fulfilled"
-        ? { status: "fulfilled", ms: timings[label], returned: hits.length }
-        : {
-            status: "rejected",
-            ms: timings[label],
-            reason: coarseReason(result.reason),
-          };
-  };
-  recordTextDiagnostics("metadata", useMetadata, metadataResult, metadataHits);
-  recordTextDiagnostics("caption", useCaption, captionResult, captionHits);
-  recordTextDiagnostics("transcript", useTranscript, transcriptResult, transcriptHits);
-  recordTextDiagnostics("path", usePath, pathResult, pathHits);
-
-  const fused = fuseRankings([
-    [clipHits, "image"],
-    [clapHits, "audio"],
-    [metadataHits, "metadata"],
-    [captionHits, "caption"],
-    [transcriptHits, "transcript"],
-    [pathHits, "path"],
-  ]);
 
   const filesPerSource = countFilesPerSource(fused);
   const groupOutcome = (source: SearchSource): SearchSourceOutcome =>
@@ -418,21 +175,8 @@ export const searchRequestHandler = async (
     text: groupOutcome("text"),
   };
 
-  // Nothing but CLIP's least-unlike photos? Then say so and show only the
-  // closest few, rather than the whole library ranked as if it matched. The
-  // client can ask for everything anyway with `all=1`.
-  const clipValue =
-    useImage && clipResult.status === "fulfilled"
-      ? (clipResult.value as ScoredSearchHits<SearchResult>)
-      : undefined;
-  const strength = judgeMatchStrength({
-    otherHits:
-      clapHits.length + metadataHits.length + captionHits.length + transcriptHits.length + pathHits.length,
-    clipBest: clipHits[0]?.similarity,
-    clipStats: clipValue?.scoreStats,
-    margin: config().search.weakMatchMargin,
-  });
-  diagnostics.matchStrength = strength;
+  // Nothing matched well? Then show only the closest few. The client can ask
+  // for everything anyway with `all=1`.
   const closestOnly = strength.weak && url.searchParams.get("all") !== "1";
 
   // Feedback #113: the count of every floor-passing candidate before the
@@ -445,20 +189,9 @@ export const searchRequestHandler = async (
   // count. Say so, so the UI can show "500+" instead of a number that looks
   // exact. Counting the rest would mean a full scan per source, which this
   // search deliberately avoids.
-  const rawCounts = [
-    clipResult,
-    clapResult,
-    transcriptResult,
-    metadataResult,
-    captionResult,
-    pathResult,
-  ].map((r) =>
-    r.status === "fulfilled" && Array.isArray(r.value) ? r.value.length : 0,
-  );
-  const totalIsLowerBound = !closestOnly && rawCounts.some((n) => n >= CANDIDATE_LIMIT);
+  const totalIsLowerBound = !closestOnly && truncated;
   // Sort the full set, then page it. Slicing first would only order each page
   // within itself, so infinite scroll restarted the date order every page.
-  const ranked = [...fused.values()].sort((a, b) => b.similarity - a.similarity);
   const shown = closestOnly ? ranked.slice(0, CLOSEST_RESULTS) : ranked;
   const page = sortSearchResults(shown, sort).slice(offset, offset + limit);
   const items = page.map(({ sources, matchedBy, ...rest }) => ({
@@ -472,10 +205,10 @@ export const searchRequestHandler = async (
   // are still useful and should be returned rather than masked by a 503.
   if (
     items.length === 0 &&
-    useImage &&
-    clipResult.status === "rejected" &&
-    useAudio &&
-    clapResult.status === "rejected"
+    parts.image.enabled &&
+    parts.image.result.status === "rejected" &&
+    parts.audio.enabled &&
+    parts.audio.result.status === "rejected"
   ) {
     return writeJson(res, 503, {
       error: "Search workers unavailable",

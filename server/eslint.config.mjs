@@ -45,8 +45,10 @@ const modules = withConfig({
   pipeline: ["common", "observability", "taskOrchestrator", "fileHandling", "places", "imageProcessing", "indexDatabase"],
   // What the machine and the task queue are doing right now, for the status page and reports.
   systemStatus: ["common", "observability", "taskOrchestrator", "audioProcessing"],
+  // One search over the library, for the search endpoint and for shared searches.
+  librarySearch: ["observability", "indexDatabase", "imageAnalysis", "audioProcessing"],
   // Turns a share link's scope into the filter its requests are confined to.
-  shareScope: ["indexDatabase", "imageAnalysis", "audioProcessing"],
+  shareScope: ["indexDatabase", "imageAnalysis", "audioProcessing", "librarySearch"],
   shareDescription: ["common", "observability", "indexDatabase"],
   naturalLanguageSearch: ["observability", "indexDatabase", "shareDescription"],
   photoCaption: ["common", "observability", "shareDescription"],
@@ -55,7 +57,7 @@ const modules = withConfig({
   requestHandlers: [
     "common", "observability", "featureFlags", "taskOrchestrator", "auth", "videoProcessing", "fileHandling",
     "faceDetection", "people", "indexDatabase", "imageProcessing", "imageAnalysis", "audioProcessing", "shareDescription",
-    "naturalLanguageSearch", "photoCaption", "systemStatus", "shareScope", "feedback", "onThisDay",
+    "naturalLanguageSearch", "librarySearch", "photoCaption", "systemStatus", "shareScope", "feedback", "onThisDay",
   ],
   // main.ts, createServer.ts, createRoutes.ts: the composition root.
   "(root)": ["*"],

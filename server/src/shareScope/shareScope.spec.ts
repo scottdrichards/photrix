@@ -12,7 +12,34 @@ jest.unstable_mockModule("../audioProcessing/clapWorker.ts", () => ({
 
 const { resolveShareFilter, ShareScopeError } = await import("./shareScope.ts");
 
-const noExclusions = { maintenance: { getDefaultExclusionFilter: async () => null } };
+type Hit = { folder: string; fileName: string; mimeType: string; similarity: number };
+const hit = (fileName: string, similarity = 1): Hit => ({
+  folder: "/trip/",
+  fileName,
+  mimeType: "image/jpeg",
+  similarity,
+});
+
+/** A library whose searches find nothing unless told otherwise. */
+const fakeDatabase = (searches: Record<string, unknown> = {}) => {
+  const none = jest.fn(async () => [] as Hit[]);
+  return {
+    maintenance: { getDefaultExclusionFilter: async () => null as null | { tags: string[] } },
+    fileQueries: { matchingFolders: jest.fn(async (_filter: unknown) => ["/trip/", "/home/"]) },
+    analysis: {
+      semanticSearch: none,
+      audioSemanticSearch: none,
+      audioTranscriptSearch: none,
+      metadataSearch: none,
+      captionSearch: none,
+      pathSearch: none,
+      ...searches,
+    },
+  } as unknown as Parameters<typeof resolveShareFilter>[1] & {
+    fileQueries: { matchingFolders: jest.Mock };
+  };
+};
+const noExclusions = fakeDatabase();
 
 /**
  * Tokens minted before the search kinds merged name the old sources; these
@@ -102,6 +129,7 @@ describe("resolveShareFilter", () => {
   // (feedback #95) applies to every request a share link makes.
   it("excludes what the owner hides by default", async () => {
     const database = {
+      ...fakeDatabase(),
       maintenance: { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) },
     };
     await expect(
@@ -156,5 +184,129 @@ describe("resolveShareFilter", () => {
     );
     expect(JSON.stringify(filter)).toContain('"transcriptSearch":{"includes":"waves"}');
     expect(embedText).not.toHaveBeenCalled();
+  });
+
+  describe("a shared search", () => {
+    const beach = { filter: {}, semanticQuery: "beach", searchResults: true };
+
+    beforeEach(() => {
+      embedText.mockResolvedValue(new Float32Array([1]));
+      embedTextWithClap.mockResolvedValue(new Float32Array([1]));
+    });
+
+    it("holds the files the search finds, by picture, caption, tag or folder", async () => {
+      const database = fakeDatabase({
+        semanticSearch: async () => [hit("looks-like-it.jpg", 0.3)],
+        captionSearch: async () => [hit("captioned.jpg")],
+        metadataSearch: async () => [hit("tagged.jpg")],
+        pathSearch: async () => [hit("in-the-folder.jpg")],
+      });
+      const filter = (await resolveShareFilter(beach, database, "s1")) as {
+        relativePath: string[];
+      };
+      expect([...filter.relativePath].sort()).toEqual([
+        "/trip/captioned.jpg",
+        "/trip/in-the-folder.jpg",
+        "/trip/looks-like-it.jpg",
+        "/trip/tagged.jpg",
+      ]);
+    });
+
+    it("keeps the owner's other filters around the files", async () => {
+      const captionSearch = jest.fn(async () => [hit("a.jpg")]);
+      const base = { rating: { min: 4 } };
+      await expect(
+        resolveShareFilter({ ...beach, filter: base }, fakeDatabase({ captionSearch }), "s2"),
+      ).resolves.toEqual({
+        operation: "and",
+        conditions: [base, { relativePath: ["/trip/a.jpg"] }],
+      });
+      expect(captionSearch).toHaveBeenCalledWith("beach", base, 1_000);
+    });
+
+    // Picture search ranks everything for any words, so without the cap a
+    // shared search would open nearly the whole library.
+    it("holds only the best 1,000 matches", async () => {
+      const many = Array.from({ length: 1_200 }, (_, n) => hit(`${n}.jpg`, 0.9 - n / 10_000));
+      const filter = (await resolveShareFilter(
+        beach,
+        fakeDatabase({ semanticSearch: async () => many }),
+        "s3",
+      )) as { relativePath: string[] };
+      expect(filter.relativePath).toHaveLength(1_000);
+      expect(filter.relativePath[0]).toBe("/trip/0.jpg");
+      expect(filter.relativePath).not.toContain("/trip/1100.jpg");
+    });
+
+    it("holds only the closest few when nothing matched well", async () => {
+      const unlike = Object.defineProperty(
+        Array.from({ length: 200 }, (_, n) => hit(`${n}.jpg`, 0.2)),
+        "scoreStats",
+        { value: { count: 1_000, mean: 0.2, std: 0.02 } },
+      );
+      const filter = (await resolveShareFilter(
+        beach,
+        fakeDatabase({ semanticSearch: async () => unlike }),
+        "s4",
+      )) as { relativePath: string[] };
+      expect(filter.relativePath).toHaveLength(8);
+    });
+
+    it("opens nothing, not everything, when the search finds nothing", async () => {
+      await expect(resolveShareFilter(beach, fakeDatabase(), "s5")).resolves.toEqual({
+        relativePath: [],
+      });
+    });
+
+    it("answers 503 without the reason while a model fails, then recovers", async () => {
+      embedText.mockRejectedValueOnce(new Error("no such table /secret/path"));
+      const database = fakeDatabase({ captionSearch: async () => [hit("a.jpg")] });
+      await expect(resolveShareFilter(beach, database, "s6")).rejects.toMatchObject({
+        statusCode: 503,
+        message: "The shared search isn't ready yet",
+      });
+      await expect(resolveShareFilter(beach, database, "s6")).resolves.toEqual({
+        relativePath: ["/trip/a.jpg"],
+      });
+    });
+
+    it("leaves links from before this as they were", async () => {
+      const captionSearch = jest.fn(async () => [hit("a.jpg")]);
+      const filter = await resolveShareFilter(
+        { filter: {}, semanticQuery: "beach" },
+        fakeDatabase({ captionSearch }),
+        "s7",
+      );
+      expect(JSON.stringify(filter)).toContain("semanticImage");
+      expect(captionSearch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a view of whole folders", () => {
+    it("opens every folder that holds a match", async () => {
+      const database = fakeDatabase();
+      await expect(
+        resolveShareFilter({ filter: { rating: 5 }, expandToFolder: true }, database, "e1"),
+      ).resolves.toEqual({ folder: ["/trip/", "/home/"] });
+      expect(database.fileQueries.matchingFolders).toHaveBeenCalledWith({ rating: 5 });
+    });
+
+    it("does not count a match the owner hides", async () => {
+      const database = {
+        ...fakeDatabase(),
+        maintenance: { getDefaultExclusionFilter: async () => ({ tags: ["private"] }) },
+      };
+      await resolveShareFilter({ filter: { rating: 5 }, expandToFolder: true }, database, "e2");
+      expect(database.fileQueries.matchingFolders).toHaveBeenCalledWith({
+        operation: "and",
+        conditions: [{ rating: 5 }, { operation: "not", conditions: [{ tags: ["private"] }] }],
+      });
+    });
+
+    it("refuses to expand a filter that scopes nothing", async () => {
+      await expect(
+        resolveShareFilter({ filter: {}, expandToFolder: true }, fakeDatabase(), "e3"),
+      ).rejects.toMatchObject({ statusCode: 403 });
+    });
   });
 });

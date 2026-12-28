@@ -1,6 +1,7 @@
 import {
   normalizeSearchSources,
   SEARCH_SOURCES,
+  SHARED_SEARCH_MAX_FILES,
   toSearchSource,
   type SearchSource,
   type ShareScope,
@@ -11,9 +12,16 @@ import { FilterCompileError, filterToSQL } from "../indexDatabase/filterToSQL.ts
 import { embedText } from "../imageAnalysis/imageAnalysisWorker.ts";
 import { embedTextWithClap } from "../audioProcessing/clapWorker.ts";
 import { config } from "../config/config.ts";
+import {
+  CLOSEST_RESULTS,
+  searchLibrary,
+  type LibrarySearchDatabase,
+} from "../librarySearch/searchLibrary.ts";
+import { joinPath } from "../indexDatabase/utils/pathUtils.ts";
 
-// Resolving a semantic share embeds its query text, which gives the same
-// vector every time, so the result can live a while. It used to expire after
+// Resolving a semantic share runs its search (or, for an older link, embeds its
+// query text), and an expanded one lists its folders. New photos reach the link
+// when the entry expires, so the result can live a while. It used to expire after
 // 5 s, and every request in a cold window ran its own embed: a grid's ~100
 // concurrent tile requests each queued an ML-worker job behind background work
 // and 503'd on PHOTRIX_SEARCH_TIMEOUT_MS. Concurrent callers now share one in-flight
@@ -122,6 +130,11 @@ export const assertShareFilterIsScoped = (
   }
 };
 
+type ShareScopeDatabase = LibrarySearchDatabase & {
+  maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
+  fileQueries: Pick<IndexDatabase["fileQueries"], "matchingFolders">;
+};
+
 /**
  * The filter every request a share link makes is bounded by: the share's own
  * scope, minus whatever the owner hides by default (feedback #95). The
@@ -129,22 +142,27 @@ export const assertShareFilterIsScoped = (
  */
 export const resolveShareFilter = async (
   shareScope: ShareScope<unknown>,
-  database: {
-    maintenance: Pick<IndexDatabase["maintenance"], "getDefaultExclusionFilter">;
-  },
+  database: ShareScopeDatabase,
   cacheKey?: string,
 ): Promise<FilterElement> => {
-  const filter = await resolveUncheckedShareFilter(shareScope, cacheKey);
+  const excluded = await database.maintenance.getDefaultExclusionFilter();
+  const withoutExcluded = (filter: FilterElement): FilterElement =>
+    excluded
+      ? {
+          operation: "and",
+          conditions: [filter, { operation: "not", conditions: [excluded] }],
+        }
+      : filter;
+  const filter = await resolveUncheckedShareFilter(
+    shareScope,
+    database,
+    withoutExcluded,
+    cacheKey,
+  );
   assertShareFilterIsScoped(filter, {
     allowWholeLibrary: isWholeLibraryShare(shareScope),
   });
-  const exclusion = await database.maintenance.getDefaultExclusionFilter();
-  return exclusion
-    ? {
-        operation: "and",
-        conditions: [filter, { operation: "not", conditions: [exclusion] }],
-      }
-    : filter;
+  return withoutExcluded(filter);
 };
 
 /** Only a plain share can be whole-library; a semantic share is scoped by its query. */
@@ -153,14 +171,20 @@ const isWholeLibraryShare = (shareScope: ShareScope<unknown>): boolean =>
 
 const resolveUncheckedShareFilter = async (
   shareScope: ShareScope<unknown>,
+  database: ShareScopeDatabase,
+  withoutExcluded: (filter: FilterElement) => FilterElement,
   cacheKey?: string,
 ): Promise<FilterElement> => {
-  if (!shareScope.semanticQuery?.trim()) {
-    return shareScope.filter ?? {};
-  }
-  if (!cacheKey) {
-    return resolveSemanticShareFilter(shareScope);
-  }
+  const semantic = Boolean(shareScope.semanticQuery?.trim());
+  if (!semantic && !shareScope.expandToFolder) return shareScope.filter ?? {};
+
+  const resolve = () =>
+    !semantic
+      ? resolveExpandedShareFilter(shareScope, database, withoutExcluded)
+      : shareScope.searchResults
+        ? resolveSearchResultsShareFilter(shareScope, database, withoutExcluded)
+        : resolveSemanticShareFilter(shareScope);
+  if (!cacheKey) return resolve();
 
   const now = Date.now();
   const cached = resolvedShareFilters.get(cacheKey);
@@ -168,7 +192,7 @@ const resolveUncheckedShareFilter = async (
     return cached.filter;
   }
   evictExpiredShareFilters(now);
-  const filter = resolveSemanticShareFilter(shareScope);
+  const filter = resolve();
   const entry = { expiresAt: now + SHARE_FILTER_CACHE_TTL_MS, filter };
   resolvedShareFilters.set(cacheKey, entry);
   // A failure isn't cached: the next request retries.
@@ -179,6 +203,53 @@ const resolveUncheckedShareFilter = async (
   return filter;
 };
 
+/**
+ * Every file in each folder that holds a match, as the grid shows them with
+ * "whole folders" on. The folders are listed here, not left to the query, so
+ * the filter names exactly what the link opens.
+ */
+const resolveExpandedShareFilter = async (
+  shareScope: ShareScope<unknown>,
+  database: ShareScopeDatabase,
+  withoutExcluded: (filter: FilterElement) => FilterElement,
+): Promise<FilterElement> => {
+  const base = shareScope.filter ?? {};
+  // Expanding a filter that restricts nothing would list every folder.
+  assertShareFilterIsScoped(base);
+  return { folder: await database.fileQueries.matchingFolders(withoutExcluded(base)) };
+};
+
+/**
+ * A shared search opens the files the search itself finds: run again for the
+ * link, so photos added later join when they rank, and nothing past the best
+ * matches is reachable whatever the visitor searches for.
+ */
+const resolveSearchResultsShareFilter = async (
+  shareScope: ShareScope<unknown>,
+  database: ShareScopeDatabase,
+  withoutExcluded: (filter: FilterElement) => FilterElement,
+): Promise<FilterElement> => {
+  const base = shareScope.filter ?? {};
+  const { ranked, strength, parts } = await searchLibrary(database, {
+    query: shareScope.semanticQuery?.trim() ?? "",
+    filter: withoutExcluded(base),
+    ...(shareScope.searchSources ? { sources: shareScope.searchSources } : {}),
+    candidateLimit: SHARED_SEARCH_MAX_FILES,
+  });
+  // A link must not hold fewer photos for ten minutes because a model was
+  // still loading: fail this request and let the next one try again. What went
+  // wrong is in the log, not in the answer to a visitor.
+  if (Object.values(parts).some(({ result }) => result.status === "rejected")) {
+    throw new ShareScopeError("The shared search isn't ready yet", 503);
+  }
+  const shown = ranked.slice(0, strength.weak ? CLOSEST_RESULTS : SHARED_SEARCH_MAX_FILES);
+  return combineFilters([
+    base,
+    { relativePath: shown.map(({ folder, fileName }) => joinPath(folder, fileName)) },
+  ]);
+};
+
+/** Links minted before searches were shared by their results; see `searchResults`. */
 const resolveSemanticShareFilter = async (
   shareScope: ShareScope<unknown>,
 ): Promise<FilterElement> => {

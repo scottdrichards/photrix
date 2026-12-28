@@ -3,7 +3,6 @@ import { Dismiss12Regular, Dismiss16Regular, Warning16Filled } from "@fluentui/r
 import {
   type InterpretedFilterChip,
   type InterpretedPersonAlternative,
-  type InterpretedSearchFilter,
 } from "@photrix/filter-contract";
 import { interpretSearchQuery, warmSearchModel } from "../../api/naturalLanguageSearch";
 import { useFilter, type FilterState } from "../filter/FilterContext";
@@ -13,6 +12,7 @@ import { SearchStatusIcon } from "./SearchStatus";
 import { isParseTrouble, parseFallbackText, type QueryParseStatus } from "./searchStatusRows";
 import { readDefaultSearchSources, toFilterSources } from "./searchSourcePreferences";
 import { readStorage, writeStorage } from "../../storage";
+import type { ActiveInterpretation } from "../../searchInterpretation";
 import {
   snapshotInterpretedFields,
   isPersonChip,
@@ -44,15 +44,6 @@ const readAiSearchPreference = (): boolean => readStorage(AI_SEARCH_STORAGE_KEY)
 const writeAiSearchPreference = (enabled: boolean): void =>
   writeStorage(AI_SEARCH_STORAGE_KEY, String(enabled));
 
-type ActiveInterpretation = {
-  /** The query the user typed, kept so "Undo" can restore it verbatim. */
-  query: string;
-  chips: InterpretedFilterChip[];
-  ignored: string[];
-  /** Filter values from before the interpretation was applied. */
-  previous: InterpretedSearchFilter;
-};
-
 /**
  * A new search starts from the user's default kinds of matching. Switching one
  * off in the status control during a search changes only that search, so the
@@ -76,15 +67,16 @@ const SLOW_PARSE_MS = 1_500;
 const WARM_DEBOUNCE_MS = 300;
 
 export const SearchBar = () => {
-  const { filter, setFilter } = useFilter();
+  const { filter, setFilter, interpretation, setInterpretation } = useFilter();
   const query = filter.semanticQuery ?? "";
+  // The search as typed, on a page opened from a refresh or a share link.
+  const [initialText] = useState(interpretation?.query ?? query);
   const inputRef = useRef<HTMLInputElement>(null);
   const [exampleIdx, setExampleIdx] = useState(0);
   const [exampleVisible, setExampleVisible] = useState(true);
   const [isFocused, setIsFocused] = useState(false);
   // The input is uncontrolled; this mirrors whether it has text, for the X.
-  const [hasText, setHasText] = useState(query !== "");
-  const [interpretation, setInterpretation] = useState<ActiveInterpretation | null>(null);
+  const [hasText, setHasText] = useState(initialText !== "");
   const [aiSearchEnabled, setAiSearchEnabled] = useState(readAiSearchPreference);
   // Where the model step of the latest submit is, for the status control.
   // isInterpreting is true from submit until the model answers (feedback #196).
@@ -158,7 +150,7 @@ export const SearchBar = () => {
     // Inline rather than showLeftoverQuery: only refs and state setters here.
     if (inputRef.current) inputRef.current.value = filter.semanticQuery ?? "";
     setHasText(!!filter.semanticQuery);
-  }, [filter, interpretation]);
+  }, [filter, interpretation, setInterpretation]);
 
   /** Put every field an interpretation changed back the way it was. */
   const revertInterpretation = (
@@ -438,7 +430,7 @@ export const SearchBar = () => {
             className={css.input}
             type="search"
             placeholder=""
-            defaultValue={query}
+            defaultValue={initialText}
             aria-label="Search your photos"
             enterKeyHint="search"
             onKeyDown={handleKeyDown}

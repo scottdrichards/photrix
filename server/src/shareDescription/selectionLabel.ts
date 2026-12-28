@@ -69,13 +69,26 @@ export const selectionPlace = (files: SelectionLabelFile[]): string | null => {
   return best && best[1] * 2 >= geotagged ? best[0] : null;
 };
 
+/** Long searches are cut: the title is a headline in link previews. */
+const MAX_SEARCH_IN_LABEL = 60;
+
+const quotedSearch = (search: string | undefined): string | null => {
+  const text = search?.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > MAX_SEARCH_IN_LABEL
+    ? `“${text.slice(0, MAX_SEARCH_IN_LABEL - 1).trimEnd()}…”`
+    : `“${text}”`;
+};
+
 /**
- * A selection link's title, from what is known about its files rather than a
- * model call: "12 photos · Jun 12 – 14, 2024 · Los Angeles".
+ * A selection link's title, from what is known about its files and the search
+ * they were picked from rather than a model call:
+ * "12 photos · “beach day” · Jun 12 – 14, 2024 · Los Angeles".
  */
-export const selectionLabel = (files: SelectionLabelFile[]): string =>
+export const selectionLabel = (files: SelectionLabelFile[], search?: string): string =>
   [
     `${files.length.toLocaleString("en-US")} ${nounFor(files)}`,
+    quotedSearch(search),
     selectionDateRange(files),
     selectionPlace(files),
   ]

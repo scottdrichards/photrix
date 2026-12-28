@@ -146,6 +146,8 @@ export const summarizeShareFilter = async (
 
       switch (field) {
         case "folder": {
+          // A share of whole folders lists each one; a title can't.
+          if (Array.isArray(value)) break;
           const folder =
             typeof value === "object" && value !== null && "folder" in value
               ? String((value as { folder: unknown }).folder)
@@ -272,5 +274,9 @@ export const summarizeShareFilter = async (
     );
   }
 
-  return facts;
+  // A visitor's page asks about the view inside the share, so a filter both
+  // of them carry comes up twice.
+  return facts.filter(
+    (fact, index) => facts.findIndex(({ text }) => text === fact.text) === index,
+  );
 };

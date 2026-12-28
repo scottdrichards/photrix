@@ -64,6 +64,29 @@ const interpretation: SearchInterpretation = {
   ignored: [],
 };
 
+describe("SearchBar on a page opened from a URL", () => {
+  const chips = [{ field: "faceClusterFilter", label: "Sarah", value: "person-12", sourceText: "sarah" }];
+
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("shows the search as it was typed, and undoes only what it set", () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?q=beach&rating=min4&faces=person-12&asked=sarah+beach&chips=${encodeURIComponent(JSON.stringify(chips))}`,
+    );
+    renderSearchBar();
+
+    expect(screen.getByLabelText("Search your photos", { selector: "input" })).toHaveValue("sarah beach");
+    expect(screen.getByRole("group", { name: "AI-interpreted search filters" })).toHaveTextContent("Sarah");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(currentFilter().semanticQuery).toBeUndefined();
+    expect(currentFilter().faceClusterFilter).toBeUndefined();
+    expect(currentFilter().ratingFilter).toEqual({ rating: 4, atLeast: true });
+  });
+});
+
 describe("SearchBar natural-language interpretation", () => {
   beforeEach(() => {
     interpretSearchQuery.mockReset();

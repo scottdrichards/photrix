@@ -26,6 +26,7 @@ import {
   resolveShareFilter,
   ShareScopeError,
 } from "../shareScope/shareScope.ts";
+import { MAX_SHARE_VIEW_LENGTH, normalizeShareView } from "../shareScope/shareView.ts";
 import { clientIpFromRequest } from "../common/clientIp.ts";
 import {
   LoginThrottledError,
@@ -94,6 +95,7 @@ export const authLoginHandler = async (
   writeJson(res, 200, { token });
 };
 
+const VIEW = "view must be a path in the app";
 const FILTER_REQUIRED = "filter is required when issuing a share token";
 /** Only the fields a share uses; anything else the client sends is dropped. */
 const shareTokenBody = z.object(
@@ -108,6 +110,12 @@ const shareTokenBody = z.object(
     // Checked against the known sources below, with its own message.
     searchSources: z.unknown().optional(),
     wholeLibrary: z.unknown().optional(),
+    expandToFolder: z.unknown().optional(),
+    view: z
+      .string({ error: VIEW })
+      .max(MAX_SHARE_VIEW_LENGTH, VIEW)
+      .refine((view) => normalizeShareView(view) !== null, VIEW)
+      .optional(),
     label: z
       .string({ error: "label must be text" })
       .max(MAX_LABEL_LENGTH, `label is longer than ${MAX_LABEL_LENGTH} characters`)
@@ -171,9 +179,16 @@ export const authShareTokenHandler = async (
     return;
   }
 
+  const view = body.view === undefined ? null : normalizeShareView(body.view);
   const scope: ShareScope<unknown> = {
     filter: body.filter,
-    ...(semanticQuery ? { semanticQuery } : {}),
+    // The search box ignores "whole folders", so a shared search does too.
+    ...(semanticQuery
+      ? { semanticQuery, searchResults: true }
+      : body.expandToFolder === true && !wholeLibrary
+        ? { expandToFolder: true }
+        : {}),
+    ...(view ? { view } : {}),
     ...(searchSources && searchSources.length < SEARCH_SOURCES.length
       ? { searchSources }
       : {}),
@@ -235,6 +250,7 @@ export const authShareTokenHandler = async (
  */
 const MAX_SELECTION_LINK_FILES = 5_000;
 
+const SEARCH = `search must be text of at most ${MAX_SEMANTIC_QUERY_LENGTH} characters`;
 const PATHS = "paths must be a non-empty list of file paths";
 const selectionBody = z.object(
   {
@@ -250,6 +266,11 @@ const selectionBody = z.object(
       )
       .min(1, PATHS)
       .max(MAX_SELECTION_LINK_FILES * 4, PATHS),
+    /** The search the files were picked from, for the link's title. */
+    search: z
+      .string({ error: SEARCH })
+      .max(MAX_SEMANTIC_QUERY_LENGTH, SEARCH)
+      .optional(),
   },
   { error: PATHS },
 );
@@ -289,7 +310,7 @@ export const authShareSelectionHandler = async (
 
   // Store the index's own spelling of each path, so enforcement matches it exactly.
   const stored = items.map((item) => `${item.folder}${item.fileName}`);
-  const label = selectionLabel(items);
+  const label = selectionLabel(items, body.search);
   const linkToken = await issueSelectionLink(owner, stored, label);
   writeJson(res, 200, { token: linkToken, label, count: stored.length });
 };

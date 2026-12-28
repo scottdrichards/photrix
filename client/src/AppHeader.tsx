@@ -18,6 +18,8 @@ type AppHeaderProps = {
   shareLabel?: string | null;
   /** A signed-in owner is viewing their own share link. */
   ownsAccountSession: boolean;
+  /** The person open in the People tab, whose photos Share then means. */
+  openPerson?: string | null;
   viewDescription: string | null;
   resultCount: number | null;
   resultCountIsLowerBound: boolean;
@@ -35,6 +37,7 @@ export const AppHeader = ({
   selectionShare = false,
   shareLabel = null,
   ownsAccountSession,
+  openPerson = null,
   viewDescription,
   resultCount,
   resultCountIsLowerBound,
@@ -108,7 +111,7 @@ export const AppHeader = ({
       {selectionShare ? (
         <DownloadAllButton total={resultCount} labelClassName={css.btnLabel} />
       ) : (
-        <ShareButton />
+        <ShareButton openPerson={openPerson} />
       )}
       {/* Global entry point, deliberately rendered in every view
           including a shared link — the previous entry point was a

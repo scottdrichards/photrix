@@ -50,7 +50,7 @@ export type {
 } from "./api.type";
 
 export { buildShareScope } from "./filters";
-export { fetchShareScopeCount, LARGE_SHARE_THRESHOLD } from "./share";
+export { fetchShareScopeCount, LARGE_SHARE_THRESHOLD, mintViewLink } from "./share";
 
 export { subscribeStatusStream, fetchStatus, setBackgroundTasksEnabled, clearHlsSessions } from "./status";
 

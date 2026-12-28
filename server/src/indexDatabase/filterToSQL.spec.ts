@@ -72,7 +72,7 @@ describe("filterToSQL", () => {
   it("matches any value for mutually-exclusive scalar fields", () => {
     const result = filterToSQL({ cameraModel: ["R6", "A7 IV"] });
 
-    expect(result.where).toBe("(cameraModel = ? OR cameraModel = ?)");
+    expect(result.where).toBe("cameraModel IN (?, ?)");
     expect(result.params).toEqual(["R6", "A7 IV"]);
   });
 

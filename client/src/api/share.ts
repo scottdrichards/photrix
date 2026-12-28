@@ -42,16 +42,32 @@ export type SelectionLink = {
   count: number;
 };
 
+/** Mint a live link to a scope, opening at `shareScope.view`. */
+export const mintViewLink = async (shareScope: ShareScope): Promise<string> => {
+  const res = await fetch("/api/auth/share-token", {
+    method: "POST",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(shareScope),
+  });
+  if (!res.ok) throw new Error("Failed to issue share token");
+  const { token } = (await res.json()) as { token: string };
+  return buildShareUrl(token);
+};
+
 /**
  * Mint a link to exactly these files. The server stores the list and the URL
  * carries only a short id, so the link is the same length for 1 file or 1,000,
  * and nothing added to the library later ever appears in it.
+ * `search`, the words the files were picked from, goes in the link's title.
  */
-export const mintSelectionLink = async (paths: string[]): Promise<SelectionLink> => {
+export const mintSelectionLink = async (
+  paths: string[],
+  search?: string,
+): Promise<SelectionLink> => {
   const res = await fetch("/api/auth/share-selection", {
     method: "POST",
     headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify({ paths }),
+    body: JSON.stringify({ paths, ...(search ? { search } : {}) }),
   });
   if (!res.ok) throw new Error("Failed to create a selection link");
   const { token, label, count } = (await res.json()) as {

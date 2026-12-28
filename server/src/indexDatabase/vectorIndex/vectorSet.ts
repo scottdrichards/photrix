@@ -6,7 +6,7 @@ export type ScoredFile = { folder: string; fileName: string; similarity: number 
 /**
  * How the query scored across every file it was compared with, not just the
  * top few: the baseline a top hit has to stand out from before it counts as a
- * real match (see searchMatchStrength.ts).
+ * real match (see librarySearch/searchMatchStrength.ts).
  */
 export type ScoreStats = { count: number; mean: number; std: number };
 
