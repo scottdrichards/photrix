@@ -1,0 +1,22 @@
+{
+  "owner-search": {
+    "url": "http://localhost:5273/?sort=date%3Aasc&q=trip&sources=text&media=photo&dates=1704067200000..1735689599999",
+    "shown": [
+      "GrandCanyon_2024-06-12.jpg"
+    ]
+  },
+  "owner-share-link": {
+    "length": 439,
+    "dialog": "Share this view\n\nNew photos that match this view will appear in it.\n\nCopy link\n\nCopied to clipboard\n\nClose"
+  },
+  "visitor-opens-link": {
+    "url": "http://localhost:5273/?token=…",
+    "box": "",
+    "shown": []
+  },
+  "visitor-searches-elsewhere": {
+    "shown": []
+  },
+  "owner-photo-share-sheet": "GrandCanyon_2024-06-12.jpg",
+  "owner-photo-whole-view-link": "FAILED TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^Share the whole view/ })\u001b[22m\n"
+}
