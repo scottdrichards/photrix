@@ -612,10 +612,11 @@ export class FileStore {
 
   /**
    * Marks an already-indexed file as needing a full re-sync after its content
-   * changed on disk. Clears every "processed at" marker and derived artifact so
-   * the background pipeline re-derives all metadata, embeddings, and faces from
-   * scratch. Value columns (dateTaken, dimensions, etc.) are left in place so the
-   * UI keeps showing the previous data until the reprocessing overwrites it.
+   * changed on disk. Clears every "processed at" marker and the embeddings so
+   * the background pipeline re-derives all metadata, embeddings, faces and
+   * transcripts from the new bytes. Value columns (dateTaken, dimensions, the
+   * transcript, etc.) are left in place so the UI keeps showing the previous data
+   * until the reprocessing overwrites it.
    *
    * Returns whether a matching file row existed.
    */
@@ -644,7 +645,6 @@ export class FileStore {
          embeddingProcessedAt = NULL,
          embeddingErrorAt = NULL,
          analysisDecodeErrorAt = NULL,
-         audioTranscript = NULL,
          audioTranscribedAt = NULL,
          audioTranscribeErrorAt = NULL,
          audioEmbeddingProcessedAt = NULL,
@@ -660,14 +660,11 @@ export class FileStore {
     if (result.changes === 0) return false;
 
     // Faces stay: the re-detection that facesProcessedAt = NULL queues keeps
-    // each face it finds again (same place, same person) with its verdicts and
-    // cluster, and replaces the rest (people/store/matchRedetectedFaces.ts).
-    // Audio segments describe the old content, so they go; the audio pass
-    // regenerates them from the new bytes.
-    await this.db.run("DELETE FROM audioSegments WHERE folder = ? AND fileName = ?", [
-      folder,
-      fileName,
-    ]);
+    // each face it finds again with its verdicts and cluster, and replaces the
+    // rest (people/store/matchRedetectedFaces.ts). The transcript and its
+    // segments stay too: the transcription that audioTranscribedAt = NULL queues
+    // replaces both at once (analysisStore.saveAudioTranscription), and a failed
+    // one, which waits a week to retry, must not leave the video with none.
     this.invalidateFaceClusterPCACache();
     this.invalidateStatusCounts();
     return true;

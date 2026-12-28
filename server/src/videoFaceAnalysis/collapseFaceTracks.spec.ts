@@ -6,9 +6,9 @@ import {
   faceQuality,
   MIN_VIDEO_FACE_WIDTH,
   trackAppearances,
-  VIDEO_TRACK_SIMILARITY,
   type FrameFaces,
 } from "./collapseFaceTracks.ts";
+import { VIDEO_TRACK_SIMILARITY } from "../faceDetection/videoTrackSimilarity.ts";
 
 /** A frame at `timeMs` standing for the next second of video. */
 const at = (timeMs: number) => ({ timeMs, startMs: timeMs, endMs: timeMs + 1_000 });

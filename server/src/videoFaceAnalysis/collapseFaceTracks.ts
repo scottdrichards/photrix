@@ -1,4 +1,5 @@
 import type { DetectedFace } from "../faceDetection/faceDetector.type.ts";
+import { VIDEO_TRACK_SIMILARITY } from "../faceDetection/videoTrackSimilarity.ts";
 
 /**
  * Reduces the faces found across a video's sampled frames to one face per
@@ -20,17 +21,6 @@ import type { DetectedFace } from "../faceDetection/faceDetector.type.ts";
  * its track was seen in (see {@link trackAppearances}). It costs nothing extra:
  * the track already knows its frames.
  */
-
-/**
- * Lower than the cluster threshold (0.62, faceClusterEngine.ts) on purpose:
- * one clip has one light and one camera, so the same person scores higher
- * there than across years of photos. Measured 2026-10-26 on 6,000 faces of 57
- * named people in the library: different people reach 0.45 in 0.03% of pairs
- * (0.4: 0.09%, 0.5: 0.01%). On 14 real videos, 0.5 left the same person split
- * into two or three tracks at 0.44-0.50, which 0.45 mostly joins. Two faces in
- * one frame are kept apart regardless, which covers people side by side.
- */
-export const VIDEO_TRACK_SIMILARITY = 0.45;
 
 /**
  * Faces narrower than this share of the frame are dropped. In real videos

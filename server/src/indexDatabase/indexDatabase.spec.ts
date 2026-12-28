@@ -250,6 +250,39 @@ describe("IndexDatabase", () => {
     });
   });
 
+  it("keeps a re-synced video's transcript until a new one is saved", async () => {
+    await withTempDb(async (db) => {
+      await db.files.addFile({
+        folder: "/v/",
+        fileName: "talk.mp4",
+        mimeType: "video/mp4",
+        audioCodec: "aac",
+        exifProcessedAt: new Date(),
+      });
+      const old = [{ start: 0, end: 2, text: "the old words" }];
+      await db.analysis.saveAudioTranscription("v/talk.mp4", old);
+      expect(await db.analysis.getFilesNeedingAudioTranscription()).toEqual([]);
+
+      await db.files.markFileForResync("v/talk.mp4");
+      await db.files.addOrUpdateFileData("v/talk.mp4", { exifProcessedAt: new Date() });
+      expect(await db.analysis.getFilesNeedingAudioTranscription()).toMatchObject([
+        { relativePath: "/v/talk.mp4" },
+      ]);
+      expect(await db.analysis.getAudioSegments("v/talk.mp4")).toEqual(old);
+
+      // Whisper fails: the old transcript is still there, and still found.
+      await db.analysis.saveAudioTranscriptionError("v/talk.mp4");
+      expect(await db.analysis.getAudioSegments("v/talk.mp4")).toEqual(old);
+      expect(await db.analysis.audioTranscriptSearch("words", {}, 10)).toHaveLength(1);
+
+      // It works later: the new one takes its place.
+      const fresh = [{ start: 0, end: 3, text: "something new" }];
+      await db.analysis.saveAudioTranscription("v/talk.mp4", fresh);
+      expect(await db.analysis.getAudioSegments("v/talk.mp4")).toEqual(fresh);
+      expect(await db.analysis.audioTranscriptSearch("words", {}, 10)).toEqual([]);
+    });
+  });
+
   it("returns false when marking a missing file for resync", async () => {
     await withTempDb(async (db) => {
       await expect(db.files.markFileForResync("missing.jpg")).resolves.toBe(false);

@@ -60,6 +60,16 @@ const normalizeCenterArea = (area: {
   return { x, y, width, height };
 };
 
+/** Stores when a video face is on screen. */
+const appearanceStatements = (
+  faceId: number,
+  appearances: ReadonlyArray<{ startMs: number; endMs: number }> = [],
+): Array<{ sql: string; params: unknown[] }> =>
+  appearances.map(({ startMs, endMs }) => ({
+    sql: "INSERT OR REPLACE INTO faceAppearances (faceId, startMs, endMs) VALUES (?, ?, ?)",
+    params: [faceId, Math.round(startMs), Math.round(endMs)],
+  }));
+
 // Face rows are stored per file; cluster ids are exposed to the client as
 // opaque strings. Keep the "person-" prefix stable — it's part of the API.
 
@@ -107,8 +117,9 @@ export class FaceStore {
     const { folder, fileName } = splitPath(relativePath);
     const detectedAtMs = detectedAt.getTime();
 
-    // A face found again in the same place, as the same person, keeps its row,
-    // so its verdicts and its (possibly manual) cluster assignment survive.
+    // A face found again (in a photo in the same place, in a video as the same
+    // person) keeps its row, so its verdicts and its (possibly manual) cluster
+    // assignment survive.
     const stored = await this.db.all<{
       id: number;
       boxX: number;
@@ -154,7 +165,7 @@ export class FaceStore {
       statements.push({
         sql: `UPDATE faces SET boxX = ?, boxY = ?, boxWidth = ?, boxHeight = ?, confidence = ?,
                 detectedAt = ?, smileScore = ?, eyesOpenScore = ?, focusScore = ?,
-                exposureScore = ?, faceAttrVersion = ?
+                exposureScore = ?, faceAttrVersion = ?, frameTimeMs = ?
               WHERE id = ?`,
         params: [
           box.x,
@@ -168,9 +179,14 @@ export class FaceStore {
           attributes?.focus ?? null,
           attributes?.exposure ?? null,
           attributes ? FACE_ATTRIBUTE_VERSION : null,
+          face.frameTimeMs ?? null,
           keptId,
         ],
       });
+      statements.push(
+        { sql: "DELETE FROM faceAppearances WHERE faceId = ?", params: [keptId] },
+        ...appearanceStatements(keptId, face.appearances),
+      );
     });
 
     for (const face of added) {
@@ -239,12 +255,7 @@ export class FaceStore {
     if (insertedIds.length === added.length) {
       const perFaceStatements: Array<{ sql: string; params: unknown[] }> = [];
       added.forEach((face, index) => {
-        for (const { startMs, endMs } of face.appearances ?? []) {
-          perFaceStatements.push({
-            sql: "INSERT OR REPLACE INTO faceAppearances (faceId, startMs, endMs) VALUES (?, ?, ?)",
-            params: [insertedIds[index].id, Math.round(startMs), Math.round(endMs)],
-          });
-        }
+        perFaceStatements.push(...appearanceStatements(insertedIds[index].id, face.appearances));
         const encoded = encodeEmbedding(face.embedding);
         if (encoded) {
           perFaceStatements.push({

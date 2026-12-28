@@ -19,5 +19,7 @@ long-lived Python worker in `server/python/`.
 - The orchestrator may freeze a worker while a user request runs. Search goes
   through `withForegroundWorker`, so a query is never blocked by that.
 - `PHOTRIX_DISABLE_AUDIO=1` turns both stages off (useful for local runs).
+- A re-synced video keeps its old transcript until the new one is saved, so a
+  failed run (retried after a week) never leaves it with none.
 - Transcripts are served as `representation=transcript` by
   `requestHandlers/files/filesRequestHandler.ts`.

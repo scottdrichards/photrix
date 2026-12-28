@@ -8,6 +8,7 @@ Python worker driven by `imageAnalysis/`.
 | --- | --- |
 | `faceDetector.type.ts` | the detection result shape: boxes normalised 0..1, int8-quantised embeddings |
 | `faceAttributes.ts` | "photo ready" attributes (smiling, eyes open, in focus, exposure) and `FACE_ATTRIBUTE_VERSION` |
+| `videoTrackSimilarity.ts` | how alike two faces in one video must be to count as one person |
 | `photoQuality.ts` | aggregates per-face attributes into a 0..1 whole-photo score (used to pick a moment's best shot) |
 
 - This module is the producers' shared contract. `imageAnalysis/` and
