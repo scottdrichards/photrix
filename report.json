@@ -1,0 +1,18 @@
+{
+  "mouse-error": "Error: timed out",
+  "gesture": [
+    {
+      "t": 128,
+      "type": "pointerdown",
+      "pointerType": "touch",
+      "prevented": false
+    },
+    {
+      "t": 1643,
+      "type": "pointerup",
+      "pointerType": "touch",
+      "prevented": false
+    }
+  ],
+  "gesture-bar": "true"
+}
