@@ -1,0 +1,71 @@
+{
+  "android": [
+    {
+      "t": 139,
+      "type": "pointerdown",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1343,
+      "type": "pointerup",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1344,
+      "type": "click",
+      "pointerType": "touch",
+      "target": "DIV",
+      "prevented": false
+    }
+  ],
+  "iphone-size": [
+    {
+      "t": 72,
+      "type": "pointerdown",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1252,
+      "type": "pointerup",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1253,
+      "type": "click",
+      "pointerType": "touch",
+      "target": "DIV",
+      "prevented": false
+    }
+  ],
+  "landscape": [
+    {
+      "t": 89,
+      "type": "pointerdown",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1388,
+      "type": "pointerup",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    },
+    {
+      "t": 1391,
+      "type": "click",
+      "pointerType": "touch",
+      "target": "IMG",
+      "prevented": false
+    }
+  ]
+}
