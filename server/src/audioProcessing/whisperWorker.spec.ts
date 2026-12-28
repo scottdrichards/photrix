@@ -166,6 +166,33 @@ describe("whisperWorker", () => {
     );
   });
 
+  it("reports a move to the CPU part way through the work", async () => {
+    const child = createFakeChild();
+    spawn.mockReturnValue(child);
+    const fallback = {
+      device: "cpu",
+      fallbackFrom: "cuda",
+      fallbackReason: "CUDA failed with error out of memory",
+    };
+    const segments = [{ start: 0, end: 1, text: "hello" }];
+    child.stdin.write.mockImplementation(() => {
+      child.stdout.write(JSON.stringify({ id: 1, segments, ...fallback }) + "\n");
+      return true;
+    });
+
+    const { transcribeWithWhisper } = await import("./whisperWorker.ts");
+    const { getWhisperRuntimeState } = await import("./whisperRuntimeState.ts");
+    const transcription = transcribeWithWhisper("/tmp/video.mp4");
+    child.stdout.write(JSON.stringify({ type: "ready", device: "cuda" }) + "\n");
+
+    await expect(transcription).resolves.toEqual(segments);
+    expect(getWhisperRuntimeState()).toMatchObject({ status: "ready", pid: 4242, ...fallback });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining(fallback),
+      expect.stringContaining("moved off the GPU"),
+    );
+  });
+
   it("rejects promptly when the Python worker reports an init error", async () => {
     const child = createFakeChild();
     spawn.mockReturnValue(child);

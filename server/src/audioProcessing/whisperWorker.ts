@@ -2,6 +2,7 @@ import { getLogger } from "../observability/logger.ts";
 import { createPythonWorkerClient, type ReadyMessage } from "../python/pythonWorkerClient.ts";
 import {
   noteWhisperWorkerExit,
+  noteWhisperWorkerFallback,
   noteWhisperWorkerReady,
   noteWhisperWorkerStarting,
   noteWhisperWorkerTimeout,
@@ -124,12 +125,13 @@ const armIdleUnload = (delayMs: number, reason: string) => {
   idleUnloadTimer.unref?.();
 };
 
-type WhisperReady = ReadyMessage & {
+/** Which device the worker is on, and what it tried first. */
+type WhisperDevice = {
   device?: string;
-  computeType?: string;
   fallbackFrom?: string;
   fallbackReason?: string;
 };
+type WhisperReady = ReadyMessage & WhisperDevice & { computeType?: string };
 
 // Whisper is background-only (transcription), so it can be frozen wholesale
 // while a user request is in flight.
@@ -244,10 +246,19 @@ const transcribe = async (videoPath: string, timeoutMs: number): Promise<Transcr
     armIdleUnload(config().python.whisperIdleUnloadMs, "idle");
     throw error;
   }
-  const { segments } = await whisper.request<{ segments: TranscriptSegment[] }>(
+  const { segments, device, fallbackFrom, fallbackReason } = await whisper.request<
+    { segments: TranscriptSegment[] } & WhisperDevice
+  >(
     { operation: "transcribe", videoPath },
     { timeoutMs, context: { operation: "transcribe", videoPath } },
   );
+  if (fallbackFrom) {
+    log.warn(
+      { videoPath, device, fallbackFrom, fallbackReason },
+      "Whisper worker moved off the GPU; transcribing on the CPU until it is unloaded",
+    );
+    noteWhisperWorkerFallback({ device, fallbackFrom, fallbackReason });
+  }
   return segments;
 };
 

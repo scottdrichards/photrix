@@ -18,6 +18,10 @@ long-lived Python worker in `server/python/`.
   timeouts early.
 - The orchestrator may freeze a worker while a user request runs. Search goes
   through `withForegroundWorker`, so a query is never blocked by that.
+- Whisper starts on the GPU where there is one. If the card runs out of memory
+  part way through a file, the worker redoes that file on the CPU and stays
+  there until it is unloaded when idle, so a small card costs time, not
+  transcripts.
 - `PHOTRIX_DISABLE_AUDIO=1` turns both stages off (useful for local runs).
 - A re-synced video keeps its old transcript until the new one is saved, so a
   failed run (retried after a week) never leaves it with none.
