@@ -108,7 +108,7 @@ export function FullscreenViewer() {
     filter: view?.filter ?? {},
     interpretation: view?.interpretation ?? null,
     // The photo may be open from a person's page, which the address bar names.
-    openPerson: photo ? parseAppUrlState(window.location).people.personId : null,
+    tab: parseAppUrlState(window.location),
     portalRoot: dialogRef.current,
   });
 

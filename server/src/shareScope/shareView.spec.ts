@@ -9,10 +9,10 @@ describe("normalizeShareView", () => {
     expect(normalizeShareView("/")).toBe("/");
   });
 
-  it("drops what only the owner's page may carry", () => {
-    expect(
-      normalizeShareView("/?token=x&view=people&cluster=person-1&group=person-2&q=a#top"),
-    ).toBe("/?q=a");
+  it("drops another link's token and the fragment", () => {
+    expect(normalizeShareView("/?token=x&view=people&cluster=person-1#top")).toBe(
+      "/?view=people&cluster=person-1",
+    );
   });
 
   it.each([

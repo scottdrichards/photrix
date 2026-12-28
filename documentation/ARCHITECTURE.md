@@ -69,7 +69,7 @@ There are two kinds of link, and two ways to send files without one.
 
 | Shared from | What it opens | What travels with it |
 | --- | --- | --- |
-| Header Share, or "Share the whole view" on a photo or selection | a live view: whatever matches now and later | the view: search as typed, filters, folder, sort, and the open photo |
+| Header Share, or "Share the whole view" on a photo or selection | a live view: whatever matches now and later | the view: search as typed, filters, folder, sort, and the open photo or person |
 | "Copy link" on a photo or a selection | exactly those files, forever | the search, in the link's title |
 | "Send files", Download | the files themselves | nothing |
 

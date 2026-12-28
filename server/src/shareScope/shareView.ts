@@ -5,12 +5,6 @@ export const MAX_SHARE_VIEW_LENGTH = 4_000;
 const BASE = "http://view.invalid";
 
 /**
- * Parts of the app's URL a share never sets: the link's own token goes in when
- * the link is opened, and a share link may not use the People tab.
- */
-const OWNER_ONLY_PARAMS = ["token", "view", "cluster", "group"];
-
-/**
  * An app path and query a share link may open at (`/2024/trip?q=beach`), or null
  * when `raw` isn't one. Anything that could lead off this site is refused.
  */
@@ -18,7 +12,8 @@ export const normalizeShareView = (raw: string): string | null => {
   if (!raw.startsWith("/") || !URL.canParse(raw, BASE)) return null;
   const url = new URL(raw, BASE);
   if (url.origin !== BASE) return null;
-  for (const param of OWNER_ONLY_PARAMS) url.searchParams.delete(param);
+  // The link's own token goes in when it is opened.
+  url.searchParams.delete("token");
   return `${url.pathname}${url.search}`;
 };
 

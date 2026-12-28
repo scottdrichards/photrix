@@ -20,7 +20,6 @@ jobs:
       - run: (grep -l packages.microsoft.com /etc/apt/sources.list.d/* || true) | xargs -r sudo rm -f
       - working-directory: e2e
         run: bunx playwright install --with-deps chromium
-      - run: sudo apt-get install -y --no-install-recommends ffmpeg
       - working-directory: e2e
         run: bunx playwright test --config playwright.ux.config.ts
         env:
