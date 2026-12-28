@@ -1,0 +1,31 @@
+{
+  "owner-search": {
+    "url": "http://localhost:5273/?sort=date%3Aasc&q=trip&asked=trip+photos+2024&chips=%5B%7B%22field%22%3A%22mediaTypeFilter%22%2C%22label%22%3A%22Photos+only%22%2C%22sourceText%22%3A%22photos%22%7D%2C%7B%22field%22%3A%22dateRange%22%2C%22label%22%3A%222024%22%2C%22sourceText%22%3A%222024%22%7D%5D&sources=text&media=photo&dates=1704067200000..1735689599999",
+    "shown": [
+      "GrandCanyon_2024-06-12.jpg"
+    ]
+  },
+  "owner-share-link": {
+    "length": 915,
+    "dialog": "Share this view\n\nAnyone with the link sees your search “trip photos 2024” just as you do, with its filters and order. It holds the best matches, up to 1,000, and new photos can join them.\n\nCopy link\n\nCopied to clipboard\n\nClose"
+  },
+  "visitor-opens-link": {
+    "url": "http://localhost:5273/?token=…&sort=date%3Aasc&q=trip&asked=trip+photos+2024&chips=%5B%7B%22field%22%3A%22mediaTypeFilter%22%2C%22label%22%3A%22Photos+only%22%2C%22sourceText%22%3A%22photos%22%7D%2C%7B%22field%22%3A%22dateRange%22%2C%22label%22%3A%222024%22%2C%22sourceText%22%3A%222024%22%7D%5D&sources=text&media=photo&dates=1704067200000..1735689599999",
+    "box": "trip photos 2024",
+    "shown": [
+      "GrandCanyon_2024-06-12.jpg"
+    ]
+  },
+  "visitor-searches-elsewhere": {
+    "shown": []
+  },
+  "owner-photo-share-sheet": "GrandCanyon_2024-06-12.jpg",
+  "owner-photo-whole-view-link": "Share this view\n\nAnyone with the link sees your search “trip photos 2024” just as you do, with its filters and order. It holds the best matches, up to 1,000, and new photos can join them.\n\nCopy link\n\nCopied to clipboard\n\nClose",
+  "visitor-opens-photo-link": {
+    "url": "http://localhost:5273/?token=…&preview=%2FTrip%2FGrandCanyon_2024-06-12.jpg&sort=date%3Aasc&q=trip&asked=trip+photos+2024&chips=%5B%7B%22field%22%3A%22mediaTypeFilter%22%2C%22label%22%3A%22Photos+only%22%2C%22sourceText%22%3A%22photos%22%7D%2C%7B%22field%22%3A%22dateRange%22%2C%22label%22%3A%222024%22%2C%22sourceText%22%3A%222024%22%7D%5D&sources=text&media=photo&dates=1704067200000..1735689599999",
+    "box": "trip photos 2024",
+    "shown": [
+      "GrandCanyon_2024-06-12.jpg"
+    ]
+  }
+}
