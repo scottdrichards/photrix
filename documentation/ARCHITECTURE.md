@@ -63,7 +63,6 @@ handling in `files/streamFile.ts`.
 | `crop=` (faces)                            | `tryImageCrop`, `tryVideoFrameCrop` | `imageProcessing/convertImage.ts`, `videoProcessing/videoUtils.ts`             |
 | none                                       | `streamFile`                        | the original, with range support                                               |
 
-
 ## Share links
 
 There are two kinds of link, and two ways to send files without one.
@@ -81,7 +80,7 @@ text shows none of it. Two parts of the scope do different jobs:
   `resolveShareFilter` turns them into one filter, and `createServer` hands that to
   every `"scoped"` route. A shared search resolves to the files the search finds
   (`librarySearch/`), best 1,000 at most, run again every ten minutes. Links minted
-  before 2026-12-28 (no `searchResults`) are bounded by similarity instead.
+  before that existed (no `searchResults`) are bounded by similarity instead.
 - **How it opens** is `view`, an app URL that `GET /share` redirects to. It only sets up
   the page. Nothing on the server reads it to decide access, so a wrong one can
   show an empty grid but never another photo.
