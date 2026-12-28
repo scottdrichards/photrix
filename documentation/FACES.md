@@ -29,6 +29,10 @@ on a handful of sampled frames, collapsed to one face per person per video.
 - Each face row (`faces`) carries the detector's score and the "photo ready"
   attributes (`faceDetection/faceAttributes.ts`); faces found before the
   attributes existed are scored by the `faceAttributes` stage.
+- A file read again after it changed keeps the row of each face found again, so
+  its verdicts and manual assignments survive: in a photo the same person in the
+  same place, in a video the same person in any frame
+  (`people/store/matchRedetectedFaces.ts`).
 
 ## 2. Embeddings
 

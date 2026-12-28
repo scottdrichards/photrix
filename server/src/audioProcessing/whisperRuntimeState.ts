@@ -64,6 +64,15 @@ export const noteWhisperWorkerReady = (ready: {
   };
 };
 
+/** The running worker changed device part way through its work. */
+export const noteWhisperWorkerFallback = (fallback: {
+  device?: string;
+  fallbackFrom: string;
+  fallbackReason?: string;
+}): void => {
+  state = { ...state, ...fallback };
+};
+
 export const noteWhisperWorkerTimeout = (timeout: {
   requestId: number;
   operation: string;

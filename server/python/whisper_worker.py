@@ -12,11 +12,15 @@ Request:
 
 Response (success):
   {"id": 1, "segments": [{"start": 0.0, "end": 2.5, "text": "hello world"}]}
+  The answer that moved the worker from the GPU to the CPU also carries
+  "device", "fallbackFrom" and "fallbackReason", as the ready line does.
 Response (error):
   {"id": 1, "error": "error message"}
 """
+import gc
 import json
 import os
+import re
 import sys
 
 from worker_memory import trim_heap
@@ -80,9 +84,51 @@ def detect_device() -> str:
     return "cpu"
 
 
-def _is_cuda_lib_error(exc: Exception) -> bool:
-    msg = str(exc)
-    return "cannot be loaded" in msg or "libcublas" in msg or "CUDA error" in msg
+# The card, not the file: out of memory ("CUDA failed with error out of memory"),
+# or a CUDA library missing, which CTranslate2 only finds out at inference time.
+_GPU_ERROR = re.compile(r"\bcuda\b|cublas|cudnn|out of memory|cannot be loaded", re.IGNORECASE)
+
+
+class Transcriber:
+    """Transcribes on the device it loaded on, and moves to the CPU for good when
+    the GPU fails mid-file.
+
+    A model that fits on the card can still run out of memory once it works: on a
+    2 GB card beside the image models, Whisper loads and then fails on longer
+    videos. Trying the GPU again would fail the same way, so the file is redone on
+    the CPU and so is every later one, until the worker is unloaded when idle.
+    """
+
+    def __init__(self, model, device: str, compute_type: str) -> None:
+        self.model = model
+        self.device = device
+        self.compute_type = compute_type
+
+    def transcribe(self, video_path: str) -> dict:
+        try:
+            # None after a CPU load that failed; a later file tries it again.
+            if self.model is None:
+                self.model = load_model(self.device, self.compute_type)
+            return {"segments": transcribe(self.model, video_path)}
+        except Exception as e:
+            if self.device != "cuda" or not _GPU_ERROR.search(str(e)):
+                raise
+            reason = str(e)
+        # Outside the except block, because the exception's traceback holds the GPU
+        # model too, and its memory has to go back to the card (the image models
+        # share it) before the CPU copy loads.
+        self.model = None
+        gc.collect()
+        self.device = "cpu"
+        self.compute_type = "int8"
+        self.model = load_model(self.device, self.compute_type)
+        trim_heap()
+        return {
+            "segments": transcribe(self.model, video_path),
+            "device": "cpu",
+            "fallbackFrom": "cuda",
+            "fallbackReason": reason,
+        }
 
 
 def _is_unsupported_compute_type_error(exc: Exception) -> bool:
@@ -153,6 +199,10 @@ def main():
         ready["fallbackReason"] = fallback_reason
     send(ready)
 
+    transcriber = Transcriber(model, device, compute_type)
+    # The transcriber alone holds the model, so it can give it up.
+    del model
+
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -168,18 +218,7 @@ def main():
 
         try:
             if operation == "transcribe":
-                try:
-                    segments = transcribe(model, request["videoPath"])
-                except Exception as e:
-                    # ctranslate2 loads CUDA libs lazily; if the runtime is
-                    # missing at inference time, fall back to CPU silently.
-                    if device == "cuda" and _is_cuda_lib_error(e):
-                        device = "cpu"
-                        model = load_model("cpu")
-                        segments = transcribe(model, request["videoPath"])
-                    else:
-                        raise
-                send({"id": req_id, "segments": segments})
+                send({"id": req_id, **transcriber.transcribe(request["videoPath"])})
             else:
                 send({"id": req_id, "error": f"Unknown operation: {operation}"})
         except Exception as e:

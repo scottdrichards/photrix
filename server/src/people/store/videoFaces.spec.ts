@@ -191,6 +191,48 @@ describe("video face queue", () => {
     });
   });
 
+  it("keeps face fixes on a video when a re-read finds the same person in another frame", async () => {
+    await withTempDb(async (db, sqlite) => {
+      await addVideo(db, "v/party.mp4", { duration: 20 });
+      const seen = (embedding: Float64Array, x: number, frameTimeMs: number) => ({
+        box: { x, y: 0.2, width: 0.2, height: 0.3 },
+        confidence: 0.9,
+        embedding,
+        frameTimeMs,
+        appearances: [{ startMs: frameTimeMs, endMs: frameTimeMs + 1_000 }],
+      });
+      const stranger = new Float64Array(64);
+      stranger[9] = 1;
+      await db.faces.saveFaceDetectionResult("v/party.mp4", [seen(unit(1), 0.1, 10_000)]);
+      // The person's own fixes: this face is someone else, and that is confirmed.
+      const [{ id }] = await db.faces.getFacesForFile("v/party.mp4");
+      await sqlite.run("UPDATE faces SET clusterId = 77 WHERE id = ?", [id]);
+      await sqlite.run(
+        "INSERT INTO faceVerdicts (faceId, personId, verdict, decidedAt) VALUES (?, 5, 'confirmed', 1)",
+        [id],
+      );
+
+      await db.files.markFileForResync("v/party.mp4");
+      await db.faces.saveFaceDetectionResult("v/party.mp4", [
+        seen(stranger, 0.1, 10_000),
+        seen(unit(2), 0.6, 2_000),
+      ]);
+
+      const rows = await sqlite.all<{ id: number; clusterId: number; frameTimeMs: number }>(
+        "SELECT id, clusterId, frameTimeMs FROM faces ORDER BY id",
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toEqual({ id, clusterId: 77, frameTimeMs: 2_000 });
+      expect(rows[1].clusterId).not.toBe(77);
+      expect(await sqlite.all("SELECT faceId, personId FROM faceVerdicts")).toEqual([
+        { faceId: id, personId: 5 },
+      ]);
+      expect(
+        await sqlite.all("SELECT startMs, endMs FROM faceAppearances WHERE faceId = ?", id),
+      ).toEqual([{ startMs: 2_000, endMs: 3_000 }]);
+    });
+  });
+
   it("stores each face's frame time and hands it back with the People faces", async () => {
     await withTempDb(async (db) => {
       await addVideo(db, "v/party.mp4", { duration: 20 });
