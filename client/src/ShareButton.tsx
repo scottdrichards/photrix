@@ -4,19 +4,19 @@ import css from "./App.module.css";
 import { ShareOptionsModal } from "./components/share/ShareOptionsModal";
 import { useFilter } from "./components/filter/FilterContext";
 import { useSelectionContext } from "./components/selection/SelectionContext";
-import { useViewShare } from "./useViewShare";
+import { useViewShare, type SharedTab } from "./useViewShare";
 
 const SHARE_FAILED_MESSAGE_MS = 4_000;
 
 type Props = {
-  /** The person open in the People tab, if any: Share then means their photos. */
-  openPerson?: string | null;
+  /** The tab showing, and the person open in it. */
+  tab?: SharedTab;
 };
 
-export const ShareButton = ({ openPerson = null }: Props) => {
+export const ShareButton = ({ tab }: Props) => {
   const { filter, interpretation } = useFilter();
   const { selectionMode, checkedPaths, items } = useSelectionContext();
-  const viewShare = useViewShare({ filter, interpretation, openPerson });
+  const viewShare = useViewShare({ filter, interpretation, tab });
   // With photos checked, Share means those photos (a fixed link, or the files);
   // with none, it means the view, as a live link.
   const [selectionSheetOpen, setSelectionSheetOpen] = useState(false);

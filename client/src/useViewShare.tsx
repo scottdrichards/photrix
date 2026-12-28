@@ -6,23 +6,32 @@ import { LargeShareWarningModal } from "./components/share/LargeShareWarningModa
 import { ShareLinkModal } from "./components/share/ShareLinkModal";
 import type { FilterState } from "./components/filter/FilterContext";
 import { copyToClipboard } from "./copyToClipboard";
-import { buildAppUrl, NO_PEOPLE_SELECTION } from "./filterUrlState";
+import {
+  buildAppUrl,
+  NO_PEOPLE_SELECTION,
+  type PeopleSelection,
+  type ViewMode,
+} from "./filterUrlState";
 import { logFailure } from "./logFailure";
 import { attempt } from "./result";
 import type { ActiveInterpretation } from "./searchInterpretation";
 
-/** The grid of one person's photos, inside whatever else is filtered. */
+/** One person's photos, inside whatever else is filtered. */
 const withPerson = (filter: FilterState, personId: string): FilterState => ({
   ...filter,
   faceClusterFilter: [...new Set([...(filter.faceClusterFilter ?? []), personId])],
   faceClusterMatchMode: filter.faceClusterMatchMode === "only" ? "only" : "all",
 });
 
+/** Which tab is showing, and who is open in People. */
+export type SharedTab = { view: ViewMode; people: PeopleSelection };
+const LIBRARY_TAB: SharedTab = { view: "library", people: NO_PEOPLE_SELECTION };
+
 type ViewShareInput = {
   filter: FilterState;
   interpretation: ActiveInterpretation | null;
-  /** The person open in the People tab. Share links have no People tab, so theirs is a grid of them. */
-  openPerson?: string | null;
+  /** Defaults to the library. With a person open, the link holds only their photos. */
+  tab?: SharedTab;
   /** Where the dialogs render; the fullscreen viewer passes its own. */
   portalRoot?: Element | DocumentFragment | null;
 };
@@ -34,12 +43,11 @@ type ViewShareInput = {
  * link may open is the scope, which the server enforces.
  */
 export const useViewShare = ({
-  filter: currentFilter,
+  filter,
   interpretation,
-  openPerson = null,
+  tab = LIBRARY_TAB,
   portalRoot,
 }: ViewShareInput) => {
-  const filter = openPerson ? withPerson(currentFilter, openPerson) : currentFilter;
   const [sharing, setSharing] = useState(false);
   const [link, setLink] = useState<{ url: string; copied: boolean } | null>(null);
   // A share whose size crossed the threshold and is waiting on confirmation.
@@ -53,7 +61,9 @@ export const useViewShare = ({
 
   /** The search as it was typed, before the AI step took filters out of it. */
   const search = interpretation?.query ?? (filter.semanticQuery?.trim() || undefined);
-  const baseScope = buildShareScope(filter);
+  const baseScope = buildShareScope(
+    tab.people.personId ? withPerson(filter, tab.people.personId) : filter,
+  );
   // Feedback #187: a view with no filter shares the whole library. That is
   // allowed, but always behind the large-share warning, and the server only
   // accepts it when the scope says so by name.
@@ -84,13 +94,7 @@ export const useViewShare = ({
     const scope: ShareScope = {
       ...baseScope,
       ...(isWholeLibrary ? { wholeLibrary: true } : {}),
-      view: buildAppUrl({
-        view: "library",
-        people: NO_PEOPLE_SELECTION,
-        filter,
-        interpretation,
-        preview,
-      }),
+      view: buildAppUrl({ ...tab, filter, interpretation, preview }),
     };
     setSharing(true);
     try {

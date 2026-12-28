@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ShareButton } from "./ShareButton";
+import { parseAppUrlState } from "./filterUrlState";
 import { FilterProvider } from "./components/filter/FilterContext";
 import { SelectionProvider } from "./components/selection/SelectionContext";
 
@@ -22,12 +23,12 @@ const serve = ({ count = 3, mints = true }: { count?: number; mints?: boolean } 
   return { minted: () => posted.filter(({ url }) => url === "/api/auth/share-token") };
 };
 
-const openAt = (url: string, openPerson: string | null = null) => {
+const openAt = (url: string) => {
   window.history.replaceState(null, "", url);
   return render(
     <FilterProvider>
       <SelectionProvider>
-        <ShareButton openPerson={openPerson} />
+        <ShareButton tab={parseAppUrlState(window.location)} />
       </SelectionProvider>
     </FilterProvider>,
   );
@@ -86,14 +87,14 @@ describe("sharing the current view", () => {
     expect(server.minted()[0].body).toMatchObject({ expandToFolder: true, view: "/?expand=1&rating=min4" });
   });
 
-  it("shares the open person's photos from the People tab, not the library", async () => {
+  it("shares the open person's page with only their photos, not the library", async () => {
     const server = serve();
-    openAt("/?view=people&cluster=person-7", "person-7");
+    openAt("/?view=people&cluster=person-7");
     pressShare();
     await screen.findByRole("dialog", { name: "Share this view" });
     expect(server.minted()[0].body).toMatchObject({
       filter: { faceCluster: [7] },
-      view: "/?faces=person-7",
+      view: "/?view=people&cluster=person-7",
     });
   });
 
