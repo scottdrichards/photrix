@@ -7,11 +7,12 @@ They hold no state of their own between batches.
 
 | File | What it owns |
 | --- | --- |
-| `fileSystemScanFolder.ts` | walks the media root, adds new paths and prunes missing ones (refuses to prune when the root looks unmounted) |
+| `fileSystemScanFolder.ts` | walks the media root, adds new paths, re-syncs indexed files whose size or date changed, and prunes missing ones (refuses to prune when the root looks unmounted) |
 | `fileSystemMonitorFolder.ts` | turns disk events into index changes: creates, deletes, moves and in-place edits. The first scan waits for it to be ready |
 | `folderWatcher.ts`, `watchFolderTree.ts` | the events themselves: one watch per folder, set up in a worker thread so a slow share never blocks requests, and retried when the root is missing |
 | `reconcileMovedFiles.ts` | before a scan prunes a missing path, finds the same file at a new path (or an unedited copy) by quick hash, confirmed by full hash or, with no full hash yet, the same name, and moves its rows there instead |
-| `fileSystemRescanRecent.ts` | the periodic rescan of changed and newly appeared folders and the media root's own files, for writes the watcher never sees (another client on the share), plus a daily full walk for copies that put a folder's old date back |
+| `resyncChangedFiles.ts` | re-syncs a file that changed on disk after it was indexed, keeping its rating, tags, caption and face fixes. A file with only a new date is compared by hash first, and just gets the date when its bytes are the same |
+| `fileSystemRescanRecent.ts` | the periodic rescan of changed and newly appeared folders and the media root's own files, for writes the watcher never sees (another client on the share), plus a daily full walk for copies that put a folder's old date back. Each pass also looks again at recently written files, so one read mid-copy is re-read once the copy is done |
 | `processFileInfo.ts` | file-level facts: size, created, modified |
 | `processFileHashes.ts` | content fingerprints (`fileHandling/fileFingerprint.ts`): a quick hash of three 64 KB samples for every file, then a full SHA-256 in the background, so a file can be recognised after a move |
 | `processExifMetadata.ts` | EXIF/XMP/probe output mapped onto `files` columns (the mapping is `fileHandling/fileUtils.ts`) |

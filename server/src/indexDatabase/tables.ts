@@ -25,7 +25,9 @@ export const tables = {
       { name: "mimeType", type: "TEXT", indexExpression: true },
       { name: "sizeInBytes", type: "INTEGER" },
       { name: "created", type: "INTEGER" },
-      { name: "modified", type: "INTEGER" },
+      // Indexed, like hashErrorAt, for the periodic rescan's look at files that
+      // may have been read mid-copy (fileStore.getFilesPossiblyReadMidWrite).
+      { name: "modified", type: "INTEGER", indexExpression: true },
       { name: "dateTaken", type: "INTEGER" },
       // Minutes east of UTC at capture, when the file records it. dateTaken is
       // local wall-clock time stored as if UTC; minus this it is the true instant.
@@ -117,7 +119,7 @@ export const tables = {
       { name: "fullHash", type: "TEXT" },
       { name: "hashedSize", type: "INTEGER" },
       { name: "hashedModified", type: "INTEGER" },
-      { name: "hashErrorAt", type: "INTEGER" },
+      { name: "hashErrorAt", type: "INTEGER", indexExpression: true },
       { name: "infoProcessedAt", type: "INTEGER", indexExpression: true },
       { name: "exifProcessedAt", type: "INTEGER", indexExpression: true },
       { name: "imageVariantsGeneratedAt", type: "INTEGER", indexExpression: true },

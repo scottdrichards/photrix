@@ -60,6 +60,7 @@ describe("fileSystemScanFolder", () => {
       setMediaRootUnavailable: () => undefined,
       files: {
         addPaths: (paths: string[]) => Promise.resolve(void added.push(...paths)),
+        getIndexedFiles: () => Promise.resolve([]),
         getIndexedPaths: () => Promise.resolve([]),
       },
     } as unknown as InstanceType<typeof IndexDatabase>;

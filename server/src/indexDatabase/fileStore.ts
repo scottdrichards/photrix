@@ -3,7 +3,7 @@ import { attemptSync } from "../common/result.ts";
 import { mimeTypeForFilename } from "../fileHandling/mimeTypes.ts";
 import { getLogger } from "../observability/logger.ts";
 import { deleteFacesStatements } from "../people/store/deleteFacesStatements.ts";
-import type { FileFingerprint, FileRecord } from "./fileRecord.type.ts";
+import type { FileFingerprint, FileRecord, IndexedFile } from "./fileRecord.type.ts";
 import {
   fileRecordToColumnNamesAndValues,
   rowToFileRecord,
@@ -67,6 +67,21 @@ const FINGERPRINT_COLUMNS = "folder, fileName, quickHash, fullHash, hashedSize, 
 const toFingerprint = ({ folder, fileName, ...hashes }: FingerprintRow): FileFingerprint => ({
   relativePath: joinPath(folder, fileName),
   ...hashes,
+});
+
+type IndexedFileRow = {
+  folder: string;
+  fileName: string;
+  sizeInBytes: number | null;
+  modified: number | null;
+  infoRead: 0 | 1;
+};
+const INDEXED_FILE_COLUMNS =
+  "folder, fileName, sizeInBytes, modified, infoProcessedAt IS NOT NULL AS infoRead";
+const toIndexedFile = ({ folder, fileName, infoRead, ...rest }: IndexedFileRow): IndexedFile => ({
+  relativePath: joinPath(folder, fileName),
+  infoRead: infoRead === 1,
+  ...rest,
 });
 
 /**
@@ -398,6 +413,17 @@ export class FileStore {
     );
   }
 
+  /** Records a new mtime (ms) for a file whose bytes were just proven unchanged, so its hashes stay valid. */
+  async setModified(relativePath: string, modified: number): Promise<void> {
+    const { folder, fileName } = splitPath(relativePath);
+    await this.runWithRetry(() =>
+      this.db.run(
+        "UPDATE files SET modified = ?, hashedModified = ? WHERE folder = ? AND fileName = ?",
+        [modified, modified, folder, fileName],
+      ),
+    );
+  }
+
   /** Takes a file out of the hash queue until it is re-synced (it could not be read, or changed mid-read). */
   async markFileHashFailed(relativePath: string): Promise<void> {
     const { folder, fileName } = splitPath(relativePath);
@@ -714,6 +740,31 @@ export class FileStore {
       ...params,
     );
     return rows.map((row) => joinPath(row.folder, row.fileName));
+  }
+
+  /** Every indexed file, optionally scoped to a subfolder, as it was when last read. */
+  async getIndexedFiles(subFolder?: string): Promise<IndexedFile[]> {
+    const { where, params } = folderSubtreeSQL("folder", subFolder ?? "/");
+    const rows = await this.db.all<IndexedFileRow>(
+      `SELECT ${INDEXED_FILE_COLUMNS} FROM files WHERE ${where}`,
+      ...params,
+    );
+    return rows.map(toIndexedFile);
+  }
+
+  /**
+   * Files that may have been read while they were still being written: their
+   * modified time was at or after `sinceMs` when they were read, or they
+   * changed (or failed) while being hashed since then.
+   */
+  async getFilesPossiblyReadMidWrite(sinceMs: number): Promise<IndexedFile[]> {
+    const rows = await this.db.all<IndexedFileRow>(
+      `SELECT ${INDEXED_FILE_COLUMNS} FROM files
+       WHERE (modified >= ? OR hashErrorAt >= ?) AND infoProcessedAt IS NOT NULL`,
+      sinceMs,
+      sinceMs,
+    );
+    return rows.map(toIndexedFile);
   }
 
   /**
