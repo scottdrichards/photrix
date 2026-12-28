@@ -9,6 +9,11 @@
   flex-direction: column;
   justify-content: flex-start;
   cursor: pointer;
+  /* Holding a tile selects it (useLongPressSelect), so iOS must not answer the
+     hold with its own image preview, nor any phone with text selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   min-height: var(--thumbnail-size);
   min-width: calc(min(100%, calc(var(--thumbnail-size) * var(--ratio))));
   flex-basis: calc(var(--thumbnail-size) * var(--ratio));

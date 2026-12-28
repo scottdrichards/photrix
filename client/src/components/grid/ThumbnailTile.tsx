@@ -157,7 +157,6 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     setSelected,
     selectionMode,
     checkedPaths,
-    enterSelectionMode,
     toggleChecked,
   } = useSelectionContext();
   // While this photo is open the viewer carries the name; two elements sharing
@@ -264,12 +263,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     return () => clearTimeout(timer);
   }, [isClose, wantSharp]);
 
-  const longPress = useLongPressSelect(() => {
-    if (!selectionMode) {
-      enterSelectionMode();
-    }
-    toggleChecked(photo);
-  });
+  const longPress = useLongPressSelect(() => toggleChecked(photo));
 
   const handleClick = () => {
     if (longPress.consumeLongPress()) return;
@@ -297,9 +291,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!selectionMode) {
-      enterSelectionMode();
-    }
+    if (longPress.consumeLongPress()) return;
     toggleChecked(photo);
   };
 
@@ -464,7 +456,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
       onClick={handleClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={() => setIsHovered(false)}
-      {...longPress.pointerProps}
+      {...longPress.pressProps}
       aria-label={photo.name}
       aria-pressed={selectionMode ? isChecked : undefined}
     >

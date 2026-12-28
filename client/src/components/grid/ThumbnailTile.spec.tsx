@@ -159,7 +159,6 @@ describe("ThumbnailTile", () => {
       selectPrevious: vi.fn(),
       selectionMode: false,
       checkedPaths: new Set<string>(),
-      enterSelectionMode: vi.fn(),
       exitSelectionMode: vi.fn(),
       toggleChecked: vi.fn(),
     });
@@ -171,7 +170,6 @@ describe("ThumbnailTile", () => {
       setSelected,
       selectionMode: false,
       checkedPaths: new Set<string>(),
-      enterSelectionMode: vi.fn(),
       toggleChecked: vi.fn(),
     });
 
@@ -207,7 +205,6 @@ describe("ThumbnailTile", () => {
         setSelected,
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -241,7 +238,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -270,7 +266,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -292,7 +287,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -320,7 +314,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -345,7 +338,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -362,7 +354,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -383,7 +374,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -411,7 +401,6 @@ describe("ThumbnailTile", () => {
         setSelected: vi.fn(),
         selectionMode: false,
         checkedPaths: new Set<string>(),
-        enterSelectionMode: vi.fn(),
         toggleChecked: vi.fn(),
       });
 
@@ -927,7 +916,6 @@ describe("ThumbnailTile", () => {
       setSelected,
       selectionMode: false,
       checkedPaths: new Set<string>(),
-      enterSelectionMode: vi.fn(),
       toggleChecked: vi.fn(),
     });
     const photo = createPhoto({ livePhotoUrl: "http://localhost/a/1.MOV" });
