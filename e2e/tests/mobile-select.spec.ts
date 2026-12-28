@@ -22,7 +22,8 @@ const openLibrary = async (page: Page) => {
 
 /** Holds a finger on a tile for a second, first dragging it up by `scrollBy`. */
 const hold = async (page: Page, name: string, { scrollBy = 0 } = {}) => {
-  await tile(page, name).scrollIntoViewIfNeeded();
+  // Scrolls to the tile and waits for it to stop moving, without tapping it.
+  await tile(page, name).tap({ trial: true });
   const box = await tile(page, name).boundingBox();
   if (!box) throw new Error(`${name} should be on screen`);
   const x = box.x + box.width / 2;

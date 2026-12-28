@@ -90,6 +90,30 @@ describe("holding a thumbnail", () => {
     expect(state).toHaveTextContent("open: a/2.jpg");
   });
 
+  it("ignores the lift even when something else has moved under the finger", () => {
+    const { first, second, state } = renderTiles();
+
+    fireEvent.pointerDown(first, finger);
+    wait(600);
+    fireEvent.pointerUp(second, finger);
+    fireEvent.click(second);
+    expect(state).toHaveTextContent("checked: a/1.jpg, open: null");
+
+    // Only that one click: the next tap counts.
+    tap(second);
+    expect(state).toHaveTextContent("checked: a/1.jpg a/2.jpg");
+  });
+
+  it("counts the next tap when the phone sends no click for the lift", () => {
+    const { first, second, state } = renderTiles();
+
+    fireEvent.pointerDown(first, finger);
+    wait(600);
+    fireEvent.pointerUp(first, finger);
+    tap(second);
+    expect(state).toHaveTextContent("checked: a/1.jpg a/2.jpg");
+  });
+
   it("takes the phone's image menu as the long press instead of showing it", () => {
     const { first, state } = renderTiles();
 

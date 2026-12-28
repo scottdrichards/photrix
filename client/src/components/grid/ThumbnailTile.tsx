@@ -263,10 +263,9 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
     return () => clearTimeout(timer);
   }, [isClose, wantSharp]);
 
-  const longPress = useLongPressSelect(() => toggleChecked(photo));
+  const longPressProps = useLongPressSelect(() => toggleChecked(photo));
 
   const handleClick = () => {
-    if (longPress.consumeLongPress()) return;
     if (selectionMode) {
       toggleChecked(photo);
       return;
@@ -291,7 +290,6 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (longPress.consumeLongPress()) return;
     toggleChecked(photo);
   };
 
@@ -456,7 +454,7 @@ export const ThumbnailTile: React.FC<Props> = (props) => {
       onClick={handleClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={() => setIsHovered(false)}
-      {...longPress.pressProps}
+      {...longPressProps}
       aria-label={photo.name}
       aria-pressed={selectionMode ? isChecked : undefined}
     >

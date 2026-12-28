@@ -5,9 +5,31 @@ const LONG_PRESS_MS = 500;
 const MOVE_TOLERANCE_PX = 10;
 
 /**
- * Holding a tile runs `onLongPress`. Lifting early, scrolling, or a second
- * finger cancels it. `consumeLongPress` tells the click that ends a long press
- * to do nothing, since the press already acted.
+ * Drops the click that lifting the finger makes, since the press already acted.
+ * It is caught at the window because selecting changes the page: by now the
+ * selection bar, or another tile, may be what lies under the finger. Some
+ * phones send no such click, so the next press or key stops the wait.
+ */
+const ignoreLiftClick = () => {
+  const wait = new AbortController();
+  const options = { capture: true, signal: wait.signal };
+  const stop = () => wait.abort();
+  window.addEventListener("pointerdown", stop, options);
+  window.addEventListener("keydown", stop, options);
+  window.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      stop();
+    },
+    options,
+  );
+};
+
+/**
+ * Handlers that run `onLongPress` when a tile is held. Lifting early, scrolling,
+ * or a second finger cancels it.
  *
  * On a touch screen the browser has its own idea of what holding an image
  * means, at about the same moment, and once it acts the page's touch is
@@ -29,6 +51,7 @@ export const useLongPressSelect = (onLongPress: () => void) => {
   const trigger = () => {
     cancel();
     triggeredRef.current = true;
+    ignoreLiftClick();
     onLongPress();
   };
 
@@ -56,22 +79,12 @@ export const useLongPressSelect = (onLongPress: () => void) => {
     if (pressRef.current.isTouch) e.preventDefault();
   };
 
-  /** True once, for the click that ends a long press. */
-  const consumeLongPress = () => {
-    if (!triggeredRef.current) return false;
-    triggeredRef.current = false;
-    return true;
-  };
-
   return {
-    consumeLongPress,
-    pressProps: {
-      onPointerDown,
-      onPointerUp: cancel,
-      onPointerMove,
-      onPointerCancel: cancel,
-      onContextMenu,
-      onDragStart,
-    },
+    onPointerDown,
+    onPointerUp: cancel,
+    onPointerMove,
+    onPointerCancel: cancel,
+    onContextMenu,
+    onDragStart,
   };
 };
