@@ -69,9 +69,16 @@
 
 @media (max-width: 900px) {
   .bar {
+    /* left: 50% alone would cap the bar at half the screen: four rows on a
+       phone, over the photos still to be picked. */
+    width: max-content;
     flex-wrap: wrap;
     justify-content: center;
     border-radius: var(--radius-md, 8px);
+  }
+
+  .divider {
+    display: none;
   }
 }
 

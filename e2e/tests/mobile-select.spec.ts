@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Selecting several photos on a phone: hold one to start, tap the others.
+// Headless Chromium never opens a phone's image menu on a hold, so refusing that
+// menu is covered by ThumbnailTile.longPress.spec.tsx and by trying a real phone.
 
 const FIRST = "GrandCanyon_2024-06-12.jpg";
 const SECOND = "no_metadata.jpg";
@@ -18,7 +20,7 @@ const openLibrary = async (page: Page) => {
   }).toPass({ timeout: 150_000, intervals: [10_000] });
 };
 
-/** Real touch input, so Chromium's own long-press handling runs too. */
+/** Holds a finger on a tile for a second, first dragging it up by `scrollBy`. */
 const hold = async (page: Page, name: string, { scrollBy = 0 } = {}) => {
   await tile(page, name).scrollIntoViewIfNeeded();
   const box = await tile(page, name).boundingBox();
@@ -45,18 +47,11 @@ test.describe("selecting photos on a phone", () => {
 
   test("holding a photo starts a selection that taps add to", async ({ page }) => {
     await openLibrary(page);
-    await page.evaluate(() => {
-      window.addEventListener("contextmenu", (e) => {
-        document.body.dataset.browserMenu = e.defaultPrevented ? "refused" : "shown";
-      });
-    });
     const bar = page.getByRole("toolbar", { name: "Selection tagging actions" });
 
     await hold(page, FIRST);
     await expect(bar).toContainText("1 selected");
     await expect(tile(page, FIRST)).toHaveAttribute("aria-pressed", "true");
-    // The browser asked to open its image menu, and the page said no.
-    await expect(page.locator("body")).toHaveAttribute("data-browser-menu", "refused");
     // Lifting the finger didn't open the photo.
     await expect(page.locator("dialog[open]")).toHaveCount(0);
 

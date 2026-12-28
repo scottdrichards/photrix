@@ -19,11 +19,12 @@ const SHARE_FAILED_MESSAGE_MS = 4_000;
 
 export const ShareButton = () => {
   const { filter } = useFilter();
-  const { checkedPaths, items } = useSelectionContext();
+  const { selectionMode, checkedPaths, items } = useSelectionContext();
   // With photos checked, Share means those photos (a fixed link, or the files);
   // with none, it means the view, as a live link.
   const [selectionSheetOpen, setSelectionSheetOpen] = useState(false);
-  const checkedPhotos = items.filter((item) => checkedPaths.has(item.path));
+  const checkedPhotos =
+    selectionMode && checkedPaths.size > 0 ? items.filter((item) => checkedPaths.has(item.path)) : [];
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [modal, setModal] = useState<ShareModalState>(null);
