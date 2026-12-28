@@ -29,7 +29,13 @@ const addPhoto = async (
   similarity: number,
   description?: string,
 ) => {
-  await db.files.addFile({ folder, fileName, mimeType: "image/jpeg", description });
+  await db.files.addFile({
+    folder,
+    fileName,
+    mimeType: "image/jpeg",
+    description,
+    exifProcessedAt: new Date(),
+  });
   await db.analysis.saveImageEmbedding(
     `${folder}${fileName}`,
     Float32Array.from([similarity, Math.sqrt(1 - similarity ** 2)]),

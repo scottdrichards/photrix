@@ -1879,14 +1879,22 @@ describe("IndexDatabase", () => {
         // More near misses than one search reads: "vacation" holds "cat".
         for (let i = 0; i < 12; i++) {
           await db.files.addFile(
-            createRecord(`a/old${i}.mp4`, { mimeType: "video/mp4", dateTaken: new Date(2010, 0, i + 1) }),
+            createRecord(`a/old${i}.mp4`, {
+              mimeType: "video/mp4",
+              dateTaken: new Date(2010, 0, i + 1),
+              exifProcessedAt: new Date(),
+            }),
           );
           await db.analysis.saveAudioTranscription(`a/old${i}.mp4`, [
             { start: 0, end: 1, text: "our vacation" },
           ]);
         }
         await db.files.addFile(
-          createRecord("b/new.mp4", { mimeType: "video/mp4", dateTaken: new Date(2020, 0, 1) }),
+          createRecord("b/new.mp4", {
+            mimeType: "video/mp4",
+            dateTaken: new Date(2020, 0, 1),
+            exifProcessedAt: new Date(),
+          }),
         );
         await db.analysis.saveAudioTranscription("b/new.mp4", [{ start: 0, end: 1, text: "the cat" }]);
 
