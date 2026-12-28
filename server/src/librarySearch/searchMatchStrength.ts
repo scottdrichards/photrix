@@ -16,6 +16,11 @@ import type { ScoreStats } from "../indexDatabase/vectorIndex/vectorSet.ts";
  * The best of N unrelated photos already sits above the mean by chance, more
  * so the bigger the library, so the bar is the z the best of N would reach by
  * chance (the expected maximum of N normal draws) plus a margin.
+ *
+ * Every number here must describe the same set of photos. The best of one small
+ * folder held to the bar for the whole library reads as weak however well it
+ * matches, which is why `searchLibrary` settles a filtered search's verdict on
+ * everything the caller may search.
  */
 
 /** Below this many compared photos the spread says too little to judge. */

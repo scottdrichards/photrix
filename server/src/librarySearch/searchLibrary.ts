@@ -9,6 +9,7 @@ import { config } from "../config/config.ts";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import type { ScoredSearchHits } from "../indexDatabase/analysisSearch.ts";
+import { filterToSQL } from "../indexDatabase/filterToSQL.ts";
 import { getLogger } from "../observability/logger.ts";
 import { fuseRankings, type FusedResult, type SearchResult } from "./searchRanking.ts";
 import { judgeMatchStrength, type MatchStrength } from "./searchMatchStrength.ts";
@@ -93,12 +94,21 @@ export const searchLibrary = async (
   {
     query,
     filter,
+    within,
     sources = SEARCH_SOURCES,
     candidateLimit,
   }: {
     query: string;
     /** Bounds every source: a share's filter, the folder, the user's filters. */
     filter: FilterElement;
+    /**
+     * Everything the caller may search: `{}` for the owner, the share's scope
+     * for a visitor. `filter` must stay inside it. Whether anything matched well
+     * is judged across all of it, so narrowing to a folder never hides a match
+     * the wider search shows. Never wider than the caller may see: the verdict
+     * would tell a visitor what the rest of the library holds.
+     */
+    within: FilterElement;
     sources?: Iterable<SearchSource>;
     /** The most hits each individual search returns. */
     candidateLimit: number;
@@ -167,48 +177,47 @@ export const searchLibrary = async (
     );
   };
 
-  // Run the enabled searches in parallel; failures in audio workers are
+  // Run the wanted searches in parallel; failures in audio workers are
   // non-fatal. A disabled source resolves to `[]` without touching its worker,
   // so the slow embedding models are never invoked when their source is off.
-  const noResults = Promise.resolve<SearchResult[]>([]);
+  // The query is embedded once, however often it is searched.
   const { analysis } = database;
-  const [clipResult, clapResult, transcriptResult, metadataResult, captionResult, pathResult] =
-    await Promise.allSettled([
-      useSemantic
-        ? timed(
-            "clip",
-            (async () => {
-              const queryVector = await timeStage("clipEmbed", embedText(query));
-              return timeStage(
-                "clipScan",
-                analysis.semanticSearch(queryVector, filter, candidateLimit),
-              );
-            })(),
-          )
-        : noResults,
-      useSemantic
-        ? timed(
-            "clap",
-            (async () => {
-              const queryVector = await timeStage("clapEmbed", embedTextWithClap(query));
-              return timeStage(
-                "clapScan",
-                analysis.audioSemanticSearch(queryVector, filter, candidateLimit),
-              );
-            })(),
-          )
-        : noResults,
-      useText
-        ? timed("transcript", analysis.audioTranscriptSearch(query, filter, candidateLimit))
-        : noResults,
-      useText
-        ? timed("metadata", analysis.metadataSearch(query, filter, candidateLimit))
-        : noResults,
-      useText
-        ? timed("caption", analysis.captionSearch(query, filter, candidateLimit))
-        : noResults,
-      useText ? timed("path", analysis.pathSearch(query, filter, candidateLimit)) : noResults,
+  let clipVector: Promise<Float32Array> | undefined;
+  let clapVector: Promise<Float32Array> | undefined;
+  const runSearches = (
+    where: FilterElement,
+    suffix: "" | "Within",
+    isWanted: (label: string) => boolean,
+  ) => {
+    const run = (label: string, search: () => Promise<SearchResult[]>) =>
+      isWanted(label)
+        ? timed(`${label}${suffix}`, search())
+        : Promise.resolve<SearchResult[]>([]);
+    return Promise.allSettled([
+      run("clip", async () => {
+        const vector = await (clipVector ??= timeStage("clipEmbed", embedText(query)));
+        return timeStage(
+          `clip${suffix}Scan`,
+          analysis.semanticSearch(vector, where, candidateLimit),
+        );
+      }),
+      run("clap", async () => {
+        const vector = await (clapVector ??= timeStage("clapEmbed", embedTextWithClap(query)));
+        return timeStage(
+          `clap${suffix}Scan`,
+          analysis.audioSemanticSearch(vector, where, candidateLimit),
+        );
+      }),
+      run("transcript", () => analysis.audioTranscriptSearch(query, where, candidateLimit)),
+      run("metadata", () => analysis.metadataSearch(query, where, candidateLimit)),
+      run("caption", () => analysis.captionSearch(query, where, candidateLimit)),
+      run("path", () => analysis.pathSearch(query, where, candidateLimit)),
     ]);
+  };
+  const isEnabled = (label: string) =>
+    label === "clip" || label === "clap" ? useSemantic : useText;
+  const [clipResult, clapResult, transcriptResult, metadataResult, captionResult, pathResult] =
+    await runSearches(filter, "", isEnabled);
 
   // Apply the per-source relevance floor and record the raw cosine distribution
   // so the floors can be calibrated against real queries. `applyFloor` runs
@@ -258,8 +267,9 @@ export const searchLibrary = async (
     log.debug({ source: label, ...info }, "search source scores");
     return kept;
   };
-  const clipHits = applyFloor("clip", clipResult, config().search.clipMinSimilarity);
-  const clapHits = applyFloor("clap", clapResult, config().search.clapMinSimilarity);
+  const { clipMinSimilarity, clapMinSimilarity, weakMatchMargin } = config().search;
+  const clipHits = applyFloor("clip", clipResult, clipMinSimilarity);
+  const clapHits = applyFloor("clap", clapResult, clapMinSimilarity);
 
   // The SQL text searches report a plain count; the embedding ones were
   // already recorded by applyFloor with their score distribution.
@@ -303,21 +313,64 @@ export const searchLibrary = async (
 
   // Nothing but CLIP's least-unlike photos? Then the search says so and shows
   // only the closest few, rather than the whole library ranked as if it matched.
-  const clipValue =
-    useSemantic && clipResult.status === "fulfilled"
-      ? (clipResult.value as ScoredSearchHits<SearchResult>)
-      : undefined;
-  const strength = judgeMatchStrength({
-    otherHits:
-      clapHits.length +
+  const judge = (
+    clip: PromiseSettledResult<SearchResult[]>,
+    otherHits: number,
+  ): MatchStrength => {
+    const hits: ScoredSearchHits<SearchResult> | undefined =
+      clip.status === "fulfilled" ? clip.value : undefined;
+    const best = hits?.[0]?.similarity;
+    return judgeMatchStrength({
+      otherHits,
+      clipBest: best !== undefined && best >= clipMinSimilarity ? best : undefined,
+      clipStats: hits?.scoreStats,
+      margin: weakMatchMargin,
+    });
+  };
+
+  // The verdict on the whole of `within`, for a search that looks weak inside a
+  // narrower `filter`. "Birthday cake" matches captions elsewhere in the library
+  // but none in one folder, whose cakes are then only CLIP hits: judged alone,
+  // that folder's search showed 8 photos where the unfiltered one showed 12 of
+  // the same folder. A search that failed above is not waited for again.
+  const judgeWithin = async (): Promise<MatchStrength> => {
+    const failed = new Set(
+      Object.entries({
+        clip: clipResult,
+        clap: clapResult,
+        transcript: transcriptResult,
+        metadata: metadataResult,
+        caption: captionResult,
+        path: pathResult,
+      }).flatMap(([label, { status }]) => (status === "rejected" ? [label] : [])),
+    );
+    const [clip, clap, ...text] = await runSearches(
+      within,
+      "Within",
+      (label) => isEnabled(label) && !failed.has(label),
+    );
+    const hitsOf = (result: PromiseSettledResult<SearchResult[]>) => {
+      if (result.status === "fulfilled") return result.value;
+      log.warn({ reason: reasonText(result.reason) }, "judging the wider search failed");
+      return [];
+    };
+    return judge(clip, [
+      ...hitsOf(clap).filter(({ similarity }) => similarity >= clapMinSimilarity),
+      ...text.flatMap(hitsOf),
+    ].length);
+  };
+
+  const isNarrowed =
+    JSON.stringify(filterToSQL(filter)) !== JSON.stringify(filterToSQL(within));
+  const ownStrength = judge(
+    clipResult,
+    clapHits.length +
       metadataHits.length +
       captionHits.length +
       transcriptHits.length +
       pathHits.length,
-    clipBest: clipHits[0]?.similarity,
-    clipStats: clipValue?.scoreStats,
-    margin: config().search.weakMatchMargin,
-  });
+  );
+  const strength = ownStrength.weak && isNarrowed ? await judgeWithin() : ownStrength;
   diagnostics.matchStrength = strength;
 
   const part = (

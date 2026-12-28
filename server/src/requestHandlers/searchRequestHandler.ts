@@ -10,6 +10,7 @@ import {
 } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { filterToSQL } from "../indexDatabase/filterToSQL.ts";
+import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import { getLogger } from "../observability/logger.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { countFilesPerSource, sortSearchResults } from "../librarySearch/searchRanking.ts";
@@ -139,6 +140,7 @@ export const searchRequestHandler = async (
     await searchLibrary(database, {
       query: q,
       filter: dbFilter,
+      within: (shareFilter ?? {}) as FilterElement,
       sources: enabledSources,
       candidateLimit: CANDIDATE_LIMIT,
     });
@@ -176,8 +178,13 @@ export const searchRequestHandler = async (
   };
 
   // Nothing matched well? Then show only the closest few. The client can ask
-  // for everything anyway with `all=1`.
-  const closestOnly = strength.weak && url.searchParams.get("all") !== "1";
+  // for everything anyway with `all=1`. A shared search's own query is never
+  // judged again: its scope is already the files that search showed its owner,
+  // and the scope alone may lack the match that made it a good one.
+  const isSharedQuery =
+    shareScope?.searchResults === true && shareScope.semanticQuery?.trim() === q;
+  const weak = strength.weak && !isSharedQuery;
+  const closestOnly = weak && url.searchParams.get("all") !== "1";
 
   // Feedback #113: the count of every floor-passing candidate before the
   // display page gets sliced off it — see CANDIDATE_LIMIT above for why this
@@ -228,7 +235,7 @@ export const searchRequestHandler = async (
     items,
     total,
     totalIsLowerBound,
-    ...(strength.weak ? { noGoodMatch: true, closestOnly } : {}),
+    ...(weak ? { noGoodMatch: true, closestOnly } : {}),
     query: q,
     sourceStatus,
     ...(debug ? { _diagnostics: diagnostics } : {}),
