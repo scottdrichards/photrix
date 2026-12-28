@@ -10,7 +10,6 @@ import {
 } from "@photrix/filter-contract";
 import type { IndexDatabase } from "../indexDatabase/indexDatabase.ts";
 import { filterToSQL } from "../indexDatabase/filterToSQL.ts";
-import type { FilterElement } from "../indexDatabase/indexDatabase.type.ts";
 import { getLogger } from "../observability/logger.ts";
 import { writeJson } from "../common/writeJson.ts";
 import { countFilesPerSource, sortSearchResults } from "../librarySearch/searchRanking.ts";
@@ -140,7 +139,7 @@ export const searchRequestHandler = async (
     await searchLibrary(database, {
       query: q,
       filter: dbFilter,
-      within: (shareFilter ?? {}) as FilterElement,
+      within: shareFilter ?? {},
       sources: enabledSources,
       candidateLimit: CANDIDATE_LIMIT,
     });
