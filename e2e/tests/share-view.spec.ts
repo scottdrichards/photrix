@@ -40,7 +40,7 @@ test("a shared search opens on the same search", async ({ page, browser }) => {
   await searchBox(page).fill("canyon photos");
   await searchBox(page).press("Enter");
   await expect(chips(page)).toContainText("Photos only");
-  await page.getByRole("button", { name: "Share", exact: true }).tap();
+  await page.getByRole("button", { name: "Share current view" }).tap();
   await expect(page.getByRole("dialog", { name: "Share this view" })).toContainText(
     "your search “canyon photos”",
   );
