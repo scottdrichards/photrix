@@ -20,14 +20,39 @@ const openLibrary = async (page: Page) => {
   }).toPass({ timeout: 150_000, intervals: [10_000] });
 };
 
+/**
+ * Brings a tile to the middle of the screen and returns its centre, once the
+ * tile has stopped moving and nothing lies over it. Tiles above grow as their
+ * pictures load, which pushes a tile measured too early under the view toggle or
+ * off the screen. A raw touch then lands there: Playwright only checks what a
+ * finger would hit for its own `tap`.
+ */
+const settledCentre = async (page: Page, name: string) => {
+  let previous = "";
+  let centre = { x: 0, y: 0 };
+  await expect(async () => {
+    const now = await tile(page, name).evaluate((el) => {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const at = { x: x + width / 2, y: y + height / 2 };
+      return {
+        at,
+        place: [x, y + window.scrollY, width, height].join(),
+        isOnTop: el.contains(document.elementFromPoint(at.x, at.y)),
+      };
+    });
+    const isStill = now.place === previous;
+    previous = now.place;
+    centre = now.at;
+    expect(isStill, `${name} should have stopped moving`).toBe(true);
+    expect(now.isOnTop, `nothing should lie over ${name}`).toBe(true);
+  }).toPass({ timeout: 60_000, intervals: [500] });
+  return centre;
+};
+
 /** Holds a finger on a tile for a second, first dragging it up by `scrollBy`. */
 const hold = async (page: Page, name: string, { scrollBy = 0 } = {}) => {
-  // Scrolls to the tile and waits for it to stop moving, without tapping it.
-  await tile(page, name).tap({ trial: true });
-  const box = await tile(page, name).boundingBox();
-  if (!box) throw new Error(`${name} should be on screen`);
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = await settledCentre(page, name);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
