@@ -74,7 +74,7 @@ test.afterEach(async ({ page }, info) => {
     dialog: !!document.querySelector("dialog[open]"),
     bars: [...document.querySelectorAll("[role=toolbar]")].map((b) => b.getAttribute("aria-label") + ":" + b.textContent?.slice(0, 40)),
     tiles: [...document.querySelectorAll("[data-testid=thumbnail-grid] button[aria-label]")].map((b) => { const r = b.getBoundingClientRect(); return `${b.getAttribute("aria-label")}|${b.getAttribute("aria-pressed")}|${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)}`; }).slice(0, 14),
-  })))));
+  }))));
 });
 
 test.describe("selecting photos on a phone", () => {
