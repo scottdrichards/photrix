@@ -233,6 +233,8 @@ const resolveSearchResultsShareFilter = async (
   const { ranked, strength, parts } = await searchLibrary(database, {
     query: shareScope.semanticQuery?.trim() ?? "",
     filter: withoutExcluded(base),
+    // Judged as the owner's own search was, so the link holds what they saw.
+    within: {},
     ...(shareScope.searchSources ? { sources: shareScope.searchSources } : {}),
     candidateLimit: SHARED_SEARCH_MAX_FILES,
   });

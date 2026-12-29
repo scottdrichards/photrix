@@ -112,7 +112,9 @@ export class AnalysisSearch {
       return [];
     }
 
-    const candidateLimit = Math.min(Math.max(limit * 10, limit), 500);
+    // Newest first, so which rows a very common word keeps doesn't depend on the
+    // filter's query plan: a folder's search keeps all the whole library's does.
+    const candidateLimit = Math.max(limit, Math.min(limit * 10, 500));
     const transcriptWhere = terms
       .map(() => "LOWER(audioTranscript) LIKE ? ESCAPE '\\'")
       .join(" AND ");
@@ -124,6 +126,7 @@ export class AnalysisSearch {
         WHERE audioTranscript IS NOT NULL
           AND ${transcriptWhere}
           ${whereClause ? `AND (${whereClause})` : ""}
+        ORDER BY COALESCE(dateTaken, created, modified) DESC
         LIMIT ?`,
       ...transcriptParams,
       ...whereParams,
