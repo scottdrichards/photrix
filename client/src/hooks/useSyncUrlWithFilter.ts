@@ -41,7 +41,7 @@ export const useSyncUrlWithFilter = (
   nav: UrlNavState,
   onNavigate: (next: UrlNavState) => void,
 ): void => {
-  const { filter, setFilter } = useFilter();
+  const { filter, setFilter, interpretation } = useFilter();
   const { view, replace, previewPath } = nav;
   const { personId, groupId } = nav.people;
 
@@ -53,7 +53,7 @@ export const useSyncUrlWithFilter = (
 
   useEffect(() => {
     const nextUrl = buildAppUrl(
-      { view, filter, people: { personId, groupId }, preview: previewPath },
+      { view, filter, interpretation, people: { personId, groupId }, preview: previewPath },
       window.location.search,
     );
     if (currentUrl() === nextUrl) {
@@ -76,7 +76,7 @@ export const useSyncUrlWithFilter = (
     } else {
       window.history.replaceState(null, "", nextUrl);
     }
-  }, [filter, view, personId, groupId, previewPath, replace]);
+  }, [filter, interpretation, view, personId, groupId, previewPath, replace]);
 
   useEffect(() => {
     const handlePopState = () => {

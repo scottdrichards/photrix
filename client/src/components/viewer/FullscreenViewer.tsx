@@ -20,6 +20,9 @@ import { EditSvgDefs } from "./photoEdit/EditSvgDefs";
 import { SwipePhotoViewer } from "./SwipePhotoViewer";
 import { isSharedView } from "../../hooks/useShareFilter";
 import { cx } from "../../cx";
+import { parseAppUrlState } from "../../filterUrlState";
+import { useViewShare } from "../../useViewShare";
+import { useOptionalFilter } from "../filter/FilterContext";
 import { photoViewTransitionName } from "../viewTransition";
 import css from "./FullscreenViewer.module.css";
 import { useVideoPlayback } from "./useVideoPlayback";
@@ -99,6 +102,15 @@ export function FullscreenViewer() {
   const [showFileInfo, setShowFileInfo] = useState(false);
   const aiDescription = useAiDescription(photo, showFileInfo);
   const [exportMode, setExportMode] = useState<"share" | "download" | null>(null);
+
+  const view = useOptionalFilter();
+  const viewShare = useViewShare({
+    filter: view?.filter ?? {},
+    interpretation: view?.interpretation ?? null,
+    // The photo may be open from a person's page, which the address bar names.
+    tab: parseAppUrlState(window.location),
+    portalRoot: dialogRef.current,
+  });
 
   const video = useVideoPlayback({ photo, videoRef, playbackOperationIdRef });
   usePauseWhenAppHidden(videoRef);
@@ -243,9 +255,16 @@ export function FullscreenViewer() {
               mode={exportMode}
               portalRoot={dialogRef.current}
               canLink={!READ_ONLY}
+              search={viewShare.search}
+              viewLink={
+                viewShare.isWholeLibrary
+                  ? undefined
+                  : { holds: viewShare.holds, share: () => viewShare.share(photo.path) }
+              }
               onClose={() => setExportMode(null)}
             />
           )}
+          {viewShare.dialogs}
           <div className={css.viewerLayout} data-chrome-hidden={chrome.hidden || undefined}>
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
             <div

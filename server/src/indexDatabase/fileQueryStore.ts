@@ -83,6 +83,16 @@ export class FileQueryStore {
     return (result?.count ?? 0) > 0;
   }
 
+  /** Every folder holding at least one file that matches. */
+  async matchingFolders(filter: FilterElement): Promise<string[]> {
+    const { where, params } = filterToSQL(filter);
+    const rows = await this.db.all<{ folder: string }>(
+      `SELECT DISTINCT folder FROM files${where ? ` WHERE ${where}` : ""}`,
+      ...params,
+    );
+    return rows.map(({ folder }) => folder);
+  }
+
   async queryFiles<TMetadata extends Array<keyof FileRecord>>(
     options: QueryOptions,
   ): Promise<QueryResult<TMetadata>> {

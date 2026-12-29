@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import type { ClientFilterState } from "@photrix/filter-contract";
-import { createFilterStateFromUrl } from "../../filterUrlState";
+import { createFilterStateFromUrl, createInterpretationFromUrl } from "../../filterUrlState";
+import type { ActiveInterpretation } from "../../searchInterpretation";
 export type { MediaTypeFilter } from "@photrix/filter-contract";
 
 /**
@@ -20,6 +21,12 @@ type FilterContextValue = {
   setFilter: (
     update: Partial<FilterState> | ((prev: FilterState) => FilterState),
   ) => void;
+  /**
+   * The typed search behind some of the filters, which the search bar shows as
+   * chips. Beside the filter rather than in it: changing it alone re-runs nothing.
+   */
+  interpretation: ActiveInterpretation | null;
+  setInterpretation: (next: ActiveInterpretation | null) => void;
 };
 
 const FilterContext = createContext<FilterContextValue | null>(null);
@@ -59,7 +66,14 @@ export const FilterProvider = ({ children }: FilterProviderProps) => {
     );
   }, []);
 
-  const value = useMemo(() => ({ filter, setFilter }), [filter, setFilter]);
+  const [interpretation, setInterpretation] = useState<ActiveInterpretation | null>(() =>
+    createInterpretationFromUrl(window.location),
+  );
+
+  const value = useMemo(
+    () => ({ filter, setFilter, interpretation, setInterpretation }),
+    [filter, setFilter, interpretation],
+  );
 
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;
 };

@@ -251,4 +251,94 @@ describe("selection share links", () => {
     const listed = await request("/api/account/share-links", { token: session });
     expect(listed.body).toContain(token);
   });
+
+  it("puts the search the files were picked from in the title", async () => {
+    const response = await request("/api/auth/share-selection", {
+      method: "POST",
+      token: session,
+      body: { paths: IN_LIST, search: "canyon" },
+    });
+    expect((JSON.parse(response.body) as { label: string }).label).toMatch(/^2 photos · “canyon”/);
+  });
+
+  describe("a link to the current view", () => {
+    const mintView = async (body: Record<string, unknown>) => {
+      const response = await request("/api/auth/share-token", {
+        method: "POST",
+        token: session,
+        body,
+      });
+      expect(response.status).toBe(200);
+      return (JSON.parse(response.body) as { token: string }).token;
+    };
+    const search = async (query: string, token: string): Promise<string[]> => {
+      const response = await request(`/api/search?q=${query}&sources=text&limit=200`, { token });
+      expect(response.status).toBe(200);
+      return (
+        JSON.parse(response.body) as { items: Array<{ folder: string; fileName: string }> }
+      ).items
+        .map((item) => `${item.folder}${item.fileName}`)
+        .sort();
+    };
+    // Text matching only, so no model is needed: "burst" is a folder's name.
+    const burstSearch = {
+      filter: {},
+      semanticQuery: "burst",
+      searchSources: ["text"],
+      view: "/?q=burst&sources=text&sort=date%3Aasc",
+    };
+
+    it("opens on the search, with the same results the owner saw", async () => {
+      const token = await mintView(burstSearch);
+      const found = await search("burst", session);
+      expect(found).toEqual(expect.arrayContaining(["/Burst/IMG_3001.jpg"]));
+      expect(await search("burst", token)).toEqual(found);
+
+      const page = await request(`/share?token=${token}`);
+      expect(page.status).toBe(200);
+      expect(page.body).toContain(
+        `window.location.replace("./?token=${token}&q=burst&sources=text&sort=date%3Aasc")`,
+      );
+    });
+
+    it("lets a visitor reach nothing past the results, whatever they ask for", async () => {
+      const token = await mintView(burstSearch);
+      const outside = "/Trip/GrandCanyon_2024-06-12.jpg";
+
+      expect((await file("/Burst/IMG_3001.jpg", token)).status).toBe(200);
+      expect((await file(outside, token)).status).toBe(403);
+      expect(await search("trip", session)).toContain(outside);
+      expect(await search("trip", token)).toEqual([]);
+      expect(await listing(token)).toEqual(await search("burst", session));
+    });
+
+    it("takes no access from the view: a wider view opens no more files", async () => {
+      const token = await mintView({
+        filter: { folder: { folder: "/Trip", recursive: true } },
+        view: "/?q=burst",
+      });
+      expect((await file("/Burst/IMG_3001.jpg", token)).status).toBe(403);
+      expect(await search("burst", token)).toEqual([]);
+    });
+
+    it("stays live: a photo added later that the search finds is in it", async () => {
+      const token = await mintView(burstSearch);
+      copyFileSync(
+        path.join(mediaRoot, "Burst", "IMG_3001.jpg"),
+        path.join(mediaRoot, "Burst", "Added_later.jpg"),
+      );
+      await database.files.addPaths(["Burst/Added_later.jpg"]);
+      expect(await search("burst", token)).toContain("/Burst/Added_later.jpg");
+    });
+
+    it("shows whole folders when the view did, and no other folder", async () => {
+      const token = await mintView({
+        filter: { fileName: "IMG_3001.jpg" },
+        expandToFolder: true,
+        view: "/?expand=1",
+      });
+      expect((await file("/Burst/IMG_3002.jpg", token)).status).toBe(200);
+      expect((await file("/Trip/GrandCanyon_2024-06-12.jpg", token)).status).toBe(403);
+    });
+  });
 });

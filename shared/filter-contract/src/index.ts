@@ -206,11 +206,33 @@ export const normalizeSearchSources = (values: readonly unknown[]): SearchSource
   return SEARCH_SOURCES.filter((source) => kinds.has(source));
 };
 
+/**
+ * The most files one shared search opens: its best matches. Picture search
+ * ranks the whole library for any words at all, so a link bounded only by the
+ * words would open nearly everything. Also the depth `/api/search` ranks to when
+ * results are sorted by date or rating, so a sorted view shares all it shows.
+ */
+export const SHARED_SEARCH_MAX_FILES = 1_000;
+
 export type ShareScope<TFilter = unknown> = {
   filter: TFilter;
   semanticQuery?: string;
   searchSources?: SearchSource[];
-  sortBy?: SortOption;
+  /** The view had "whole folders" on: every file in each folder that holds a match. */
+  expandToFolder?: boolean;
+  /**
+   * Where in the app the link opens: an app path and query (`/2024/trip?q=beach`),
+   * so a visitor lands on the search, filters, order and photo the owner was
+   * looking at. It only sets up the page. What the link may open is everything
+   * above, enforced by the server whatever the page asks for.
+   */
+  view?: string;
+  /**
+   * With `semanticQuery`: the link opens the files that search finds, best
+   * matches first, up to a cap. Set by the server only. Links minted before this
+   * existed lack it and stay bounded by similarity alone.
+   */
+  searchResults?: boolean;
   /**
    * The owner deliberately shared the whole library (feedback #187). Without
    * it, a filter that restricts nothing is refused, so an accidental or

@@ -16,6 +16,11 @@ import {
   type SearchSource,
   type SortOption,
 } from "@photrix/filter-contract";
+import {
+  parseInterpretation,
+  serializeChips,
+  type ActiveInterpretation,
+} from "./searchInterpretation";
 
 /**
  * Single serialize/deserialize layer between application state and the URL.
@@ -32,6 +37,9 @@ import {
  *   preview=<file path> the fullscreen viewer is open on this photo
  *   includeSubfolders=false
  *   q=sunset            semantic query
+ *   asked=<typed search>        with chips=: the search as typed, when the AI step
+ *   chips=<JSON>                turned part of it into filters (the filters keep
+ *                               their own params; these are what the chips say)
  *   sources=image,transcript   enabled search sources (omitted when all are on)
  *   sort=rating:desc    non-default ordering
  *   media=photo         media type (omitted for "all")
@@ -77,6 +85,8 @@ export type AppUrlState = {
    * selection.
    */
   preview: string | null;
+  /** The typed search behind the current filters, when the AI step made some of them. */
+  interpretation?: ActiveInterpretation | null;
 };
 
 /**
@@ -317,12 +327,25 @@ export const createFilterStateFromUrl = (location: {
   };
 };
 
+export const createInterpretationFromUrl = (location: {
+  pathname: string;
+  search: string;
+}): ActiveInterpretation | null => {
+  const params = new URLSearchParams(location.search);
+  return parseInterpretation(
+    params.get("asked"),
+    params.get("chips"),
+    createFilterStateFromUrl(location),
+  );
+};
+
 export const parseAppUrlState = (location: {
   pathname: string;
   search: string;
 }): AppUrlState => ({
   view: readViewModeFromSearch(location.search),
   filter: createFilterStateFromUrl(location),
+  interpretation: createInterpretationFromUrl(location),
   people: readPeopleSelectionFromSearch(location.search),
   preview: readPreviewFromSearch(location.search),
 });
@@ -339,7 +362,7 @@ const buildAppSearchParams = (
   state: AppUrlState,
   currentSearch = "",
 ): URLSearchParams => {
-  const { filter, view, people, preview } = state;
+  const { filter, view, people, preview, interpretation } = state;
   const params = new URLSearchParams();
   const token = new URLSearchParams(currentSearch).get("token");
 
@@ -360,6 +383,10 @@ const buildAppSearchParams = (
   }
   const semanticQuery = normalizeSemanticQuery(filter.semanticQuery);
   if (semanticQuery) params.set("q", semanticQuery);
+  if (interpretation) {
+    params.set("asked", interpretation.query);
+    params.set("chips", serializeChips(interpretation.chips));
+  }
   const searchSources = normalizeSearchSources(filter.searchSources);
   if (searchSources) params.set("sources", searchSources.join(","));
   if (filter.mediaTypeFilter && filter.mediaTypeFilter !== "all") {

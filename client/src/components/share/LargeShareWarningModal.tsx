@@ -7,8 +7,14 @@ type Props = {
   count: number | null;
   /** No filter at all: the link covers everything in the library. */
   wholeLibrary?: boolean;
+  /** The link is being made: the dialog stays until it exists. */
+  sharing?: boolean;
+  /** Making the link failed; the owner can try again. */
+  failed?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Where to render; defaults to document.body. The fullscreen viewer passes its own. */
+  portalRoot?: Element | DocumentFragment | null;
 };
 
 /**
@@ -21,8 +27,11 @@ type Props = {
 export const LargeShareWarningModal = ({
   count,
   wholeLibrary = false,
+  sharing = false,
+  failed = false,
   onConfirm,
   onCancel,
+  portalRoot,
 }: Props) => {
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -75,16 +84,21 @@ export const LargeShareWarningModal = ({
             </>
           )}
         </p>
+        {failed && (
+          <p className={css.body} role="alert">
+            Couldn&apos;t create the link. Try again.
+          </p>
+        )}
         <div className={css.actions}>
           <button ref={cancelRef} className="btn btn-subtle" onClick={onCancel}>
             Cancel
           </button>
-          <button className="btn" onClick={onConfirm}>
-            Share anyway
+          <button className="btn" onClick={onConfirm} disabled={sharing}>
+            {sharing ? "Sharing…" : "Share anyway"}
           </button>
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot ?? document.body,
   );
 };

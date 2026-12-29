@@ -7,6 +7,8 @@ import { TagEditor } from "../TagEditor";
 import css from "./SelectionActionBar.module.css";
 import { useMetadataSave } from "../selection/useMetadataSave";
 import { isSharedView } from "../../hooks/useShareFilter";
+import { useFilter } from "../filter/FilterContext";
+import { useViewShare } from "../../useViewShare";
 
 // A share-link visitor can send the files but can't mint links of their own.
 const SHARED_VIEW = isSharedView();
@@ -22,6 +24,8 @@ const SHARED_VIEW = isSharedView();
  */
 export function SelectionActionBar() {
   const { selectionMode, checkedPaths, items, exitSelectionMode } = useSelectionContext();
+  const { filter, interpretation } = useFilter();
+  const viewShare = useViewShare({ filter, interpretation });
   const { save: saveMetadata, error: saveError } = useMetadataSave();
   const [exportMode, setExportMode] = useState<"share" | "download" | null>(null);
 
@@ -79,9 +83,16 @@ export function SelectionActionBar() {
           photos={selectedPhotos}
           mode={exportMode}
           canLink={!SHARED_VIEW}
+          search={viewShare.search}
+          viewLink={
+            viewShare.isWholeLibrary
+              ? undefined
+              : { holds: viewShare.holds, share: () => viewShare.share() }
+          }
           onClose={() => setExportMode(null)}
         />
       )}
+      {viewShare.dialogs}
       <div className={css.bar} role="toolbar" aria-label="Selection tagging actions">
         <span className={css.count}>{checkedPaths.size} selected</span>
         {saveError && (

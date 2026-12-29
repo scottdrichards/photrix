@@ -23,6 +23,14 @@ describe("selectionLabel", () => {
     );
   });
 
+  it("names the search the files were picked from, cut to a headline's length", () => {
+    const photo = { mimeType: "image/jpeg", dateTaken: Date.UTC(2024, 0, 2) };
+    expect(selectionLabel([photo], " beach  day ")).toBe("1 photo · “beach day” · Jan 2, 2024");
+    expect(selectionLabel([photo], "  ")).toBe("1 photo · Jan 2, 2024");
+    const long = selectionLabel([{ mimeType: "image/jpeg" }], "x".repeat(200));
+    expect(long).toBe(`1 photo · “${"x".repeat(59)}…”`);
+  });
+
   it("formats a single day and a range across years", () => {
     expect(selectionDateRange([{ dateTaken: Date.UTC(2024, 0, 2) }])).toBe("Jan 2, 2024");
     expect(

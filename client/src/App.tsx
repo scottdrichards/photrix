@@ -167,6 +167,7 @@ const AppContent = ({ theme, followsSystem, onThemeToggle }: AppContentProps) =>
             selectionShare={selectionShare}
             shareLabel={shareLabel}
             ownsAccountSession={ownsAccountSession}
+            tab={nav}
             viewDescription={viewDescription}
             resultCount={resultCount}
             resultCountIsLowerBound={resultCountIsLowerBound}

@@ -14,7 +14,6 @@ import type {
   RatingFilter,
   SearchSource,
   ShareScope,
-  SortOption,
 } from "./api.type";
 
 const clampNumber = (value: number, min: number, max: number) =>
@@ -334,7 +333,7 @@ export const buildShareScope = (
     faceAttributeFilter?: FaceAttributeFilter | null;
     semanticQuery?: string;
     searchSources?: SearchSource[];
-    sortBy?: SortOption;
+    expandToFolder?: boolean;
   },
 ): ShareScope<unknown> => {
   const semanticQuery = filter.semanticQuery?.trim();
@@ -348,6 +347,6 @@ export const buildShareScope = (
     ...(normalizedSearchSources && normalizedSearchSources.length < SEARCH_SOURCES.length
       ? { searchSources: normalizedSearchSources }
       : {}),
-    ...(filter.sortBy ? { sortBy: filter.sortBy } : {}),
+    ...(filter.expandToFolder ? { expandToFolder: true } : {}),
   };
 };

@@ -99,6 +99,8 @@ describe("authShareTokenHandler", () => {
         rating: { min: 4 },
       },
       semanticQuery: "sunset beach",
+      // Bounded by what the search finds, set by the server and not the client.
+      searchResults: true,
       searchSources: ["semantic"],
       // No PHOTRIX_OLLAMA_URL in tests, so the deterministic facet summary
       // stands in for the generated title.
@@ -107,6 +109,37 @@ describe("authShareTokenHandler", () => {
 
     await authService.revokeToken(authToken);
     if (shareToken) await authService.revokeToken(shareToken);
+  });
+
+  it("keeps the view and the whole-folder setting, and takes no scope from the view", async () => {
+    overrideConfig({
+      PHOTRIX_SHARE_TOKEN_SECRET: "test-share-secret-of-at-least-32-chars",
+    });
+    const authService = await import("../auth/authService.ts");
+    const authToken = authService.issueToken();
+    const handler = await loadShareHandler();
+    const { res, getStatus, getJson } = createJsonResponse();
+
+    await handler(
+      makeReq(authToken, {
+        filter: { rating: { min: 4 } },
+        expandToFolder: true,
+        // Neither can be asked for: one is the server's, one is another link's.
+        searchResults: true,
+        view: "/trip?rating=min4&expand=1&token=someone-elses",
+      }),
+      res,
+      fakeDatabase,
+    );
+
+    expect(getStatus()).toBe(200);
+    expect(authService.getShareScope(getJson().token ?? "")).toEqual({
+      filter: { rating: { min: 4 } },
+      expandToFolder: true,
+      view: "/trip?rating=min4&expand=1",
+      description: "Only favorites, 4 stars or more",
+    });
+    await authService.revokeToken(authToken);
   });
 
   it("rejects invalid semantic share source lists", async () => {
@@ -461,6 +494,9 @@ describe("auth request bodies", () => {
     [{ semanticQuery: "dogs" }, "filter is required when issuing a share token"],
     [{ filter: null }, "filter is required when issuing a share token"],
     [{ filter: {}, semanticQuery: 5 }, "semanticQuery must be text"],
+    [{ filter: {}, view: 5 }, "view must be a path in the app"],
+    [{ filter: {}, view: "//elsewhere.example/" }, "view must be a path in the app"],
+    [{ filter: {}, view: `/?q=${"x".repeat(4_000)}` }, "view must be a path in the app"],
     [{ filter: {}, semanticQuery: "x".repeat(1001) }, "semanticQuery is longer than 1000 characters"],
     [{ filter: { folder: "a" }, label: 5 }, "label must be text"],
     [{ filter: { folder: "a" }, label: "x".repeat(201) }, "label is longer than 200 characters"],

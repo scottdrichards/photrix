@@ -65,6 +65,15 @@ type Props = {
    * who can't mint links of their own but can still send the files.
    */
   canLink?: boolean;
+  /** The search these files were picked from; goes in the title of a link to them. */
+  search?: string;
+  /** Offers a link to the whole view the files were picked from, beside the link to just them. */
+  viewLink?: {
+    /** What the view holds: "Everything your search “beach” finds". */
+    holds: string;
+    /** Makes the link and shows it; resolves false when that failed. */
+    share: () => Promise<boolean>;
+  };
 };
 
 export const ShareOptionsModal: React.FC<Props> = ({
@@ -73,6 +82,8 @@ export const ShareOptionsModal: React.FC<Props> = ({
   onClose,
   portalRoot,
   canLink = true,
+  search,
+  viewLink,
 }) => {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,7 +155,7 @@ export const ShareOptionsModal: React.FC<Props> = ({
   const shareAsLink = async () => {
     setError(null);
     setProgress("Creating link…");
-    const result = await attempt(mintSelectionLink(photos.map((photo) => photo.path)));
+    const result = await attempt(mintSelectionLink(photos.map((photo) => photo.path), search));
     if (!result.ok) {
       setProgress(null);
       logFailure("share.selectionLink.failed", "Could not create a link to the selection")(
@@ -162,6 +173,19 @@ export const ShareOptionsModal: React.FC<Props> = ({
       copied: copied.ok && copied.value,
       count: result.value.count ?? photos.length,
     });
+  };
+
+  // The view's link is the caller's to make and show, since it isn't about these files.
+  const shareView = async () => {
+    if (!viewLink) return;
+    setError(null);
+    setProgress("Creating link…");
+    if (await viewLink.share()) {
+      onClose();
+      return;
+    }
+    setProgress(null);
+    setError("Couldn't create a link. Try sending the files instead.");
   };
 
   const handlePreparedAction = async () => {
@@ -473,6 +497,16 @@ export const ShareOptionsModal: React.FC<Props> = ({
                   <span className={css.optionLabel}>Copy link</span>
                   <span className={css.optionDesc}>{fixedLinkNote(photos)}</span>
                 </button>
+                {viewLink && (
+                  <button className={css.option} onClick={() => void shareView()}>
+                    <span className={css.optionLabel}>Share the whole view</span>
+                    <span className={css.optionDesc}>
+                      {viewLink.holds}
+                      {count === 1 ? `, opened on this ${nounFor(photos, 1)}.` : ", not only these."}{" "}
+                      New photos that match join it.
+                    </span>
+                  </button>
+                )}
                 <h4 className={css.sectionLabel}>Send files</h4>
               </>
             )}

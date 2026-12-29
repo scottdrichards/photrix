@@ -19,7 +19,7 @@ filter), so that file is also the share-link access policy.
 | `GET /api/files/<file>?representation=…` | `files/filesRequestHandler.ts` `fileHandler`        | see "Serving a file" below                                                                               |
 | `PATCH /api/files/<file>`                | `files/updateMetadataHandler.ts`                    | `indexDatabase/fileStore.ts` `updateUserMetadata`                                                                                     |
 | `GET /api/folders/…`                     | `foldersRequestHandler.ts`                          | `indexDatabase/statsStore.ts` `getFolders`                                                                                     |
-| `GET /api/search`                        | `searchRequestHandler.ts`                           | CLIP text embedding (`imageAnalysis/`), CLAP (`audioProcessing/clapWorker.ts`), `naturalLanguageSearch/` |
+| `GET /api/search`                        | `searchRequestHandler.ts`                           | `librarySearch/`: CLIP text embedding (`imageAnalysis/`), CLAP (`audioProcessing/clapWorker.ts`), SQL  |
 | `POST /api/search/interpret`             | `searchInterpretRequestHandler.ts`                  | `naturalLanguageSearch/interpretSearchQuery.ts`                                                          |
 | `POST /api/page-title`                   | `pageTitleRequestHandler.ts`                        | describes the current filter for the header                                                              |
 | `GET /api/suggestions`                   | `suggestionsRequestHandler.ts`                      | `indexDatabase/suggestionStore.ts`                                                                                     |
@@ -34,7 +34,7 @@ filter), so that file is also the share-link access policy.
 | `/api/settings/…`                        | `settingsRequestHandler.ts`                         | `settings` table                                                                                         |
 | `/api/auth/…`, `/api/account`            | `authRequestHandler.ts`, `accountRequestHandler.ts` | `auth/`                                                                                                  |
 | `/api/push…`                             | `pushRequestHandler.ts`                             | `onThisDay/`: the daily "on this day" notification                                                       |
-| `GET /share`                             | `sharePreviewRequestHandler.ts`                     | `shareDescription/`                                                                                      |
+| `GET /share`                             | `sharePreviewRequestHandler.ts`                     | `shareDescription/`, `shareScope/` (see Share links below)                                               |
 | `/api/status`, `/api/status/stream`      | `statusRequestHandler.ts`                           | `systemStatus/systemMetrics.ts`, task orchestrator snapshot                                             |
 | `GET /api/network-probe`                 | `networkProbeRequestHandler.ts`                     | bytes for the client's bandwidth measurement                                                             |
 | `/api/feedback[/:id[/diagnostics]]`      | `feedbackRequestHandler.ts`                         | `feedback` table; saves a diagnostics report per suggestion                                              |
@@ -62,6 +62,31 @@ handling in `files/streamFile.ts`.
 | `live-photo`                               | `serveLivePhoto`                    | paired `.mov` / embedded motion photo                                          |
 | `crop=` (faces)                            | `tryImageCrop`, `tryVideoFrameCrop` | `imageProcessing/convertImage.ts`, `videoProcessing/videoUtils.ts`             |
 | none                                       | `streamFile`                        | the original, with range support                                               |
+
+## Share links
+
+There are two kinds of link, and two ways to send files without one.
+
+| Shared from | What it opens | What travels with it |
+| --- | --- | --- |
+| Header Share, or "Share the whole view" on a photo or selection | a live view: whatever matches now and later | the view: search as typed, filters, folder, sort, and the open photo or person |
+| "Copy link" on a photo or a selection | exactly those files, forever | the search, in the link's title |
+| "Send files", Download | the files themselves | nothing |
+
+A view link's token encrypts its `ShareScope` (`filter-contract`), so the link's
+text shows none of it. Two parts of the scope do different jobs:
+
+- **What it may open** is `filter`, `semanticQuery`, `expandToFolder`:
+  `resolveShareFilter` turns them into one filter, and `createServer` hands that to
+  every `"scoped"` route. A shared search resolves to the files the search finds
+  (`librarySearch/`), best 1,000 at most, run again every ten minutes. Links minted
+  before that existed (no `searchResults`) are bounded by similarity instead.
+- **How it opens** is `view`, an app URL that `GET /share` redirects to. It only sets up
+  the page. Nothing on the server reads it to decide access, so a wrong one can
+  show an empty grid but never another photo.
+
+Everyone with a link can read its search words, filter values (people's names
+included) and folder names once they open it.
 
 ## Video playback, end to end
 

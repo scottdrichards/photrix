@@ -9,6 +9,7 @@ vi.mock("../../api", async () => {
 });
 import { SelectionActionBar } from "./SelectionActionBar";
 import { SelectionProvider, useSelectionContext } from "../selection/SelectionContext";
+import { FilterProvider } from "../filter/FilterContext";
 
 const createPhoto = (overrides: Partial<PhotoItem> = {}): PhotoItem => ({
   path: "a/1.jpg",
@@ -35,18 +36,22 @@ const SelectionModeWithCheckedItem = () => {
 
 const renderSelectionModeWithCheckedItem = () =>
   render(
-    <SelectionProvider>
-      <SelectionModeWithCheckedItem />
-      <SelectionActionBar />
-    </SelectionProvider>,
+    <FilterProvider>
+      <SelectionProvider>
+        <SelectionModeWithCheckedItem />
+        <SelectionActionBar />
+      </SelectionProvider>
+    </FilterProvider>,
   );
 
 describe("SelectionActionBar", () => {
   it("renders nothing while nothing is checked", () => {
     render(
-      <SelectionProvider>
-        <SelectionActionBar />
-      </SelectionProvider>,
+      <FilterProvider>
+        <SelectionProvider>
+          <SelectionActionBar />
+        </SelectionProvider>
+      </FilterProvider>,
     );
 
     expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();

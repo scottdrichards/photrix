@@ -69,6 +69,7 @@ vi.mock("../../videoPlaybackProfile", () => ({
 }));
 
 vi.mock("../../api", () => ({
+  buildShareScope: () => ({ filter: {} }),
   negotiateVideoPlayback: (...args: unknown[]) =>
     (negotiateVideoPlaybackMock as (...a: unknown[]) => unknown)(...args),
   fetchTranscriptSegments: () => Promise.resolve([]),

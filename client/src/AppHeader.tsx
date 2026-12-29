@@ -5,6 +5,7 @@ import { Filter } from "./components/filter/Filter";
 import { SearchBar } from "./components/search/SearchBar";
 import { Wordmark } from "./components/Wordmark";
 import { ShareButton } from "./ShareButton";
+import type { SharedTab } from "./useViewShare";
 import { DownloadAllButton } from "./DownloadAllButton";
 import type { Theme } from "./theme";
 
@@ -18,6 +19,8 @@ type AppHeaderProps = {
   shareLabel?: string | null;
   /** A signed-in owner is viewing their own share link. */
   ownsAccountSession: boolean;
+  /** The tab showing, and the person open in it, which Share carries. */
+  tab?: SharedTab;
   viewDescription: string | null;
   resultCount: number | null;
   resultCountIsLowerBound: boolean;
@@ -35,6 +38,7 @@ export const AppHeader = ({
   selectionShare = false,
   shareLabel = null,
   ownsAccountSession,
+  tab,
   viewDescription,
   resultCount,
   resultCountIsLowerBound,
@@ -108,7 +112,7 @@ export const AppHeader = ({
       {selectionShare ? (
         <DownloadAllButton total={resultCount} labelClassName={css.btnLabel} />
       ) : (
-        <ShareButton />
+        <ShareButton tab={tab} />
       )}
       {/* Global entry point, deliberately rendered in every view
           including a shared link — the previous entry point was a

@@ -443,6 +443,47 @@ describe("ShareOptionsModal", () => {
       expect(JSON.parse(String(init.body))).toEqual({ paths: ["a/1.heic"] });
     });
 
+    it("sends the search the photos were picked from, for the link's title", async () => {
+      const fetchMock = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: async () => ({ token: "photrix-sel-v1.abc", label: "", count: 1 }),
+        } as unknown as Response),
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      render(<ShareOptionsModal photos={[createPhoto()]} search="beach" onClose={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Copy link/ }));
+
+      await screen.findByRole("dialog", { name: "Link to 1 photo" });
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toEqual({ paths: ["a/1.heic"], search: "beach" });
+    });
+
+    it("offers the whole view second, and says it holds more than these", async () => {
+      const share = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const onClose = vi.fn();
+      render(
+        <ShareOptionsModal
+          photos={[createPhoto()]}
+          viewLink={{ holds: "Everything your search “beach” finds", share }}
+          onClose={onClose}
+        />,
+      );
+      const buttons = screen.getAllByRole("button");
+      expect(buttons[0]).toHaveTextContent(/^Copy link/);
+      expect(buttons[1]).toHaveTextContent(
+        "Share the whole viewEverything your search “beach” finds, opened on this photo. New photos that match join it.",
+      );
+
+      fireEvent.click(buttons[1]);
+      expect(await screen.findByText(/Couldn't create a link/)).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: /^Share the whole view/ }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
     it("isn't offered to a share-link visitor, nor when downloading", () => {
       const { unmount } = render(
         <ShareOptionsModal photos={[createPhoto()]} canLink={false} onClose={vi.fn()} />,
