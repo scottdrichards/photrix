@@ -325,6 +325,9 @@ const read = (env: Env, role: Role) => {
     naturalLanguageTimeoutMs: r.ms("PHOTRIX_NL_SEARCH_TIMEOUT_MS", 3_000, {
       help: "Deadline (ms) for the local LLM to turn a typed search into filters (needs PHOTRIX_OLLAMA_URL). The search waits for it, so keep it short; past it the query is searched as typed and the UI says the AI filters timed out.",
     }),
+    modelLoadWaitMs: r.ms("PHOTRIX_NL_SEARCH_LOAD_WAIT_MS", 8_000, {
+      help: "How long (ms) a search waits for that LLM to load when it is not in GPU memory, before the deadline above starts. Keep the two together under the client's 12 s limit. 0 searches as typed at once.",
+    }),
   };
   const shareScope = { clapMinSimilarity: clapMinSimilarity ?? 0.45 };
 

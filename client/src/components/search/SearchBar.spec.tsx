@@ -827,7 +827,7 @@ describe("SearchBar shows when the AI filters stall", () => {
     submit("Sarah 2019 gingerbread");
 
     expect(
-      await screen.findByText(/AI filters not used \(no answer in 4\.0 s\)\./),
+      await screen.findByText(/AI filters not used \(no answer in 12\.0 s\)\./),
     ).toBeInTheDocument();
     expect(screen.getByText(/Searching “Sarah 2019 gingerbread” as typed/)).toBeInTheDocument();
     expect(currentFilter().semanticQuery).toBe("Sarah 2019 gingerbread");

@@ -65,7 +65,7 @@ const heldInterpret = async (page: Page, body: unknown) => {
 
 /**
  * Resolves once the interpret request has ended either way: answered, or
- * given up by the client (it stops waiting after 4 s). Listen before the
+ * given up by the client (it stops waiting after 12 s). Listen before the
  * request is made, so an early end is not missed.
  */
 const interpretEnded = (page: Page) =>
@@ -266,7 +266,7 @@ for (const [name, device] of [
       // The search goes out although the model never answered: the client gave up.
       expect(await searched).toBe("Scott 2019 gingerbread");
       await expect(
-        page.getByText(/AI filters not used \(no answer in 4\.0 s\)/),
+        page.getByText(/AI filters not used \(no answer in 12\.0 s\)/),
       ).toBeVisible();
       await expect(statusButton(page)).toHaveAttribute("data-parse-trouble", "true");
       await page.screenshot({ path: `test-results/search-bar-${name}-timed-out.png` });

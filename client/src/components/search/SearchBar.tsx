@@ -55,7 +55,7 @@ const sourcesForNewSearch = () => toFilterSources(readDefaultSearchSources());
 /**
  * How long the AI filters may take before the bar says they are slow and
  * offers to search without them. A warm model answers well inside this; the
- * hard stop is the client deadline (INTERPRET_TIMEOUT_MS, 4 s).
+ * hard stop is the client deadline (INTERPRET_TIMEOUT_MS, 12 s).
  */
 const SLOW_PARSE_MS = 1_500;
 

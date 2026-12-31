@@ -5,9 +5,6 @@ import { interpretSearchQuery } from "../naturalLanguageSearch/interpretSearchQu
 import { loadSearchVocabulary } from "../naturalLanguageSearch/searchVocabulary.ts";
 import {
   checkSearchModelOnGpu,
-  forgetGpuCheck,
-  peekGpuCheck,
-  warmSearchModel,
   type GpuCheck,
 } from "../naturalLanguageSearch/searchModelGpuGuard.ts";
 import { config } from "../config/config.ts";
@@ -34,11 +31,12 @@ const TRANSIENT_REASONS: ReadonlySet<string> = new Set([
   "loading",
 ]);
 
-/** The model step never gets less than this, however long the GPU check took. */
-const MIN_MODEL_BUDGET_MS = 500;
-
 /** Test seam. */
 export const clearSearchInterpretationCache = () => cache.clear();
+
+/** Why a search got no filters. Never the query: search history is private. */
+const logNotInterpreted = (reason: string, startedAt: number) =>
+  log.info({ reason, ms: Date.now() - startedAt }, "query not interpreted");
 
 const cacheKey = (query: string, now: number) =>
   `${new Date(now).toISOString().slice(0, 10)}|${query.trim().toLowerCase()}`;
@@ -85,20 +83,23 @@ export const searchInterpretRequestHandler = async (
   try {
     // The prompt is only sent to a model that sits wholly in VRAM: on the CPU
     // it cannot answer inside the deadline and only slows everything else.
+    // A model that was evicted (any other Ollama model does that) is loaded
+    // again and waited for: that is the usual state after looking at a photo.
+    const { naturalLanguageTimeoutMs, modelLoadWaitMs } = config().search;
     const [vocabulary, gpu] = await Promise.all([
       loadSearchVocabulary(database, now),
-      checkSearchModelOnGpu(),
+      checkSearchModelOnGpu({ loadWaitMs: modelLoadWaitMs }),
     ]);
     if (!gpu.ok) {
+      logNotInterpreted(gpu.reason, now);
       writeJson(res, 200, { interpreted: false, reason: gpu.reason });
       return;
     }
-    const budget = config().search.naturalLanguageTimeoutMs - (Date.now() - now);
     interpretation = await interpretSearchQuery({
       query,
       vocabulary,
       now,
-      timeoutMs: Math.max(budget, MIN_MODEL_BUDGET_MS),
+      timeoutMs: naturalLanguageTimeoutMs,
     });
   } catch (error) {
     // Never surface an error status: the client would treat it as a broken
@@ -112,10 +113,8 @@ export const searchInterpretRequestHandler = async (
   // would pin the query to "searched as typed" for half an hour.
   if (interpretation.interpreted || !TRANSIENT_REASONS.has(interpretation.reason)) {
     cache.set(key, { value: interpretation, at: now });
-  } else {
-    // It may have been evicted and reloaded elsewhere: check before the next one.
-    forgetGpuCheck();
   }
+  if (!interpretation.interpreted) logNotInterpreted(interpretation.reason, now);
   if (cache.size > CACHE_MAX_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);
@@ -132,17 +131,16 @@ const toWarmup = (check: GpuCheck): SearchModelWarmup => {
 
 /**
  * POST /api/search/warm — load the search-filter model before the user
- * searches. Answers at once with where the model stands; the load itself (tens
- * of seconds when cold) runs in the background, so a search never waits on it.
+ * searches. Answers after one `/api/ps` read with where the model stands; the
+ * load itself runs in the background, and a search that arrives during it
+ * waits for the rest of it.
  * The warm-up goes through the same GPU check as a search and unloads a model
  * that landed on the CPU.
  */
-export const searchWarmRequestHandler = (res: http.ServerResponse): void => {
+export const searchWarmRequestHandler = async (res: http.ServerResponse): Promise<void> => {
   if (!getOllamaUrl()) {
     writeJson(res, 200, { state: "disabled" } satisfies SearchModelWarmup);
     return;
   }
-  const known = peekGpuCheck();
-  if (!known) void warmSearchModel();
-  writeJson(res, 200, toWarmup(known ?? { ok: false, reason: "loading" }));
+  writeJson(res, 200, toWarmup(await checkSearchModelOnGpu()));
 };

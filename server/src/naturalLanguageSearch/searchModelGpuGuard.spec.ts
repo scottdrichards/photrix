@@ -5,8 +5,9 @@ jest.unstable_mockModule("../shareDescription/ollamaGenerate.ts", () => ({
   ollamaGenerate: jest.fn(),
 }));
 
-const { checkSearchModelOnGpu, forgetGpuCheck, peekGpuCheck, resetGpuGuard, warmSearchModel } =
-  await import("./searchModelGpuGuard.ts");
+const { checkSearchModelOnGpu, resetGpuGuard, warmSearchModel } = await import(
+  "./searchModelGpuGuard.ts"
+);
 
 const MODEL = "llama3.2:3b";
 const SIZE = 2_300_000_000;
@@ -23,8 +24,9 @@ type Call = { url: string; body?: Record<string, unknown> };
 const mockOllama = ({
   loaded = [] as Loaded[],
   onLoad,
+  loadMs = 0,
   psFails = false,
-}: { loaded?: Loaded[]; onLoad?: Loaded; psFails?: boolean } = {}) => {
+}: { loaded?: Loaded[]; onLoad?: Loaded; loadMs?: number; psFails?: boolean } = {}) => {
   const calls: Call[] = [];
   const fetchFn = jest.fn(async (url: string, init?: { body?: string }) => {
     const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
@@ -35,12 +37,19 @@ const mockOllama = ({
     }
     if (url.endsWith("/api/generate")) {
       if (body?.keep_alive === 0) loaded = loaded.filter((entry) => entry.name !== body.model);
-      else if (onLoad) loaded = [onLoad];
+      else if (onLoad) {
+        if (loadMs > 0) await new Promise((resolve) => setTimeout(resolve, loadMs));
+        loaded = [onLoad];
+      }
       return Response.json({ model: body?.model, response: "", done: true });
     }
     return new Response("not found", { status: 404 });
   });
-  return { fetch: fetchFn as unknown as typeof fetch, calls };
+  /** Another model took the GPU: Ollama drops this one before it expires. */
+  const evict = () => {
+    loaded = [];
+  };
+  return { fetch: fetchFn as unknown as typeof fetch, calls, evict };
 };
 
 const onGpu: Loaded = {
@@ -66,34 +75,47 @@ describe("searchModelGpuGuard", () => {
     now = NOW;
   });
 
-  it("passes a model that is all in VRAM, until it expires", async () => {
+  it("passes a model that is all in VRAM", async () => {
     const ollama = mockOllama({ loaded: [onGpu] });
     expect(await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock })).toEqual({
       ok: true,
       expiresAt: EXPIRES,
     });
     expect(unloads(ollama.calls)).toHaveLength(0);
+    expect(prompts(ollama.calls)).toHaveLength(0);
+  });
 
-    // Warm requests do not ask again.
-    now = EXPIRES - 1;
+  it("notices a model evicted before it was due to expire, and loads it again", async () => {
+    const ollama = mockOllama({ loaded: [onGpu], onLoad: onGpu });
     expect((await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock })).ok).toBe(true);
-    expect(ollama.calls).toHaveLength(1);
+    ollama.evict();
+    expect(
+      (await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock, loadWaitMs: 1_000 })).ok,
+    ).toBe(true);
+    expect(prompts(ollama.calls)).toHaveLength(1);
   });
 
-  it("asks again once the cached answer has expired", async () => {
-    const ollama = mockOllama({ loaded: [onGpu] });
-    await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock });
-    now = EXPIRES + 1;
-    await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock });
-    expect(ollama.calls.filter(({ url }) => url.endsWith("/api/ps"))).toHaveLength(2);
+  it("waits for a load already under way", async () => {
+    const ollama = mockOllama({ onLoad: onGpu, loadMs: 20 });
+    void warmSearchModel({ fetch: ollama.fetch, now: clock });
+    const check = await checkSearchModelOnGpu({
+      fetch: ollama.fetch,
+      now: clock,
+      loadWaitMs: 5_000,
+    });
+    expect(check.ok).toBe(true);
+    expect(prompts(ollama.calls)).toHaveLength(1);
   });
 
-  it("asks again after a failed query forgot the answer", async () => {
-    const ollama = mockOllama({ loaded: [onGpu] });
-    await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock });
-    forgetGpuCheck(MODEL);
-    await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock });
-    expect(ollama.calls.filter(({ url }) => url.endsWith("/api/ps"))).toHaveLength(2);
+  it("gives up waiting for a slow load, which carries on", async () => {
+    const ollama = mockOllama({ onLoad: onGpu, loadMs: 100 });
+    const deps = { fetch: ollama.fetch, now: clock };
+    expect(await checkSearchModelOnGpu({ ...deps, loadWaitMs: 5 })).toEqual({
+      ok: false,
+      reason: "loading",
+    });
+    expect((await checkSearchModelOnGpu({ ...deps, loadWaitMs: 5_000 })).ok).toBe(true);
+    expect(prompts(ollama.calls)).toHaveLength(1);
   });
 
   it.each([
@@ -121,7 +143,6 @@ describe("searchModelGpuGuard", () => {
       reason: "unavailable",
     });
     expect(unloads(ollama.calls)).toHaveLength(0);
-    expect(peekGpuCheck(now)).toBeNull();
   });
 
   it("fails closed when Ollama is unreachable", async () => {
@@ -133,7 +154,7 @@ describe("searchModelGpuGuard", () => {
     expect(check).toEqual({ ok: false, reason: "unavailable" });
   });
 
-  it("never loads the model inside a search: it starts a warm-up and answers loading", async () => {
+  it("without a wait, starts a load and answers loading at once", async () => {
     const ollama = mockOllama({ onLoad: onGpu });
     expect(await checkSearchModelOnGpu({ fetch: ollama.fetch, now: clock })).toEqual({
       ok: false,
@@ -161,7 +182,6 @@ describe("searchModelGpuGuard", () => {
     const check = await warmSearchModel({ fetch: ollama.fetch, now: clock });
     expect(check).toMatchObject({ ok: false, reason: "not-on-gpu" });
     expect(unloads(ollama.calls)).toHaveLength(1);
-    expect(peekGpuCheck(now)).toMatchObject({ ok: false, reason: "not-on-gpu" });
   });
 
   it("tries again after the not-on-GPU back-off", async () => {
