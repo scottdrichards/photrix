@@ -7,12 +7,13 @@ import { logFailure } from "../logFailure";
  *
  * The search bar waits for this answer before it changes the filter (feedback
  * #196), so a slow model is a slow search. A warm llama3.2:3b on a GPU answers
- * in well under a second; the server gives the model 3 s
- * (PHOTRIX_NL_SEARCH_TIMEOUT_MS) and this sits just above it, so a slow model
- * normally comes back as the server's own "unavailable" answer rather than
- * being cut off here.
+ * in about a second, but one that has to load first takes about 6 s. The server
+ * waits up to 8 s for the load (PHOTRIX_NL_SEARCH_LOAD_WAIT_MS) and then gives
+ * the model 3 s (PHOTRIX_NL_SEARCH_TIMEOUT_MS). This sits just above the two,
+ * so a slow model normally comes back as the server's own answer rather than
+ * being cut off here. Meanwhile the search bar offers to search as typed.
  */
-export const INTERPRET_TIMEOUT_MS = 4_000;
+export const INTERPRET_TIMEOUT_MS = 12_000;
 
 /**
  * After the model failed to answer, how long new searches skip waiting for it.
@@ -59,16 +60,18 @@ const CACHE_MAX_ENTRIES = 50;
 let failedAt: number | null = null;
 
 /**
- * When the next warm-up may be sent. A cold model takes tens of seconds to
- * load, so the search box asks the server to load it as soon as it is used,
- * and then not again until the model is due to unload.
+ * When the next warm-up may be sent. A cold model takes seconds to load, so the
+ * search box asks the server to load it as soon as it is used.
  */
 let nextWarmAt = 0;
 
-/** Retry a warm-up that is still loading or failed after this long. */
+/**
+ * At most one warm-up this often. A "ready" answer is not trusted for longer
+ * either: captioning one photo is enough to push the search model out of GPU
+ * memory, and asking about a model that is loaded costs the server next to
+ * nothing.
+ */
 export const WARM_RETRY_MS = 30_000;
-/** Warm again this long before the server said the model would unload. */
-const WARM_EARLY_MS = 60_000;
 
 /** Test seam: forget cached answers, any recent failure and the warm-up. */
 export const resetInterpretState = (): void => {
@@ -79,12 +82,11 @@ export const resetInterpretState = (): void => {
 
 const nextWarmAfter = (answer: SearchModelWarmup, now: number): number => {
   switch (answer.state) {
-    case "ready":
-      return Math.max(answer.expiresAt - WARM_EARLY_MS, now + WARM_RETRY_MS);
     case "disabled":
       return Number.POSITIVE_INFINITY;
     case "not-on-gpu":
       return Math.max(answer.retryAt ?? 0, now + WARM_RETRY_MS);
+    case "ready":
     case "loading":
     case "unavailable":
       return now + WARM_RETRY_MS;
@@ -94,7 +96,7 @@ const nextWarmAfter = (answer: SearchModelWarmup, now: number): number => {
 /**
  * Ask the server to load the AI filter model ahead of a search. Fire and
  * forget: the server answers at once and loads in the background, and nothing
- * waits on this. At most one request per keep-alive window.
+ * waits on this. At most one request per WARM_RETRY_MS.
  */
 export const warmSearchModel = (): void => {
   const now = Date.now();
@@ -127,7 +129,9 @@ const requestInterpretation = (trimmed: string): Promise<InterpretResult> => {
       );
       if (result.interpreted || !TRANSIENT.has(result.reason)) failedAt = null;
       else {
-        failedAt = Date.now();
+        // A model that is loading has not failed and will be ready in seconds,
+        // so the next search should wait for it, not skip it.
+        failedAt = result.reason === "loading" ? null : Date.now();
         cache.delete(trimmed);
       }
       return result;

@@ -43,8 +43,6 @@ const NOT_ON_GPU_BACKOFF_MS = 5 * 60_000;
 const FALLBACK_TRUST_MS = 60_000;
 
 type State = {
-  /** Fully in VRAM until this time (the model's own `expires_at`). */
-  onGpuUntil?: number;
   /** Found off the GPU; do not load it again before this time. */
   offGpuUntil?: number;
   warming?: Promise<GpuCheck>;
@@ -60,17 +58,8 @@ const stateFor = (model: string): State => {
   return state;
 };
 
-/** Test seam: forget every cached check and in-flight warm-up. */
+/** Test seam: forget every back-off and in-flight warm-up. */
 export const resetGpuGuard = (): void => states.clear();
-
-/**
- * A query against the model failed (timed out, errored). It may have been
- * evicted and reloaded somewhere else since the last check, so check again.
- */
-export const forgetGpuCheck = (model = config().ollama.model): void => {
-  const state = states.get(model);
-  if (state) state.onGpuUntil = undefined;
-};
 
 /** `llama3.2` is listed by `/api/ps` as `llama3.2:latest`. */
 const withTag = (name: string) => (name.includes(":") ? name : `${name}:latest`);
@@ -115,32 +104,31 @@ const judge = async (
   if (size > 0 && sizeVram === size) {
     const expires = entry.expires_at ? Date.parse(entry.expires_at) : Number.NaN;
     const expiresAt = Number.isFinite(expires) && expires > now ? expires : now + FALLBACK_TRUST_MS;
-    state.onGpuUntil = expiresAt;
     state.offGpuUntil = undefined;
     return { ok: true, expiresAt };
   }
-  state.onGpuUntil = undefined;
   state.offGpuUntil = now + NOT_ON_GPU_BACKOFF_MS;
   log.warn({ model, size, sizeVram }, "search model is not fully on the GPU; unloading it");
   await unload(url, model, fetchFn);
   return { ok: false, reason: "not-on-gpu", retryAt: state.offGpuUntil };
 };
 
-const cached = (state: State | undefined, now: number): GpuCheck | null => {
-  if (state?.onGpuUntil !== undefined && now < state.onGpuUntil) {
-    return { ok: true, expiresAt: state.onGpuUntil };
-  }
-  if (state?.offGpuUntil !== undefined && now < state.offGpuUntil) {
-    return { ok: false, reason: "not-on-gpu", retryAt: state.offGpuUntil };
-  }
-  return null;
-};
+/**
+ * Only a refusal is remembered. "It is on the GPU" is not: Ollama drops the
+ * model whenever another one needs the room (with OLLAMA_MAX_LOADED_MODELS=1, a
+ * single photo caption does it), long before the `expires_at` it reported.
+ */
+const backingOff = (state: State | undefined, now: number): GpuCheck | null =>
+  state?.offGpuUntil !== undefined && now < state.offGpuUntil
+    ? { ok: false, reason: "not-on-gpu", retryAt: state.offGpuUntil }
+    : null;
 
 /**
  * Load the search model and keep it loaded, then check it is all in VRAM.
  *
- * Takes as long as a load does (tens of seconds cold), so nothing a user is
- * waiting on may await it. Concurrent calls share one load.
+ * Takes as long as a load does (about 5 s from the page cache, tens of seconds
+ * from disk), so a search must bound its wait on it. Concurrent calls share one
+ * load.
  */
 export const warmSearchModel = (deps: Deps = {}): Promise<GpuCheck> => {
   const url = getOllamaUrl();
@@ -149,8 +137,8 @@ export const warmSearchModel = (deps: Deps = {}): Promise<GpuCheck> => {
   const fetchFn = deps.fetch ?? fetch;
   const { model, keepAlive } = config().ollama;
   const state = stateFor(model);
-  const known = cached(state, now());
-  if (known) return Promise.resolve(known);
+  const refused = backingOff(state, now());
+  if (refused) return Promise.resolve(refused);
   if (state.warming) return state.warming;
 
   const warming = (async (): Promise<GpuCheck> => {
@@ -183,22 +171,40 @@ export const warmSearchModel = (deps: Deps = {}): Promise<GpuCheck> => {
   return warming;
 };
 
+/** The load's outcome, or `loading` if it takes longer than `waitMs`. */
+const waitForLoad = async (load: Promise<GpuCheck>, waitMs: number): Promise<GpuCheck> => {
+  const loading: GpuCheck = { ok: false, reason: "loading" };
+  if (waitMs <= 0) return loading;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const giveUp = new Promise<GpuCheck>((resolve) => {
+    timer = setTimeout(() => resolve(loading), waitMs);
+  });
+  try {
+    return await Promise.race([load, giveUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /**
- * Whether a search may send its prompt to the model now. Fast by design: a
- * cached answer costs nothing, otherwise one `/api/ps` read. A model that is not
- * loaded is never loaded inside a search (a cold load takes ~44 s); a warm-up
- * starts in the background and this search goes ahead without the model.
+ * Whether a search may send its prompt to the model now. Costs one `/api/ps`
+ * read. A model that is not loaded starts loading, and the caller waits for it
+ * up to `loadWaitMs` (default: not at all). The load outlives the wait, so the
+ * next search finds the model ready.
  */
-export const checkSearchModelOnGpu = async (deps: Deps = {}): Promise<GpuCheck> => {
+export const checkSearchModelOnGpu = async ({
+  loadWaitMs = 0,
+  ...deps
+}: Deps & { loadWaitMs?: number } = {}): Promise<GpuCheck> => {
   const url = getOllamaUrl();
   if (!url) return { ok: false, reason: "unavailable" };
   const now = deps.now ?? Date.now;
   const fetchFn = deps.fetch ?? fetch;
   const { model } = config().ollama;
   const state = states.get(model);
-  const known = cached(state, now());
-  if (known) return known;
-  if (state?.warming) return { ok: false, reason: "loading" };
+  const refused = backingOff(state, now());
+  if (refused) return refused;
+  if (state?.warming) return waitForLoad(state.warming, loadWaitMs);
 
   let loaded: PsModel[];
   try {
@@ -208,16 +214,6 @@ export const checkSearchModelOnGpu = async (deps: Deps = {}): Promise<GpuCheck> 
     return { ok: false, reason: "unavailable" };
   }
   const entry = findModel(loaded, model);
-  if (!entry) {
-    void warmSearchModel(deps);
-    return { ok: false, reason: "loading" };
-  }
+  if (!entry) return waitForLoad(warmSearchModel(deps), loadWaitMs);
   return judge(url, model, entry, { fetchFn, now: now() });
-};
-
-/** Where the model stands, without touching Ollama: for the warm-up endpoint. */
-export const peekGpuCheck = (now = Date.now()): GpuCheck | null => {
-  const state = states.get(config().ollama.model);
-  if (state?.warming) return { ok: false, reason: "loading" };
-  return cached(state, now);
 };

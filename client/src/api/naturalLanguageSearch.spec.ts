@@ -33,8 +33,10 @@ describe("interpretSearchQuery", () => {
     vi.useRealTimers();
   });
 
-  it("gives up within a few seconds, so a search never waits long on the model", async () => {
-    expect(INTERPRET_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
+  it("gives a model that has to load time to answer, but not forever", async () => {
+    // The server's own limits: 8 s for the load, then 3 s for the answer.
+    expect(INTERPRET_TIMEOUT_MS).toBeGreaterThan(11_000);
+    expect(INTERPRET_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
     fetchJsonOrThrow.mockResolvedValue(interpreted);
     await interpretSearchQuery("Sarah 2019");
     const init = fetchJsonOrThrow.mock.calls[0]?.[2] as RequestInit;
@@ -87,6 +89,13 @@ describe("interpretSearchQuery", () => {
     });
   });
 
+  it("waits for the model on the next search when it was only still loading", async () => {
+    fetchJsonOrThrow.mockResolvedValueOnce({ interpreted: false, reason: "loading" });
+    expect(await interpretSearchQuery("first")).toEqual({ interpreted: false, reason: "loading" });
+    fetchJsonOrThrow.mockResolvedValueOnce(interpreted);
+    expect(await interpretSearchQuery("Sarah 2019")).toEqual(interpreted);
+  });
+
   it("stops skipping once the cooldown has passed", async () => {
     vi.useFakeTimers();
     fetchJsonOrThrow.mockResolvedValueOnce({ interpreted: false, reason: "unavailable" });
@@ -134,7 +143,7 @@ describe("warmSearchModel", () => {
     vi.useRealTimers();
   });
 
-  it("sends one warm-up per keep-alive window", async () => {
+  it("warms again well before the model is due to unload, as it may have been evicted", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const expiresAt = Date.now() + 30 * 60_000;
     fetchJsonOrThrow.mockResolvedValue({ state: "ready", expiresAt });
@@ -145,7 +154,7 @@ describe("warmSearchModel", () => {
     expect(fetchJsonOrThrow).toHaveBeenCalledTimes(1);
     expect(fetchJsonOrThrow.mock.calls[0]?.[0]).toBe("/api/search/warm");
 
-    vi.setSystemTime(expiresAt - 30_000);
+    vi.setSystemTime(Date.now() + WARM_RETRY_MS + 1);
     warmSearchModel();
     expect(fetchJsonOrThrow).toHaveBeenCalledTimes(2);
   });
